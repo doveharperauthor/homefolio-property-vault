@@ -39,21 +39,17 @@ function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
       onClick={onSelect}
       variant="outline"
       aria-pressed={active}
-      className={`group relative block h-auto p-0 whitespace-normal w-full text-left rounded-lg border-2 transition-all focus:outline-none focus:ring-2 focus:ring-ring ${
-        active
-          ? 'border-border shadow-md'
-          : 'border-border hover:border-border hover:shadow-sm'
-      }`}
+      className="group relative block h-auto w-full whitespace-normal rounded-none border border-black bg-white p-0 text-left text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
     >
       {active && (
-        <span className="absolute top-2 right-2 text-xs bg-primary text-primary-foreground px-2 py-0.5 rounded-full font-medium">
+        <span className="absolute top-2 right-2 rounded-none bg-black px-2 py-1 text-[12px] font-bold text-white">
           Active
         </span>
       )}
 
-      {/* Visual preview */}
+      {/* Visual preview — book page: keep the book theme's own colors/fonts */}
       <div
-        className="rounded-t-lg px-4 pt-4 pb-3 overflow-hidden"
+        className="overflow-hidden px-4 pt-4 pb-3"
         style={{
           backgroundColor: theme.backgroundColor,
           fontFamily: theme.bodyFont,
@@ -86,10 +82,10 @@ function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
         </p>
       </div>
 
-      {/* Card footer */}
-      <div className="px-4 py-3 border-t border-border bg-background rounded-b-lg">
-        <p className="text-sm font-semibold text-foreground">{theme.name}</p>
-        <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
+      {/* Card footer — app chrome */}
+      <div className="border-t border-black bg-white px-4 py-3">
+        <p className="text-[16px] font-bold text-black">{theme.name}</p>
+        <p className="mt-1 text-[15px] leading-snug text-[rgba(0,0,0,0.6)]">
           {description}
         </p>
       </div>
@@ -111,9 +107,14 @@ function Toggle({
   label: string;
 }) {
   return (
-    <label className="flex items-center justify-between cursor-pointer">
-      <span className="text-sm text-foreground">{label}</span>
-      <Switch aria-label={label} checked={checked} onCheckedChange={onChange} />
+    <label className="flex cursor-pointer items-center justify-between gap-4">
+      <span className="text-[15px] font-bold text-black">{label}</span>
+      <Switch
+        aria-label={label}
+        checked={checked}
+        onCheckedChange={onChange}
+        className="shrink-0 rounded-none border border-black bg-white shadow-none transition-none data-[state=checked]:bg-black data-[state=unchecked]:bg-white hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40 [&>span]:rounded-none [&>span]:shadow-none [&>span]:transition-none [&>span]:bg-black [&>span][data-state=checked]:bg-white [&_[data-slot=switch-thumb]]:rounded-none [&_[data-slot=switch-thumb]]:bg-black [&_[data-slot=switch-thumb]][data-state=checked]:bg-white"
+      />
     </label>
   );
 }
@@ -130,8 +131,8 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1">
-      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+    <div className="flex flex-col gap-2">
+      <label className="text-[15px] font-bold text-black">{label}</label>
       {children}
     </div>
   );
@@ -186,15 +187,15 @@ export default function ThemesPanel() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-5"><div className="max-w-6xl mx-auto space-y-6">
+    <div className="h-full overflow-y-auto bg-white p-4 text-black"><div className="mx-auto w-full max-w-[480px] space-y-6">
       {/* ------------------------------------------------------------------ */}
       {/* 1. Theme selector */}
       {/* ------------------------------------------------------------------ */}
       <section>
-        <h2 className="text-lg font-semibold text-foreground mb-4">
+        <h2 className="mb-4 text-[18px] font-bold text-black">
           Choose a theme
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="flex flex-col gap-4">
           {state.themes.map((theme) => (
               <ThemeCard
                 key={theme.id}
@@ -209,20 +210,20 @@ export default function ThemesPanel() {
       {/* ------------------------------------------------------------------ */}
       {/* 2. Custom theme builder */}
       {/* ------------------------------------------------------------------ */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-6 items-start"><section className="min-w-0">
+      <div className="flex flex-col gap-6"><section className="min-w-0 border border-black bg-white">
         {/* Collapsible header */}
         <Button
           type="button"
           variant="secondary"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="w-full h-auto flex items-center justify-between px-5 py-4 bg-muted hover:bg-muted transition-colors text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring"
+          className="flex h-auto w-full items-center justify-between gap-3 rounded-none border-0 bg-white px-4 py-4 text-left text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
         >
-          <span className="text-sm font-semibold text-foreground">
+          <span className="text-[16px] font-bold text-black">
             Customise this theme
           </span>
           <svg
-            className={`w-4 h-4 text-muted-foreground transition-transform ${expanded ? 'rotate-180' : ''}`}
+            className={`h-4 w-4 shrink-0 text-black ${expanded ? 'rotate-180' : ''}`}
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -237,7 +238,7 @@ export default function ThemesPanel() {
         </Button>
 
         {expanded && (
-          <div className="px-5 py-5 space-y-5 bg-background">
+          <div className="space-y-5 border-t border-black bg-white px-4 py-4">
             {/* Body font */}
             <FontPicker
               label="Body font"
@@ -256,7 +257,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ bodyFontSize: Number(e.target.value) })
                 }
-                className="w-24 px-3 py-1.5 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
 
@@ -278,7 +279,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ headingFontSize: Number(e.target.value) })
                 }
-                className="w-24 px-3 py-1.5 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
 
@@ -293,9 +294,9 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ lineSpacing: parseFloat(e.target.value) })
                 }
-                className="w-full accent-primary"
+                className="w-full accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
               />
-              <div className="flex justify-between text-xs text-muted-foreground">
+              <div className="flex justify-between text-[15px] text-[rgba(0,0,0,0.6)]">
                 <span>1.2</span>
                 <span>2.5</span>
               </div>
@@ -303,21 +304,21 @@ export default function ThemesPanel() {
 
             {/* Paragraph style */}
             <Row label="Paragraph style">
-              <div className="flex flex-wrap gap-4">
+              <div className="flex flex-col gap-3">
                 {[
                   { label: 'First-line indent', value: true },
                   { label: 'Space between paragraphs', value: false },
                 ].map((opt) => (
                   <label
                     key={String(opt.value)}
-                    className="flex items-center gap-2 cursor-pointer text-sm text-foreground"
+                    className="flex cursor-pointer items-center gap-3 text-[15px] text-black"
                   >
                     <input
                       type="radio"
                       name="paragraphIndent"
                       checked={activeTheme.paragraphIndent === opt.value}
                       onChange={() => update({ paragraphIndent: opt.value })}
-                      className="accent-primary"
+                      className="accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
                     />
                     {opt.label}
                   </label>
@@ -340,7 +341,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ sceneBreakOrnament: e.target.value })
                 }
-                className="w-40 px-3 py-1.5 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
 
@@ -356,7 +357,7 @@ export default function ThemesPanel() {
                       | 'ornate',
                   })
                 }
-                className="w-48 px-3 py-1.5 border border-border rounded-md text-sm bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
               >
                 <option value="centered">Centered</option>
                 <option value="left">Left</option>
@@ -386,17 +387,17 @@ export default function ThemesPanel() {
             />
 
             <Toggle label="Running footer" checked={activeTheme.runningFooter} onChange={v => update({ runningFooter: v })} />
-            <div className="grid grid-cols-2 gap-3">
-              {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full border rounded-md px-3 py-2 text-sm" /></Row>)}
+            <div className="flex flex-col gap-5">
+              {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40" /></Row>)}
             </div>
             {/* Colors */}
-            <div className="flex gap-6 flex-wrap">
+            <div className="flex flex-col gap-5">
               <Row label="Text color">
                 <input
                   type="color"
                   value={activeTheme.textColor}
                   onChange={(e) => update({ textColor: e.target.value })}
-                  className="h-9 w-16 cursor-pointer rounded border border-border"
+                  className="h-12 w-full cursor-pointer rounded-none border border-black bg-white p-1 transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
                 />
               </Row>
               <Row label="Background color">
@@ -404,27 +405,27 @@ export default function ThemesPanel() {
                   type="color"
                   value={activeTheme.backgroundColor}
                   onChange={(e) => update({ backgroundColor: e.target.value })}
-                  className="h-9 w-16 cursor-pointer rounded border border-border"
+                  className="h-12 w-full cursor-pointer rounded-none border border-black bg-white p-1 transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
                 />
               </Row>
             </div>
 
             {/* Divider */}
-            <hr className="border-border" />
+            <hr className="border-black" />
 
             {/* Action buttons */}
-            <div className="flex flex-wrap gap-3 items-start">
+            <div className="flex flex-col gap-3">
               {/* Save as custom */}
               {!savingName ? (
                 <Button
                   type="button"
                   onClick={() => setSavingName(true)}
-                  className="px-4 py-2 text-sm bg-primary text-primary-foreground rounded-lg hover:bg-primary transition-colors focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="h-auto w-full rounded-none border border-black bg-black px-4 py-3 text-[15px] font-bold text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
                 >
                   Save as custom theme
                 </Button>
               ) : (
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex flex-col gap-3">
                   <input
                     type="text"
                     placeholder="Theme name…"
@@ -438,12 +439,12 @@ export default function ThemesPanel() {
                       }
                     }}
                     autoFocus
-                    className="px-3 py-1.5 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none placeholder:text-[rgba(0,0,0,0.6)] focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
                   />
                   <Button
                     type="button"
                     onClick={handleSaveCustom}
-                    className="px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded-lg hover:bg-primary transition-colors"
+                    className="h-auto w-full rounded-none border border-black bg-black px-4 py-3 text-[15px] font-bold text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
                   >
                     Save
                   </Button>
@@ -453,7 +454,7 @@ export default function ThemesPanel() {
                       setSavingName(false);
                       setCustomName('');
                     }}
-                    className="px-3 py-1.5 text-sm bg-muted text-muted-foreground rounded-lg hover:bg-muted transition-colors"
+                    className="h-auto w-full rounded-none border border-black bg-white px-4 py-3 text-[15px] font-bold text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
                   >
                     Cancel
                   </Button>
@@ -461,14 +462,14 @@ export default function ThemesPanel() {
               )}
 
               {!DEFAULT_THEMES.some(t => t.id === activeTheme.id) && <>
-                <Button variant="outline" onClick={() => { const name = window.prompt('Rename theme', activeTheme.name); if (name?.trim()) update({ name: name.trim() }); }}><Pencil/>Rename</Button>
-                <Button variant="outline" onClick={() => { if (window.confirm(`Delete “${activeTheme.name}”?`)) dispatch({ type: 'DELETE_THEME', payload: { id: activeTheme.id } }); }}><Trash2/>Delete</Button>
+                <Button variant="outline" onClick={() => { const name = window.prompt('Rename theme', activeTheme.name); if (name?.trim()) update({ name: name.trim() }); }} className="h-auto w-full rounded-none border border-black bg-white px-4 py-3 text-[15px] font-bold text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"><Pencil/>Rename</Button>
+                <Button variant="outline" onClick={() => { if (window.confirm(`Delete “${activeTheme.name}”?`)) dispatch({ type: 'DELETE_THEME', payload: { id: activeTheme.id } }); }} className="h-auto w-full rounded-none border border-black bg-white px-4 py-3 text-[15px] font-bold text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"><Trash2/>Delete</Button>
               </>}
               {/* Reset to preset */}
               <Button
                 type="button"
                 onClick={handleResetToPreset}
-                className="px-4 py-2 text-sm bg-muted text-foreground rounded-lg hover:bg-muted transition-colors focus:outline-none focus:ring-2 focus:ring-ring"
+                className="h-auto w-full rounded-none border border-black bg-white px-4 py-3 text-[15px] font-bold text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
               >
                 Reset to preset
               </Button>
@@ -476,7 +477,7 @@ export default function ThemesPanel() {
           </div>
         )}
       </section>
-      <section className="min-w-0 lg:sticky lg:top-0 space-y-3"><h2 className="text-sm font-semibold text-foreground">Live preview · {activeTheme.name}</h2><DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} /></section>
+      <section className="min-w-0 space-y-3"><h2 className="text-[18px] font-bold text-black">Live preview · {activeTheme.name}</h2><DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} /></section>
       </div></div></div>
   );
 }
