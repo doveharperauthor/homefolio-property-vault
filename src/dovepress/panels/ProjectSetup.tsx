@@ -151,6 +151,19 @@ export default function ProjectSetup() {
 
         {step === 'choose' && (
           <div className="grid gap-3">
+            {(state.chapters.length > 0 || state.rawText.trim() || state.lastSaved > 0) && (
+              <button
+                onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
+                className="text-left rounded-xl bg-stone-900 p-5 text-white hover:bg-stone-800 transition-colors"
+              >
+                <p className="text-xs uppercase tracking-wide text-stone-400">Continue where you left off</p>
+                <p className="font-serif text-lg font-semibold mt-1 truncate">{fm.title || 'Untitled'}</p>
+                <p className="text-sm text-stone-300 mt-0.5">
+                  {series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'}
+                  {state.chapters.length > 0 ? ` · ${state.chapters.length} chapters` : ''}
+                </p>
+              </button>
+            )}
             {[
               { t: 'Standalone book', d: 'A single book with its own front matter.', on: chooseStandalone },
               { t: 'Book in a series', d: 'Share author details, copyright and styling across volumes.', on: () => setStep('pickSeries') },
