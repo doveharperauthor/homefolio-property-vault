@@ -10,6 +10,25 @@ import { ThemeSettings, ThemeId } from '../types';
 import { FontPicker } from '../components/FontPicker';
 
 // ---------------------------------------------------------------------------
+// Space Dog chrome primitives (black + white only, square, no motion)
+// ---------------------------------------------------------------------------
+
+const CARD = 'bg-white border border-black rounded-none shadow-none';
+const MUTED = 'text-[rgba(0,0,0,0.6)]';
+const LABEL = 'block text-[15px] font-bold text-black';
+const INPUT =
+  'w-full bg-white text-black border border-black rounded-none p-4 text-[15px] focus:outline-2 focus:outline-offset-2 focus:outline-black disabled:opacity-40';
+const FOCUS =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black focus-visible:ring-0!';
+const BTN_BASE =
+  'h-auto! rounded-none! shadow-none! transition-none! border border-black! px-4! py-4! text-[15px]! font-bold! disabled:opacity-40 ' +
+  FOCUS;
+const BTN_BLACK =
+  BTN_BASE + ' w-full bg-black! text-white! hover:bg-black! hover:opacity-80';
+const BTN_WHITE =
+  BTN_BASE + ' w-full bg-white! text-black! hover:bg-white! hover:opacity-80';
+
+// ---------------------------------------------------------------------------
 // Theme preview card
 // ---------------------------------------------------------------------------
 
@@ -39,21 +58,17 @@ function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
       onClick={onSelect}
       variant="outline"
       aria-pressed={active}
-      className={`group relative block h-auto p-0 whitespace-normal w-full text-left rounded-lg border-2 transition-all focus:outline-none focus:ring-2 focus:ring-ring ${
-        active
-          ? 'border-border shadow-md'
-          : 'border-border hover:border-border hover:shadow-sm'
-      }`}
+      className={`group relative flex! flex-col items-stretch gap-0 h-auto! w-full p-0! whitespace-normal text-left bg-white! text-black! border border-black! rounded-none! shadow-none! transition-none! hover:bg-white! hover:opacity-80 ${FOCUS}`}
     >
       {active && (
-        <span className="absolute top-2 right-2 text-xs bg-primary text-primary-foreground px-2 py-0.5 rounded-full font-medium">
+        <span className="absolute top-2 right-2 text-[15px] bg-black text-white border border-black px-2 py-1 rounded-none font-bold">
           Active
         </span>
       )}
 
-      {/* Visual preview */}
+      {/* Visual preview — BOOK page: keep the book theme's own colors/fonts */}
       <div
-        className="rounded-t-lg px-4 pt-4 pb-3 overflow-hidden"
+        className="rounded-none px-4 pt-4 pb-3 overflow-hidden"
         style={{
           backgroundColor: theme.backgroundColor,
           fontFamily: theme.bodyFont,
@@ -86,10 +101,10 @@ function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
         </p>
       </div>
 
-      {/* Card footer */}
-      <div className="px-4 py-3 border-t border-border bg-background rounded-b-lg">
-        <p className="text-sm font-semibold text-foreground">{theme.name}</p>
-        <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
+      {/* Card footer — app chrome */}
+      <div className="px-4 py-4 border-t border-black bg-white rounded-none text-left">
+        <p className="text-[16px] font-bold text-black">{theme.name}</p>
+        <p className={`text-[15px] mt-1 leading-snug ${MUTED}`}>
           {description}
         </p>
       </div>
@@ -111,9 +126,14 @@ function Toggle({
   label: string;
 }) {
   return (
-    <label className="flex items-center justify-between cursor-pointer">
-      <span className="text-sm text-foreground">{label}</span>
-      <Switch aria-label={label} checked={checked} onCheckedChange={onChange} />
+    <label className="flex items-center justify-between gap-4 cursor-pointer">
+      <span className="text-[15px] font-bold text-black">{label}</span>
+      <Switch
+        aria-label={label}
+        checked={checked}
+        onCheckedChange={onChange}
+        className="rounded-none! border border-black! shadow-none! transition-none! bg-white! data-[state=checked]:bg-black! data-[state=unchecked]:bg-white! [&>span]:rounded-none! [&>span]:shadow-none! [&>span]:transition-none! [&>span]:bg-black! data-[state=checked]:[&>span]:bg-white! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black focus-visible:ring-0! disabled:opacity-40"
+      />
     </label>
   );
 }
@@ -130,8 +150,8 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1">
-      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+    <div className="flex flex-col gap-2">
+      <label className={LABEL}>{label}</label>
       {children}
     </div>
   );
@@ -186,16 +206,17 @@ export default function ThemesPanel() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-5"><div className="max-w-6xl mx-auto space-y-6">
-      {/* ------------------------------------------------------------------ */}
-      {/* 1. Theme selector */}
-      {/* ------------------------------------------------------------------ */}
-      <section>
-        <h2 className="text-lg font-semibold text-foreground mb-4">
-          Choose a theme
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {state.themes.map((theme) => (
+    <div className="h-full overflow-y-auto bg-white p-4">
+      <div className="max-w-[480px] mx-auto flex flex-col gap-6">
+        {/* ---------------------------------------------------------------- */}
+        {/* 1. Theme selector */}
+        {/* ---------------------------------------------------------------- */}
+        <section className="flex flex-col gap-4">
+          <h2 className="text-[18px] font-bold text-black">
+            Choose a theme
+          </h2>
+          <div className="flex flex-col gap-4">
+            {state.themes.map((theme) => (
               <ThemeCard
                 key={theme.id}
                 theme={theme}
@@ -203,280 +224,316 @@ export default function ThemesPanel() {
                 onSelect={() => handleSelectTheme(theme.id)}
               />
             ))}
-        </div>
-      </section>
+          </div>
+        </section>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* 2. Custom theme builder */}
-      {/* ------------------------------------------------------------------ */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-6 items-start"><section className="min-w-0">
-        {/* Collapsible header */}
-        <Button
-          type="button"
-          variant="secondary"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((v) => !v)}
-          className="w-full h-auto flex items-center justify-between px-5 py-4 bg-muted hover:bg-muted transition-colors text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring"
-        >
-          <span className="text-sm font-semibold text-foreground">
-            Customise this theme
-          </span>
-          <svg
-            className={`w-4 h-4 text-muted-foreground transition-transform ${expanded ? 'rotate-180' : ''}`}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
+        {/* ---------------------------------------------------------------- */}
+        {/* Active theme facts */}
+        {/* ---------------------------------------------------------------- */}
+        <section className={`${CARD} p-4 flex flex-col gap-2`}>
+          <h2 className="text-[18px] font-bold text-black mb-1">Active theme</h2>
+          <p className="text-[15px] text-black">Name: {activeTheme.name}</p>
+          <p className="text-[15px] text-black">Body font: {activeTheme.bodyFont}</p>
+          <p className="text-[15px] text-black">Heading font: {activeTheme.headingFont}</p>
+          <p className="text-[15px] text-black">Body size: {activeTheme.bodyFontSize}px</p>
+          <p className="text-[15px] text-black">Heading size: {activeTheme.headingFontSize}px</p>
+          <p className="text-[15px] text-black">Line spacing: {activeTheme.lineSpacing.toFixed(2)}</p>
+        </section>
+
+        {/* ---------------------------------------------------------------- */}
+        {/* 2. Custom theme builder */}
+        {/* ---------------------------------------------------------------- */}
+        <section className="flex flex-col min-w-0">
+          {/* Collapsible header */}
+          <Button
+            type="button"
+            variant="secondary"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+            className={`w-full h-auto! flex! items-center justify-between gap-3 px-4! py-4! bg-white! text-black! border border-black! rounded-none! shadow-none! transition-none! text-left hover:bg-white! hover:opacity-80 ${FOCUS}`}
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M19 9l-7 7-7-7"
-            />
-          </svg>
-        </Button>
-
-        {expanded && (
-          <div className="px-5 py-5 space-y-5 bg-background">
-            {/* Body font */}
-            <FontPicker
-              label="Body font"
-              type="body"
-              value={activeTheme.bodyFont}
-              onChange={(font) => update({ bodyFont: font })}
-            />
-
-            {/* Body font size */}
-            <Row label="Body font size (px)">
-              <input
-                type="number"
-                min={10}
-                max={24}
-                value={activeTheme.bodyFontSize}
-                onChange={(e) =>
-                  update({ bodyFontSize: Number(e.target.value) })
-                }
-                className="w-24 px-3 py-1.5 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            <span className="text-[18px] font-bold text-black">
+              Customise this theme
+            </span>
+            <svg
+              className={`w-4 h-4 text-black shrink-0 ${expanded ? 'rotate-180' : ''}`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M19 9l-7 7-7-7"
               />
-            </Row>
+            </svg>
+          </Button>
 
-            {/* Heading font */}
-            <FontPicker
-              label="Heading font"
-              type="title"
-              value={activeTheme.headingFont}
-              onChange={(font) => update({ headingFont: font })}
-            />
-
-            {/* Heading font size */}
-            <Row label="Heading font size (px)">
-              <input
-                type="number"
-                min={14}
-                max={48}
-                value={activeTheme.headingFontSize}
-                onChange={(e) =>
-                  update({ headingFontSize: Number(e.target.value) })
-                }
-                className="w-24 px-3 py-1.5 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          {expanded && (
+            <div className="border border-t-0 border-black bg-white p-4 flex flex-col gap-5">
+              {/* Body font */}
+              <FontPicker
+                label="Body font"
+                type="body"
+                value={activeTheme.bodyFont}
+                onChange={(font) => update({ bodyFont: font })}
               />
-            </Row>
 
-            {/* Line spacing */}
-            <Row label={`Line spacing — ${activeTheme.lineSpacing.toFixed(2)}`}>
-              <input
-                type="range"
-                min={1.2}
-                max={2.5}
-                step={0.05}
-                value={activeTheme.lineSpacing}
-                onChange={(e) =>
-                  update({ lineSpacing: parseFloat(e.target.value) })
-                }
-                className="w-full accent-primary"
+              {/* Body font size */}
+              <Row label="Body font size (px)">
+                <input
+                  type="number"
+                  min={10}
+                  max={24}
+                  value={activeTheme.bodyFontSize}
+                  onChange={(e) =>
+                    update({ bodyFontSize: Number(e.target.value) })
+                  }
+                  className={INPUT}
+                />
+              </Row>
+
+              {/* Heading font */}
+              <FontPicker
+                label="Heading font"
+                type="title"
+                value={activeTheme.headingFont}
+                onChange={(font) => update({ headingFont: font })}
               />
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>1.2</span>
-                <span>2.5</span>
-              </div>
-            </Row>
 
-            {/* Paragraph style */}
-            <Row label="Paragraph style">
-              <div className="flex flex-wrap gap-4">
-                {[
-                  { label: 'First-line indent', value: true },
-                  { label: 'Space between paragraphs', value: false },
-                ].map((opt) => (
-                  <label
-                    key={String(opt.value)}
-                    className="flex items-center gap-2 cursor-pointer text-sm text-foreground"
-                  >
+              {/* Heading font size */}
+              <Row label="Heading font size (px)">
+                <input
+                  type="number"
+                  min={14}
+                  max={48}
+                  value={activeTheme.headingFontSize}
+                  onChange={(e) =>
+                    update({ headingFontSize: Number(e.target.value) })
+                  }
+                  className={INPUT}
+                />
+              </Row>
+
+              {/* Line spacing */}
+              <Row label={`Line spacing — ${activeTheme.lineSpacing.toFixed(2)}`}>
+                <input
+                  type="range"
+                  min={1.2}
+                  max={2.5}
+                  step={0.05}
+                  value={activeTheme.lineSpacing}
+                  onChange={(e) =>
+                    update({ lineSpacing: parseFloat(e.target.value) })
+                  }
+                  className="w-full accent-black focus:outline-2 focus:outline-offset-2 focus:outline-black disabled:opacity-40"
+                />
+                <div className={`flex justify-between text-[15px] ${MUTED}`}>
+                  <span>1.2</span>
+                  <span>2.5</span>
+                </div>
+              </Row>
+
+              {/* Paragraph style */}
+              <Row label="Paragraph style">
+                <div className="flex flex-col gap-3">
+                  {[
+                    { label: 'First-line indent', value: true },
+                    { label: 'Space between paragraphs', value: false },
+                  ].map((opt) => (
+                    <label
+                      key={String(opt.value)}
+                      className="flex items-center gap-3 cursor-pointer text-[15px] text-black"
+                    >
+                      <input
+                        type="radio"
+                        name="paragraphIndent"
+                        checked={activeTheme.paragraphIndent === opt.value}
+                        onChange={() => update({ paragraphIndent: opt.value })}
+                        className="accent-black size-4 focus:outline-2 focus:outline-offset-2 focus:outline-black"
+                      />
+                      {opt.label}
+                    </label>
+                  ))}
+                </div>
+              </Row>
+
+              {/* Drop caps */}
+              <Toggle
+                label="Drop caps"
+                checked={activeTheme.dropCaps}
+                onChange={(v) => update({ dropCaps: v })}
+              />
+
+              {/* Scene-break ornament */}
+              <Row label="Scene-break ornament">
+                <input
+                  type="text"
+                  value={activeTheme.sceneBreakOrnament}
+                  onChange={(e) =>
+                    update({ sceneBreakOrnament: e.target.value })
+                  }
+                  className={INPUT}
+                />
+              </Row>
+
+              {/* Chapter heading alignment */}
+              <Row label="Chapter heading alignment">
+                <select
+                  value={activeTheme.chapterHeadingStyle}
+                  onChange={(e) =>
+                    update({
+                      chapterHeadingStyle: e.target.value as
+                        | 'centered'
+                        | 'left'
+                        | 'ornate',
+                    })
+                  }
+                  className={`${INPUT} appearance-auto`}
+                >
+                  <option value="centered">Centered</option>
+                  <option value="left">Left</option>
+                  <option value="ornate">Ornate</option>
+                </select>
+              </Row>
+
+              {/* Running header */}
+              <Toggle
+                label="Running header"
+                checked={activeTheme.runningHeader}
+                onChange={(v) => update({ runningHeader: v })}
+              />
+
+              {/* Page numbers */}
+              <Toggle
+                label="Page numbers"
+                checked={activeTheme.pageNumbers}
+                onChange={(v) => update({ pageNumbers: v })}
+              />
+
+              {/* First-line small caps */}
+              <Toggle
+                label="First-line small caps"
+                checked={activeTheme.firstLineSmallCaps}
+                onChange={(v) => update({ firstLineSmallCaps: v })}
+              />
+
+              <Toggle label="Running footer" checked={activeTheme.runningFooter} onChange={v => update({ runningFooter: v })} />
+
+              <div className="flex flex-col gap-5">
+                {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => (
+                  <Row key={key} label={`${key.replace('margin', '')} margin (px)`}>
                     <input
-                      type="radio"
-                      name="paragraphIndent"
-                      checked={activeTheme.paragraphIndent === opt.value}
-                      onChange={() => update({ paragraphIndent: opt.value })}
-                      className="accent-primary"
+                      aria-label={`${key.replace('margin', '')} margin`}
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={activeTheme[key]}
+                      onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })}
+                      className={INPUT}
                     />
-                    {opt.label}
-                  </label>
+                  </Row>
                 ))}
               </div>
-            </Row>
 
-            {/* Drop caps */}
-            <Toggle
-              label="Drop caps"
-              checked={activeTheme.dropCaps}
-              onChange={(v) => update({ dropCaps: v })}
-            />
-
-            {/* Scene-break ornament */}
-            <Row label="Scene-break ornament">
-              <input
-                type="text"
-                value={activeTheme.sceneBreakOrnament}
-                onChange={(e) =>
-                  update({ sceneBreakOrnament: e.target.value })
-                }
-                className="w-40 px-3 py-1.5 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-            </Row>
-
-            {/* Chapter heading alignment */}
-            <Row label="Chapter heading alignment">
-              <select
-                value={activeTheme.chapterHeadingStyle}
-                onChange={(e) =>
-                  update({
-                    chapterHeadingStyle: e.target.value as
-                      | 'centered'
-                      | 'left'
-                      | 'ornate',
-                  })
-                }
-                className="w-48 px-3 py-1.5 border border-border rounded-md text-sm bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                <option value="centered">Centered</option>
-                <option value="left">Left</option>
-                <option value="ornate">Ornate</option>
-              </select>
-            </Row>
-
-            {/* Running header */}
-            <Toggle
-              label="Running header"
-              checked={activeTheme.runningHeader}
-              onChange={(v) => update({ runningHeader: v })}
-            />
-
-            {/* Page numbers */}
-            <Toggle
-              label="Page numbers"
-              checked={activeTheme.pageNumbers}
-              onChange={(v) => update({ pageNumbers: v })}
-            />
-
-            {/* First-line small caps */}
-            <Toggle
-              label="First-line small caps"
-              checked={activeTheme.firstLineSmallCaps}
-              onChange={(v) => update({ firstLineSmallCaps: v })}
-            />
-
-            <Toggle label="Running footer" checked={activeTheme.runningFooter} onChange={v => update({ runningFooter: v })} />
-            <div className="grid grid-cols-2 gap-3">
-              {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full border rounded-md px-3 py-2 text-sm" /></Row>)}
-            </div>
-            {/* Colors */}
-            <div className="flex gap-6 flex-wrap">
-              <Row label="Text color">
-                <input
-                  type="color"
-                  value={activeTheme.textColor}
-                  onChange={(e) => update({ textColor: e.target.value })}
-                  className="h-9 w-16 cursor-pointer rounded border border-border"
-                />
-              </Row>
-              <Row label="Background color">
-                <input
-                  type="color"
-                  value={activeTheme.backgroundColor}
-                  onChange={(e) => update({ backgroundColor: e.target.value })}
-                  className="h-9 w-16 cursor-pointer rounded border border-border"
-                />
-              </Row>
-            </div>
-
-            {/* Divider */}
-            <hr className="border-border" />
-
-            {/* Action buttons */}
-            <div className="flex flex-wrap gap-3 items-start">
-              {/* Save as custom */}
-              {!savingName ? (
-                <Button
-                  type="button"
-                  onClick={() => setSavingName(true)}
-                  className="px-4 py-2 text-sm bg-primary text-primary-foreground rounded-lg hover:bg-primary transition-colors focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  Save as custom theme
-                </Button>
-              ) : (
-                <div className="flex items-center gap-2 flex-wrap">
+              {/* Colors — book theme values, chrome stays black/white */}
+              <div className="flex flex-col gap-5">
+                <Row label="Text color">
                   <input
-                    type="text"
-                    placeholder="Theme name…"
-                    value={customName}
-                    onChange={(e) => setCustomName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSaveCustom();
-                      if (e.key === 'Escape') {
+                    type="color"
+                    value={activeTheme.textColor}
+                    onChange={(e) => update({ textColor: e.target.value })}
+                    className="h-12 w-full cursor-pointer bg-white border border-black rounded-none p-1 focus:outline-2 focus:outline-offset-2 focus:outline-black"
+                  />
+                </Row>
+                <Row label="Background color">
+                  <input
+                    type="color"
+                    value={activeTheme.backgroundColor}
+                    onChange={(e) => update({ backgroundColor: e.target.value })}
+                    className="h-12 w-full cursor-pointer bg-white border border-black rounded-none p-1 focus:outline-2 focus:outline-offset-2 focus:outline-black"
+                  />
+                </Row>
+              </div>
+
+              {/* Divider */}
+              <hr className="border-black" />
+
+              {/* Action buttons */}
+              <div className="flex flex-col gap-3">
+                {/* Save as custom */}
+                {!savingName ? (
+                  <Button
+                    type="button"
+                    onClick={() => setSavingName(true)}
+                    className={BTN_BLACK}
+                  >
+                    Save as custom theme
+                  </Button>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    <input
+                      type="text"
+                      placeholder="Theme name…"
+                      value={customName}
+                      onChange={(e) => setCustomName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveCustom();
+                        if (e.key === 'Escape') {
+                          setSavingName(false);
+                          setCustomName('');
+                        }
+                      }}
+                      autoFocus
+                      className={`${INPUT} placeholder:text-[rgba(0,0,0,0.6)]`}
+                    />
+                    <Button
+                      type="button"
+                      onClick={handleSaveCustom}
+                      className={BTN_BLACK}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
                         setSavingName(false);
                         setCustomName('');
-                      }
-                    }}
-                    autoFocus
-                    className="px-3 py-1.5 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                  />
-                  <Button
-                    type="button"
-                    onClick={handleSaveCustom}
-                    className="px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded-lg hover:bg-primary transition-colors"
-                  >
-                    Save
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      setSavingName(false);
-                      setCustomName('');
-                    }}
-                    className="px-3 py-1.5 text-sm bg-muted text-muted-foreground rounded-lg hover:bg-muted transition-colors"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              )}
+                      }}
+                      className={BTN_WHITE}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                )}
 
-              {!DEFAULT_THEMES.some(t => t.id === activeTheme.id) && <>
-                <Button variant="outline" onClick={() => { const name = window.prompt('Rename theme', activeTheme.name); if (name?.trim()) update({ name: name.trim() }); }}><Pencil/>Rename</Button>
-                <Button variant="outline" onClick={() => { if (window.confirm(`Delete “${activeTheme.name}”?`)) dispatch({ type: 'DELETE_THEME', payload: { id: activeTheme.id } }); }}><Trash2/>Delete</Button>
-              </>}
-              {/* Reset to preset */}
-              <Button
-                type="button"
-                onClick={handleResetToPreset}
-                className="px-4 py-2 text-sm bg-muted text-foreground rounded-lg hover:bg-muted transition-colors focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                Reset to preset
-              </Button>
+                {!DEFAULT_THEMES.some(t => t.id === activeTheme.id) && <>
+                  <Button variant="outline" onClick={() => { const name = window.prompt('Rename theme', activeTheme.name); if (name?.trim()) update({ name: name.trim() }); }} className={`${BTN_WHITE} [&>svg]:size-4`}><Pencil/>Rename</Button>
+                  <Button variant="outline" onClick={() => { if (window.confirm(`Delete “${activeTheme.name}”?`)) dispatch({ type: 'DELETE_THEME', payload: { id: activeTheme.id } }); }} className={`${BTN_WHITE} [&>svg]:size-4`}><Trash2/>Delete</Button>
+                </>}
+
+                {/* Reset to preset */}
+                <Button
+                  type="button"
+                  onClick={handleResetToPreset}
+                  className={BTN_WHITE}
+                >
+                  Reset to preset
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
-      </section>
-      <section className="min-w-0 lg:sticky lg:top-0 space-y-3"><h2 className="text-sm font-semibold text-foreground">Live preview · {activeTheme.name}</h2><DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} /></section>
-      </div></div></div>
+          )}
+        </section>
+
+        {/* ---------------------------------------------------------------- */}
+        {/* 3. Live preview */}
+        {/* ---------------------------------------------------------------- */}
+        <section className="min-w-0 flex flex-col gap-3">
+          <h2 className="text-[18px] font-bold text-black">Live preview · {activeTheme.name}</h2>
+          <DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} />
+        </section>
+      </div>
+    </div>
   );
 }
