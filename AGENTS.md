@@ -33,3 +33,5 @@ use the editor.
 - The app lives in src/dovepress/ and renders client-only from src/routes/index.tsx (ClientOnly + lazy): it relies on localStorage, file parsing and in-browser PDF/EPUB export, with no server or accounts by design.
 - Some imported files carry @ts-nocheck because they predate the template's strict index-access flags; remove it when touching a file and fixing its guards.
 - PDF export fetches /fonts/*.ttf at runtime, so those fonts stay as real files in public/fonts.
+- DovePress opens on a Standalone/Series setup screen (state.setupDone) before the workspace; series, front matter and custom pages are edited there, not in a workspace tab, so book type is decided first.
+- Series front matter lives on SeriesSettings.frontMatter; exports call withEffectiveFrontMatter so empty book fields fall back to the series value.

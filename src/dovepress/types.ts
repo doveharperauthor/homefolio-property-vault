@@ -10,6 +10,22 @@ export interface FrontMatter {
   dedication: string;
   copyrightText: string;
   aboutAuthor: string;
+  customFields?: CustomField[];
+}
+
+export interface CustomField {
+  id: string;
+  label: string;
+  value: string;
+}
+
+/** Front matter shared by every book in a series; empty book fields fall back to it. */
+export interface SharedFrontMatter {
+  author: string;
+  penName: string;
+  copyrightText: string;
+  aboutAuthor: string;
+  customFields: CustomField[];
 }
 
 export interface SceneBreak {
@@ -67,6 +83,7 @@ export interface SeriesSettings {
   sceneBreakOrnament: string;
   runningHeader: boolean;
   runningFooter: boolean;
+  frontMatter?: SharedFrontMatter;
 }
 
 export interface BookSettings {
@@ -97,4 +114,5 @@ export interface AppState {
   rawText: string;
   isSaving: boolean;
   lastSaved: number; // timestamp
+  setupDone?: boolean; // false = show the Standalone/Series setup screen
 }

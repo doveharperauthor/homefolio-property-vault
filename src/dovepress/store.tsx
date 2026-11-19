@@ -42,6 +42,7 @@ export type AppAction =
   | { type: 'UPDATE_SERIES'; payload: Partial<SeriesSettings> & { id: string } }
   | { type: 'ADD_BOOK'; payload: BookSettings }
   | { type: 'UPDATE_BOOK'; payload: Partial<BookSettings> & { id: string } }
+  | { type: 'SET_SETUP_DONE'; payload: boolean }
   | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> };
 
 // ---------------------------------------------------------------------------
@@ -213,6 +214,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           b.id === action.payload.id ? { ...b, ...action.payload } : b,
         ),
       };
+
+    case 'SET_SETUP_DONE':
+      return { ...state, setupDone: action.payload };
 
     case 'LOAD_SAMPLE':
       return { ...state, ...action.payload };

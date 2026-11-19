@@ -10,6 +10,7 @@
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import type { AppState, Chapter, ThemeSettings } from './types';
+import { withEffectiveFrontMatter, customPages } from './frontMatter';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -157,7 +158,9 @@ function simpleXhtml(title: string, bodyHtml: string): string {
   );
 }
 
-export async function buildEpub(state: AppState): Promise<Blob> {
+export async function buildEpub(rawState: AppState): Promise<Blob> {
+  const state = withEffectiveFrontMatter(rawState);
+  const extras = customPages(state);
   const theme = activeTheme(state);
   const title = bookTitle(state);
   const author = bookAuthor(state);
@@ -197,6 +200,10 @@ export async function buildEpub(state: AppState): Promise<Blob> {
     manifest.push('<item id="dedication" href="dedication.xhtml" media-type="application/xhtml+xml"/>');
     spine.push('<itemref idref="dedication"/>');
   }
+  extras.forEach((_f, i) => {
+    manifest.push('<item id="extra' + i + '" href="extra-' + i + '.xhtml" media-type="application/xhtml+xml"/>');
+    spine.push('<itemref idref="extra' + i + '"/>');
+  });
   chapters.forEach((_ch, i) => {
     const id = 'ch' + (i + 1);
     manifest.push('<item id="' + id + '" href="chapter-' + (i + 1) + '.xhtml" media-type="application/xhtml+xml"/>');
@@ -277,6 +284,16 @@ export async function buildEpub(state: AppState): Promise<Blob> {
       simpleXhtml('Dedication', '<div class="dedication"><p>' + escapeXml(state.frontMatter.dedication) + '</p></div>'),
     );
   }
+  extras.forEach((f, i) => {
+    oebps.file(
+      'extra-' + i + '.xhtml',
+      simpleXhtml(
+        f.label || 'Note',
+        '<div class="copyright">' + (f.label ? '<h2>' + escapeXml(f.label) + '</h2>' : '') +
+          f.value.split(/\n+/).map((l) => '<p>' + escapeXml(l) + '</p>').join('') + '</div>',
+      ),
+    );
+  });
   chapters.forEach((ch, i) => {
     oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme));
   });
@@ -320,9 +337,11 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
 }
 
 export async function buildPdf(
-  state: AppState,
+  rawState: AppState,
   trim: TrimSize,
 ): Promise<PdfResult> {
+  const state = withEffectiveFrontMatter(rawState);
+  const extras = customPages(state);
   const theme = activeTheme(state);
   const title = bookTitle(state);
   const author = bookAuthor(state);
@@ -557,6 +576,21 @@ export async function buildPdf(
     newPage();
   }
 
+  for (const f of extras) {
+    let y = margin;
+    if (f.label) {
+      doc.setFont(bodyFont, 'bold');
+      doc.setFontSize(13);
+      doc.text(f.label, pageW / 2, y + 10, { align: 'center' });
+      y += 30;
+    }
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(10);
+    doc.text(doc.splitTextToSize(f.value, textW) as string[], margin, y);
+    finishPage();
+    newPage();
+  }
+
   // Chapters (record start pages on this first pass; TOC is written after,
   // so we insert a placeholder TOC page first and fill it at the end by
   // rebuilding — instead, we write the TOC now without page numbers and
@@ -742,6 +776,21 @@ async function renderFullPdf(
     doc.setFont(bodyFont, 'italic');
     doc.setFontSize(12);
     doc.text(state.frontMatter.dedication, pageW / 2, pageH * 0.45, { align: 'center', maxWidth: textW });
+    finishPage();
+    newPage();
+  }
+
+  for (const f of extras) {
+    let y = margin;
+    if (f.label) {
+      doc.setFont(bodyFont, 'bold');
+      doc.setFontSize(13);
+      doc.text(f.label, pageW / 2, y + 10, { align: 'center' });
+      y += 30;
+    }
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(10);
+    doc.text(doc.splitTextToSize(f.value, textW) as string[], margin, y);
     finishPage();
     newPage();
   }
