@@ -80,11 +80,13 @@ export default function OutputPanel() {
       const jsonFile = zip.file('dovepress-project.json');
       if (!jsonFile) throw new Error('That zip is not a DovePress project backup.');
       const parsed = JSON.parse(await jsonFile.async('text')) as Record<string, unknown>;
-      if (Array.isArray(parsed.chapters)) {
-        dispatch({ type: 'SET_CHAPTERS', payload: parsed.chapters as never });
+      const savedChapters = parsed['chapters'];
+      if (Array.isArray(savedChapters)) {
+        dispatch({ type: 'SET_CHAPTERS', payload: savedChapters as never });
       }
-      if (parsed.frontMatter && typeof parsed.frontMatter === 'object') {
-        dispatch({ type: 'SET_FRONT_MATTER', payload: parsed.frontMatter as never });
+      const savedFrontMatter = parsed['frontMatter'];
+      if (savedFrontMatter && typeof savedFrontMatter === 'object') {
+        dispatch({ type: 'SET_FRONT_MATTER', payload: savedFrontMatter as never });
       }
       const coverMetaFile = zip.file('cover.json');
       if (coverMetaFile) {

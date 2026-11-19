@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { ThemeSettings, Chapter } from '../types';
 import { loadFont } from '../fontCatalog';
 
-export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeSettings; chapter?: Chapter; title: string; author: string }) {
+export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeSettings; chapter?: Chapter | undefined; title: string; author: string }) {
   useEffect(() => { loadFont(theme.bodyFont); loadFont(theme.headingFont); }, [theme.bodyFont, theme.headingFont]);
   const content = chapter?.content || 'The sea does not forget. It carries its stories beneath green water, toward a light that never quite reaches them. They built the lighthouse anyway.\n\nThe keeper arrived in October, when the storms were beginning to find their voice. He climbed the iron stair and lit the light before unpacking a single book.\n\n***\n\nThat night, watching the beam sweep the water, he felt he was exactly where he belonged.';
   let first = true;
