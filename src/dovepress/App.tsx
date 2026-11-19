@@ -23,7 +23,7 @@ const NAV_TABS: { label: string; panel: ActivePanel }[] = [
 
 function PanelFallback(): React.ReactElement {
   return (
-    <div className="flex items-center justify-center h-full text-gray-400 text-sm">
+    <div className="flex h-full items-center justify-center text-[15px] text-[rgba(0,0,0,0.6)]">
       Loading...
     </div>
   )
@@ -33,7 +33,7 @@ function SaveIndicator(): React.ReactElement {
   const state = useAppState()
 
   if (state.isSaving) {
-    return <span className="text-xs text-gray-400">Saving...</span>
+    return <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)]">Saving...</span>
   }
 
   if (state.lastSaved) {
@@ -42,7 +42,7 @@ function SaveIndicator(): React.ReactElement {
       minute: '2-digit',
     })
     return (
-      <span className="text-xs text-gray-400">
+      <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)]">
         Saved {time}
       </span>
     )
@@ -75,59 +75,61 @@ function AppContent(): React.ReactElement {
   }
 
   return (
-    <div className="flex flex-col h-screen bg-gray-50">
-      {/* Top navigation bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm">
-        <div className="flex items-center justify-between px-4 h-12">
-          {/* Logo */}
-          <button
-            onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: false })}
-            className="min-w-0 flex items-center gap-2 rounded-md border border-gray-300 px-2.5 py-1 text-left hover:border-gray-800 transition-colors"
-            title="Series, standalone & front matter"
-          >
-            <span className="min-w-0 truncate text-sm">
-              <span className="text-gray-500">{series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'} › </span>
-              <span className="font-semibold text-gray-900">{state.frontMatter.title || 'Untitled'}</span>
-            </span>
-            <span className="shrink-0 text-xs text-gray-500">Edit details</span>
-          </button>
-
-          {/* Save indicator */}
-          <SaveIndicator />
-        </div>
-
-        {/* Nav tabs */}
-        <nav className="flex overflow-x-auto scrollbar-none border-t border-gray-100">
-          {NAV_TABS.map(({ label, panel }) => (
+    <div className="flex h-screen flex-col bg-white text-black">
+      {/* Phone-first single column, max 480px centered on desktop */}
+      <div className="mx-auto flex h-full w-full max-w-[480px] flex-col bg-white">
+        {/* Top navigation bar */}
+        <header className="sticky top-0 z-30 border-b border-black bg-white">
+          <div className="flex items-center justify-between gap-2 px-4 py-3">
+            {/* Logo */}
             <button
-              key={panel}
-              onClick={() => setPanel(panel)}
-              className={[
-                'flex-shrink-0 px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap',
-                activePanel === panel
-                  ? 'text-gray-900 border-b-2 border-gray-900'
-                  : 'text-gray-500 hover:text-gray-700 border-b-2 border-transparent',
-              ].join(' ')}
-              aria-current={activePanel === panel ? 'page' : undefined}
+              onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: false })}
+              className="flex min-w-0 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60"
+              title="Series, standalone & front matter"
             >
-              {label}
+              <span className="min-w-0 truncate text-[15px]">
+                <span className="font-normal text-[rgba(0,0,0,0.6)]">{series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'} › </span>
+                <span className="font-bold text-black">{state.frontMatter.title || 'Untitled'}</span>
+              </span>
+              <span className="shrink-0 text-xs font-bold text-black">Edit details</span>
             </button>
-          ))}
-        </nav>
-      </header>
 
-      {/* Main content */}
-      <main className="flex-1 overflow-hidden">
-        <Suspense fallback={<PanelFallback />}>
-          {activePanel === 'manuscript' && <ManuscriptPanel />}
-          {activePanel === 'chapters' && <ChaptersPanel />}
-          {activePanel === 'themes' && <ThemesPanel />}
-          {activePanel === 'cover' && <CoverPanel />}
-          {activePanel === 'preview' && <PreviewPanel />}
-          {activePanel === 'export' && <OutputPanel />}
-        </Suspense>
-      </main>
+            {/* Save indicator */}
+            <SaveIndicator />
+          </div>
 
+          {/* Nav tabs */}
+          <nav className="flex flex-wrap border-t border-black">
+            {NAV_TABS.map(({ label, panel }) => (
+              <button
+                key={panel}
+                onClick={() => setPanel(panel)}
+                className={[
+                  'grow whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
+                  activePanel === panel
+                    ? 'bg-black text-white'
+                    : 'bg-white text-black hover:opacity-60',
+                ].join(' ')}
+                aria-current={activePanel === panel ? 'page' : undefined}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        </header>
+
+        {/* Main content */}
+        <main className="flex-1 overflow-hidden bg-white">
+          <Suspense fallback={<PanelFallback />}>
+            {activePanel === 'manuscript' && <ManuscriptPanel />}
+            {activePanel === 'chapters' && <ChaptersPanel />}
+            {activePanel === 'themes' && <ThemesPanel />}
+            {activePanel === 'cover' && <CoverPanel />}
+            {activePanel === 'preview' && <PreviewPanel />}
+            {activePanel === 'export' && <OutputPanel />}
+          </Suspense>
+        </main>
+      </div>
     </div>
   )
 }
