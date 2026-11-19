@@ -2,6 +2,24 @@ import { useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import type { SeriesSettings, BookSettings } from '../types';
 
+// ── Space Dog chrome helpers ──────────────────────────────────────────────────
+
+const FOCUS =
+  'focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2';
+const BTN =
+  'w-full rounded-none border border-black px-4 py-3 text-[15px] font-bold hover:opacity-70 disabled:opacity-40 ' +
+  FOCUS;
+const BTN_ON = 'bg-black text-white';
+const BTN_OFF = 'bg-white text-black';
+const MUTED = 'text-[rgba(0,0,0,0.6)]';
+const INPUT =
+  'w-full rounded-none border border-black bg-white p-4 text-[15px] text-black placeholder:text-[rgba(0,0,0,0.6)] ' +
+  FOCUS;
+const CHECK = 'h-4 w-4 rounded-none accent-black ' + FOCUS;
+const LABEL = 'mb-1 block text-[15px] font-bold text-black';
+const SUMMARY =
+  'cursor-pointer select-none text-[15px] font-bold text-black underline hover:opacity-70 ' + FOCUS;
+
 // ── Helper: generate a simple id ──────────────────────────────────────────────
 function uid() {
   return Math.random().toString(36).slice(2, 10);
@@ -17,22 +35,16 @@ interface OverrideWarningProps {
 
 function OverrideWarning({ settingLabel, onConfirm, onCancel }: OverrideWarningProps) {
   return (
-    <div className="mt-2 p-3 rounded-lg bg-yellow-50 border border-yellow-300 text-sm text-yellow-900 space-y-2">
-      <p>
-        <strong>{settingLabel}</strong> is set in the series overall — do you want to override it
-        for this book only?
-      </p>
-      <div className="flex gap-2">
-        <button
-          onClick={onConfirm}
-          className="px-3 py-1 rounded bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-medium"
-        >
+    <div className="mt-2 rounded-none border border-black bg-white p-4 text-[15px] text-black">
+      <div className="flex flex-col gap-3">
+        <p>
+          <strong>{settingLabel}</strong> is set in the series overall — do you want to override it
+          for this book only?
+        </p>
+        <button onClick={onConfirm} className={BTN + ' ' + BTN_ON}>
           Yes (this book only)
         </button>
-        <button
-          onClick={onCancel}
-          className="px-3 py-1 rounded border border-yellow-400 hover:bg-yellow-100 text-xs font-medium"
-        >
+        <button onClick={onCancel} className={BTN + ' ' + BTN_OFF}>
           No (keep series setting)
         </button>
       </div>
@@ -83,82 +95,83 @@ function BookRow({ book, series }: BookRowProps) {
   };
 
   return (
-    <div className="ml-4 mt-2 p-3 rounded border border-gray-200 bg-gray-50 space-y-2">
-      <p className="font-medium text-gray-700 text-sm">{book.title}</p>
-      <p className="text-xs text-gray-500">
-        Position {book.seriesPosition ?? '—'} in series
-      </p>
+    <div className="mt-2 rounded-none border border-black bg-white p-4">
+      <div className="flex flex-col gap-2">
+        <p className="text-[16px] font-bold text-black">{book.title}</p>
+        <p className={'text-[15px] ' + MUTED}>
+          Position: {book.seriesPosition ?? '—'}
+        </p>
 
-      {/* Show the pending override warning */}
-      {pendingField && (
-        <OverrideWarning
-          settingLabel={fieldLabels[pendingField] ?? pendingField}
-          onConfirm={confirmOverride}
-          onCancel={cancelOverride}
-        />
-      )}
+        {/* Show the pending override warning */}
+        {pendingField && (
+          <OverrideWarning
+            settingLabel={fieldLabels[pendingField] ?? pendingField}
+            onConfirm={confirmOverride}
+            onCancel={cancelOverride}
+          />
+        )}
 
-      <details className="text-xs">
-        <summary className="cursor-pointer text-indigo-600 hover:underline select-none">
-          Book-level overrides
-        </summary>
-        <div className="mt-2 space-y-2">
-          {/* Drop caps override */}
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={book.dropCapsOverride ?? series.dropCaps}
-              onChange={(e) => requestOverride('dropCapsOverride', e.target.checked)}
-            />
-            <span>Drop caps</span>
-            {book.dropCapsOverride !== null && (
-              <span className="text-yellow-600">(overridden)</span>
-            )}
-          </label>
+        <details>
+          <summary className={SUMMARY}>Book-level overrides</summary>
+          <div className="mt-3 flex flex-col gap-3">
+            {/* Drop caps override */}
+            <label className="flex items-center gap-2 text-[15px] text-black">
+              <input
+                type="checkbox"
+                className={CHECK}
+                checked={book.dropCapsOverride ?? series.dropCaps}
+                onChange={(e) => requestOverride('dropCapsOverride', e.target.checked)}
+              />
+              <span>Drop caps</span>
+              {book.dropCapsOverride !== null && (
+                <span className={MUTED}>(overridden)</span>
+              )}
+            </label>
 
-          {/* Body font override */}
-          <div>
-            <label className="block text-gray-500 mb-1">Body font</label>
-            <input
-              type="text"
-              className="w-full border rounded px-2 py-1 text-xs"
-              value={book.bodyFontOverride ?? series.bodyFont}
-              onChange={(e) => requestOverride('bodyFontOverride', e.target.value)}
-            />
-            {book.bodyFontOverride !== null && (
-              <span className="text-yellow-600 text-xs">(overridden)</span>
-            )}
+            {/* Body font override */}
+            <div>
+              <label className={LABEL}>Body font</label>
+              <input
+                type="text"
+                className={INPUT}
+                value={book.bodyFontOverride ?? series.bodyFont}
+                onChange={(e) => requestOverride('bodyFontOverride', e.target.value)}
+              />
+              {book.bodyFontOverride !== null && (
+                <span className={'text-[15px] ' + MUTED}>(overridden)</span>
+              )}
+            </div>
+
+            {/* Heading font override */}
+            <div>
+              <label className={LABEL}>Heading font</label>
+              <input
+                type="text"
+                className={INPUT}
+                value={book.headingFontOverride ?? series.headingFont}
+                onChange={(e) => requestOverride('headingFontOverride', e.target.value)}
+              />
+              {book.headingFontOverride !== null && (
+                <span className={'text-[15px] ' + MUTED}>(overridden)</span>
+              )}
+            </div>
+
+            {/* Scene-break ornament override */}
+            <div>
+              <label className={LABEL}>Scene-break ornament</label>
+              <input
+                type="text"
+                className={INPUT}
+                value={book.sceneBreakOrnamentOverride ?? series.sceneBreakOrnament}
+                onChange={(e) => requestOverride('sceneBreakOrnamentOverride', e.target.value)}
+              />
+              {book.sceneBreakOrnamentOverride !== null && (
+                <span className={'text-[15px] ' + MUTED}>(overridden)</span>
+              )}
+            </div>
           </div>
-
-          {/* Heading font override */}
-          <div>
-            <label className="block text-gray-500 mb-1">Heading font</label>
-            <input
-              type="text"
-              className="w-full border rounded px-2 py-1 text-xs"
-              value={book.headingFontOverride ?? series.headingFont}
-              onChange={(e) => requestOverride('headingFontOverride', e.target.value)}
-            />
-            {book.headingFontOverride !== null && (
-              <span className="text-yellow-600 text-xs">(overridden)</span>
-            )}
-          </div>
-
-          {/* Scene-break ornament override */}
-          <div>
-            <label className="block text-gray-500 mb-1">Scene-break ornament</label>
-            <input
-              type="text"
-              className="w-full border rounded px-2 py-1 text-xs"
-              value={book.sceneBreakOrnamentOverride ?? series.sceneBreakOrnament}
-              onChange={(e) => requestOverride('sceneBreakOrnamentOverride', e.target.value)}
-            />
-            {book.sceneBreakOrnamentOverride !== null && (
-              <span className="text-yellow-600 text-xs">(overridden)</span>
-            )}
-          </div>
-        </div>
-      </details>
+        </details>
+      </div>
     </div>
   );
 }
@@ -182,128 +195,128 @@ function SeriesCard({ series, books, themes }: SeriesCardProps) {
   }
 
   return (
-    <div className="rounded-xl border border-gray-200 shadow-sm p-5 space-y-4 bg-white">
-      {/* Series name heading */}
-      <h3 className="font-semibold text-gray-800 text-base">{series.name}</h3>
+    <div className="rounded-none border border-black bg-white p-4">
+      <div className="flex flex-col gap-4">
+        {/* Series name heading */}
+        <h3 className="text-[16px] font-bold text-black">{series.name}</h3>
 
-      {/* Edit series settings */}
-      <details open>
-        <summary className="cursor-pointer text-sm font-medium text-indigo-600 hover:underline select-none">
-          Edit series settings
-        </summary>
-        <div className="mt-3 space-y-3 text-sm">
-          {/* Series name */}
-          <div>
-            <label className="block text-gray-600 mb-1">Series name</label>
-            <input
-              type="text"
-              className="w-full border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              value={series.name}
-              onChange={(e) => update({ name: e.target.value })}
-            />
+        {/* Edit series settings */}
+        <details open>
+          <summary className={SUMMARY}>Edit series settings</summary>
+          <div className="mt-3 flex flex-col gap-3">
+            {/* Series name */}
+            <div>
+              <label className={LABEL}>Series name</label>
+              <input
+                type="text"
+                className={INPUT}
+                value={series.name}
+                onChange={(e) => update({ name: e.target.value })}
+              />
+            </div>
+
+            {/* Theme */}
+            <div>
+              <label className={LABEL}>Theme</label>
+              <select
+                className={INPUT}
+                value={series.theme}
+                onChange={(e) => update({ theme: e.target.value })}
+              >
+                {themes.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Drop caps */}
+            <label className="flex cursor-pointer items-center gap-2 text-[15px] text-black">
+              <input
+                type="checkbox"
+                checked={series.dropCaps}
+                onChange={(e) => update({ dropCaps: e.target.checked })}
+                className={CHECK}
+              />
+              <span>Drop caps</span>
+            </label>
+
+            {/* Body font */}
+            <div>
+              <label className={LABEL}>Body font</label>
+              <input
+                type="text"
+                className={INPUT}
+                value={series.bodyFont}
+                placeholder="e.g. Lora"
+                onChange={(e) => update({ bodyFont: e.target.value })}
+              />
+            </div>
+
+            {/* Heading font */}
+            <div>
+              <label className={LABEL}>Heading font</label>
+              <input
+                type="text"
+                className={INPUT}
+                value={series.headingFont}
+                placeholder="e.g. Playfair Display"
+                onChange={(e) => update({ headingFont: e.target.value })}
+              />
+            </div>
+
+            {/* Scene-break ornament */}
+            <div>
+              <label className={LABEL}>Scene-break ornament</label>
+              <input
+                type="text"
+                className={INPUT}
+                value={series.sceneBreakOrnament}
+                placeholder="e.g. *** or ❧"
+                onChange={(e) => update({ sceneBreakOrnament: e.target.value })}
+              />
+            </div>
+
+            {/* Running header */}
+            <label className="flex cursor-pointer items-center gap-2 text-[15px] text-black">
+              <input
+                type="checkbox"
+                checked={series.runningHeader}
+                onChange={(e) => update({ runningHeader: e.target.checked })}
+                className={CHECK}
+              />
+              <span>Running header</span>
+            </label>
+
+            {/* Running footer */}
+            <label className="flex cursor-pointer items-center gap-2 text-[15px] text-black">
+              <input
+                type="checkbox"
+                checked={series.runningFooter}
+                onChange={(e) => update({ runningFooter: e.target.checked })}
+                className={CHECK}
+              />
+              <span>Running footer</span>
+            </label>
           </div>
+        </details>
 
-          {/* Theme */}
-          <div>
-            <label className="block text-gray-600 mb-1">Theme</label>
-            <select
-              className="w-full border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              value={series.theme}
-              onChange={(e) => update({ theme: e.target.value })}
-            >
-              {themes.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
+        {/* Books in series */}
+        <div>
+          <p className="mb-1 text-[18px] font-bold text-black">
+            Books: {seriesBooks.length}
+          </p>
+          {seriesBooks.length === 0 ? (
+            <p className={'text-[15px] ' + MUTED}>No books in this series yet.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {seriesBooks.map((book) => (
+                <BookRow key={book.id} book={book} series={series} />
               ))}
-            </select>
-          </div>
-
-          {/* Drop caps */}
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={series.dropCaps}
-              onChange={(e) => update({ dropCaps: e.target.checked })}
-              className="rounded"
-            />
-            <span className="text-gray-700">Drop caps</span>
-          </label>
-
-          {/* Body font */}
-          <div>
-            <label className="block text-gray-600 mb-1">Body font</label>
-            <input
-              type="text"
-              className="w-full border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              value={series.bodyFont}
-              placeholder="e.g. Lora"
-              onChange={(e) => update({ bodyFont: e.target.value })}
-            />
-          </div>
-
-          {/* Heading font */}
-          <div>
-            <label className="block text-gray-600 mb-1">Heading font</label>
-            <input
-              type="text"
-              className="w-full border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              value={series.headingFont}
-              placeholder="e.g. Playfair Display"
-              onChange={(e) => update({ headingFont: e.target.value })}
-            />
-          </div>
-
-          {/* Scene-break ornament */}
-          <div>
-            <label className="block text-gray-600 mb-1">Scene-break ornament</label>
-            <input
-              type="text"
-              className="w-full border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              value={series.sceneBreakOrnament}
-              placeholder="e.g. *** or ❧"
-              onChange={(e) => update({ sceneBreakOrnament: e.target.value })}
-            />
-          </div>
-
-          {/* Running header */}
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={series.runningHeader}
-              onChange={(e) => update({ runningHeader: e.target.checked })}
-              className="rounded"
-            />
-            <span className="text-gray-700">Running header</span>
-          </label>
-
-          {/* Running footer */}
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={series.runningFooter}
-              onChange={(e) => update({ runningFooter: e.target.checked })}
-              className="rounded"
-            />
-            <span className="text-gray-700">Running footer</span>
-          </label>
+            </div>
+          )}
         </div>
-      </details>
-
-      {/* Books in series */}
-      <div>
-        <p className="text-sm font-medium text-gray-600 mb-1">
-          Books ({seriesBooks.length})
-        </p>
-        {seriesBooks.length === 0 ? (
-          <p className="text-xs text-gray-400 italic">No books in this series yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {seriesBooks.map((book) => (
-              <BookRow key={book.id} book={book} series={series} />
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );
@@ -353,69 +366,73 @@ export default function SeriesPanel() {
   const standaloneBooks = state.books.filter((b) => b.seriesId === null);
 
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-8">
-      <h2 className="text-xl font-semibold text-gray-800">Series</h2>
+    <div className="mx-auto w-full max-w-[480px] bg-white p-4 text-black">
+      <div className="flex flex-col gap-4">
+        <h2 className="text-[28px] font-bold text-black">Series</h2>
 
-      {/* Create a series */}
-      <div className="space-y-2">
-        <label className="block text-sm font-medium text-gray-700">Create a new series</label>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            className="flex-1 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-            placeholder="Series name"
-            value={newSeriesName}
-            onChange={(e) => setNewSeriesName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && createSeries()}
-          />
-          <button
-            onClick={createSeries}
-            disabled={!newSeriesName.trim()}
-            className="px-4 py-2 text-sm rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-medium transition-colors"
-          >
-            Create series
-          </button>
-        </div>
-      </div>
-
-      {/* Existing series */}
-      {state.series.length === 0 ? (
-        <p className="text-sm text-gray-400 italic">No series yet.</p>
-      ) : (
-        <div className="space-y-6">
-          {state.series.map((s) => (
-            <SeriesCard
-              key={s.id}
-              series={s}
-              books={state.books}
-              themes={state.themes}
+        {/* Create a series */}
+        <section className="rounded-none border border-black bg-white p-4">
+          <div className="flex flex-col gap-2">
+            <label className="block text-[18px] font-bold text-black">Create a new series</label>
+            <input
+              type="text"
+              className={INPUT}
+              placeholder="Series name"
+              value={newSeriesName}
+              onChange={(e) => setNewSeriesName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && createSeries()}
             />
-          ))}
-        </div>
-      )}
+            <button
+              onClick={createSeries}
+              disabled={!newSeriesName.trim()}
+              className={BTN + ' ' + BTN_ON}
+            >
+              Create series
+            </button>
+          </div>
+        </section>
 
-      {/* Standalone books */}
-      <div className="border-t pt-6 space-y-3">
-        <h3 className="text-base font-semibold text-gray-700">
-          Standalone books (not in a series)
-        </h3>
-        {standaloneBooks.length === 0 ? (
-          <p className="text-sm text-gray-400 italic">No standalone books.</p>
+        {/* Existing series */}
+        {state.series.length === 0 ? (
+          <p className={'text-[15px] ' + MUTED}>No series yet.</p>
         ) : (
-          <ul className="space-y-1">
-            {standaloneBooks.map((b) => (
-              <li key={b.id} className="text-sm text-gray-700 py-1 px-3 rounded bg-gray-50 border">
-                {b.title}
-              </li>
+          <div className="flex flex-col gap-4">
+            {state.series.map((s) => (
+              <SeriesCard
+                key={s.id}
+                series={s}
+                books={state.books}
+                themes={state.themes}
+              />
             ))}
-          </ul>
+          </div>
         )}
-        <button
-          onClick={addStandaloneBook}
-          className="mt-2 px-4 py-2 text-sm rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 font-medium transition-colors"
-        >
-          + Add standalone book
-        </button>
+
+        {/* Standalone books */}
+        <section className="border-t border-black pt-4">
+          <div className="flex flex-col gap-3">
+            <h3 className="text-[18px] font-bold text-black">
+              Standalone books (not in a series)
+            </h3>
+            {standaloneBooks.length === 0 ? (
+              <p className={'text-[15px] ' + MUTED}>No standalone books.</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {standaloneBooks.map((b) => (
+                  <li
+                    key={b.id}
+                    className="rounded-none border border-black bg-white p-4 text-[15px] text-black"
+                  >
+                    {b.title}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button onClick={addStandaloneBook} className={BTN + ' ' + BTN_OFF}>
+              + Add standalone book
+            </button>
+          </div>
+        </section>
       </div>
     </div>
   );

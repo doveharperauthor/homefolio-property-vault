@@ -26,6 +26,17 @@ const DEVICE_LABELS: Record<DeviceMode, string> = {
   print: 'Print page',
 };
 
+// ── Space Dog chrome class helpers (app UI only, never the book page) ─────────
+
+const FOCUS =
+  'focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2';
+const BTN =
+  'w-full rounded-none border border-black px-4 py-3 text-[15px] font-bold hover:opacity-70 disabled:opacity-40 ' +
+  FOCUS;
+const BTN_ON = 'bg-black text-white';
+const BTN_OFF = 'bg-white text-black';
+const MUTED = 'text-[rgba(0,0,0,0.6)]';
+
 // ── Chapter content renderer ──────────────────────────────────────────────────
 
 interface ChapterRendererProps {
@@ -112,11 +123,16 @@ interface ToastProps {
 
 function Toast({ message, onDismiss }: ToastProps) {
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white text-sm px-5 py-3 rounded-xl shadow-lg flex items-center gap-3">
-      <span>{message}</span>
-      <button onClick={onDismiss} className="text-gray-400 hover:text-white">
-        ✕
-      </button>
+    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-32px)] max-w-[480px] rounded-none border border-black bg-white p-4 text-black">
+      <div className="flex flex-col gap-3">
+        <span className="text-[15px]">{message}</span>
+        <button
+          onClick={onDismiss}
+          className={BTN + ' ' + BTN_ON}
+        >
+          Close
+        </button>
+      </div>
     </div>
   );
 }
@@ -184,9 +200,8 @@ export default function PreviewPanel() {
     overflowY: 'auto',
     boxSizing: 'border-box',
     position: 'relative',
-    border: '1px solid #d1d5db',
-    borderRadius: '4px',
-    boxShadow: '0 4px 24px rgba(0,0,0,0.10)',
+    border: '1px solid #000000',
+    borderRadius: '0',
   };
 
   if (isSpreads) {
@@ -200,190 +215,202 @@ export default function PreviewPanel() {
   }
 
   return (
-    <div className="p-6 space-y-6">
-      <h2 className="text-xl font-semibold text-gray-800">Preview</h2>
+    <div className="mx-auto w-full max-w-[480px] bg-white p-4 text-black">
+      <div className="flex flex-col gap-4">
+        <h2 className="text-[28px] font-bold text-black">Preview</h2>
 
-      {/* Controls row */}
-      <div className="flex flex-wrap gap-6 items-center">
-        {/* View toggle */}
-        <div className="flex gap-1 p-1 bg-gray-100 rounded-lg">
-          {(['spread', 'scroll'] as ViewMode[]).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => dispatch({ type: 'SET_VIEW_MODE', payload: { mode } })}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                viewMode === mode
-                  ? 'bg-white shadow text-indigo-700'
-                  : 'text-gray-500 hover:text-gray-700'
-              }`}
-            >
-              {mode === 'spread' ? 'Book spread' : 'Single scroll'}
-            </button>
-          ))}
-        </div>
+        {/* Controls — vertical stack */}
+        <section className="rounded-none border border-black bg-white p-4">
+          <div className="flex flex-col gap-4">
+            {/* View toggle */}
+            <div className="flex flex-col gap-2">
+              <p className="text-[18px] font-bold text-black">View</p>
+              {(['spread', 'scroll'] as ViewMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  onClick={() => dispatch({ type: 'SET_VIEW_MODE', payload: { mode } })}
+                  className={BTN + ' ' + (viewMode === mode ? BTN_ON : BTN_OFF)}
+                >
+                  {mode === 'spread' ? 'Book spread' : 'Single scroll'}
+                </button>
+              ))}
+            </div>
 
-        {/* Device selector */}
-        <div className="flex gap-1 p-1 bg-gray-100 rounded-lg">
-          {(Object.keys(DEVICE_LABELS) as DeviceMode[]).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => dispatch({ type: 'SET_DEVICE_MODE', payload: { mode } })}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                deviceMode === mode
-                  ? 'bg-white shadow text-indigo-700'
-                  : 'text-gray-500 hover:text-gray-700'
-              }`}
-            >
-              {DEVICE_LABELS[mode]}
-            </button>
-          ))}
-        </div>
-      </div>
+            {/* Device selector */}
+            <div className="flex flex-col gap-2">
+              <p className="text-[18px] font-bold text-black">Device</p>
+              {(Object.keys(DEVICE_LABELS) as DeviceMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  onClick={() => dispatch({ type: 'SET_DEVICE_MODE', payload: { mode } })}
+                  className={BTN + ' ' + (deviceMode === mode ? BTN_ON : BTN_OFF)}
+                >
+                  {DEVICE_LABELS[mode]}
+                </button>
+              ))}
+            </div>
 
-      {/* Preview area — horizontally scrollable on small screens */}
-      <div className="overflow-x-auto">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            minWidth: `${previewWidth + 32}px`,
-          }}
-        >
-          <div style={frameStyle}>
-            {/* Running header */}
-            {theme.runningHeader && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: `${Math.max(theme.marginTop / 2, 12)}px`,
-                  left: `${theme.marginLeft}px`,
-                  right: `${theme.marginRight}px`,
-                  textAlign: 'center',
-                  fontSize: '0.7em',
-                  letterSpacing: '0.08em',
-                  textTransform: 'uppercase',
-                  opacity: 0.5,
-                  fontFamily: theme.headingFont,
-                  pointerEvents: 'none',
-                }}
-              >
-                {state.frontMatter.title || 'Untitled'}
-              </div>
-            )}
+            <div className="text-[15px]">
+              <p>Device: {DEVICE_LABELS[deviceMode]}</p>
+              <p>View: {viewMode === 'spread' ? 'Book spread' : 'Single scroll'}</p>
+            </div>
+          </div>
+        </section>
 
-            {/* Chapter content */}
-            {isSpreads ? (
-              <>
-                {/* Left page */}
-                <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-                  {chapter ? (
-                    <ChapterRenderer
-                      content={chapter.content}
-                      title={chapter.title}
-                      theme={theme}
-                      viewMode={viewMode}
-                    />
-                  ) : (
-                    <p className="text-gray-400 italic text-sm">
-                      No chapters yet. Import or write a manuscript first.
+        {/* Preview area — horizontally scrollable on small screens */}
+        <div className="overflow-x-auto">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              minWidth: `${previewWidth + 32}px`,
+            }}
+          >
+            <div style={frameStyle}>
+              {/* Running header */}
+              {theme.runningHeader && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: `${Math.max(theme.marginTop / 2, 12)}px`,
+                    left: `${theme.marginLeft}px`,
+                    right: `${theme.marginRight}px`,
+                    textAlign: 'center',
+                    fontSize: '0.7em',
+                    letterSpacing: '0.08em',
+                    textTransform: 'uppercase',
+                    opacity: 0.5,
+                    fontFamily: theme.headingFont,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {state.frontMatter.title || 'Untitled'}
+                </div>
+              )}
+
+              {/* Chapter content */}
+              {isSpreads ? (
+                <>
+                  {/* Left page */}
+                  <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
+                    {chapter ? (
+                      <ChapterRenderer
+                        content={chapter.content}
+                        title={chapter.title}
+                        theme={theme}
+                        viewMode={viewMode}
+                      />
+                    ) : (
+                      <p
+                        className="italic"
+                        style={{ color: 'rgba(0,0,0,0.6)', fontSize: '15px' }}
+                      >
+                        No chapters yet. Import or write a manuscript first.
+                      </p>
+                    )}
+                  </div>
+                  {/* Gutter */}
+                  <div style={{ background: '#000000', width: '1px' }} />
+                  {/* Right page — empty for now */}
+                  <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
+                    <p
+                      style={{
+                        color: theme.textColor,
+                        opacity: 0.3,
+                        fontFamily: theme.bodyFont,
+                        fontSize: `${theme.bodyFontSize}px`,
+                      }}
+                    >
+                      &nbsp;
                     </p>
-                  )}
-                </div>
-                {/* Gutter */}
-                <div style={{ background: '#e5e7eb', width: '1px' }} />
-                {/* Right page — empty for now */}
-                <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-                  <p
-                    style={{
-                      color: theme.textColor,
-                      opacity: 0.3,
-                      fontFamily: theme.bodyFont,
-                      fontSize: `${theme.bodyFontSize}px`,
-                    }}
-                  >
-                    &nbsp;
-                  </p>
-                </div>
-              </>
-            ) : chapter ? (
-              <ChapterRenderer
-                content={chapter.content}
-                title={chapter.title}
-                theme={theme}
-                viewMode={viewMode}
-              />
-            ) : (
-              <p className="text-gray-400 italic text-sm">
-                No chapters yet. Import or write a manuscript first.
-              </p>
-            )}
+                  </div>
+                </>
+              ) : chapter ? (
+                <ChapterRenderer
+                  content={chapter.content}
+                  title={chapter.title}
+                  theme={theme}
+                  viewMode={viewMode}
+                />
+              ) : (
+                <p
+                  className="italic"
+                  style={{ color: 'rgba(0,0,0,0.6)', fontSize: '15px' }}
+                >
+                  No chapters yet. Import or write a manuscript first.
+                </p>
+              )}
 
-            {/* Running footer / page numbers */}
-            {(theme.runningFooter || theme.pageNumbers) && (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: `${Math.max(theme.marginBottom / 2, 12)}px`,
-                  left: `${theme.marginLeft}px`,
-                  right: `${theme.marginRight}px`,
-                  display: 'flex',
-                  justifyContent: theme.pageNumbers ? 'space-between' : 'center',
-                  fontSize: '0.7em',
-                  opacity: 0.5,
-                  fontFamily: theme.bodyFont,
-                  pointerEvents: 'none',
-                }}
-              >
-                {theme.runningFooter && (
-                  <span>{state.frontMatter.author || 'Author'}</span>
-                )}
-                {theme.pageNumbers && <span>1</span>}
-              </div>
-            )}
+              {/* Running footer / page numbers */}
+              {(theme.runningFooter || theme.pageNumbers) && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: `${Math.max(theme.marginBottom / 2, 12)}px`,
+                    left: `${theme.marginLeft}px`,
+                    right: `${theme.marginRight}px`,
+                    display: 'flex',
+                    justifyContent: theme.pageNumbers ? 'space-between' : 'center',
+                    fontSize: '0.7em',
+                    opacity: 0.5,
+                    fontFamily: theme.bodyFont,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {theme.runningFooter && (
+                    <span>{state.frontMatter.author || 'Author'}</span>
+                  )}
+                  {theme.pageNumbers && <span>1</span>}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Approximation note */}
-      <p className="text-xs text-gray-400 italic text-center">
-        Preview is approximate. Fonts, spacing, and layout may differ slightly in the exported
-        EPUB or PDF.
-      </p>
+        {/* Approximation note */}
+        <p className={'text-[15px] ' + MUTED}>
+          Preview is approximate. Fonts, spacing, and layout may differ slightly in the exported
+          EPUB or PDF.
+        </p>
 
-      {/* Export */}
-      <div className="flex gap-3 justify-center">
-        <button
-          onClick={async () => {
-            try {
-              const blob = await buildEpub(state);
-              downloadBlob(blob, slugify(state.frontMatter.title || 'book') + '.epub');
-              showToast('EPUB exported.');
-            } catch (e) {
-              showToast('EPUB export failed: ' + (e as Error).message);
-            }
-          }}
-          className="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors"
-        >
-          Export EPUB
-        </button>
-        <button
-          onClick={async () => {
-            try {
-              const result = await buildPdf(state, '6x9');
-              downloadBlob(result.blob, slugify(state.frontMatter.title || 'book') + '.pdf');
-              showToast('PDF exported — ' + result.pageCount + ' pages.');
-            } catch (e) {
-              showToast('PDF export failed: ' + (e as Error).message);
-            }
-          }}
-          className="px-5 py-2.5 rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 text-sm font-medium transition-colors"
-        >
-          Export PDF
-        </button>
+        {/* Export */}
+        <section className="rounded-none border border-black bg-white p-4">
+          <div className="flex flex-col gap-3">
+            <h3 className="text-[18px] font-bold text-black">Quick export</h3>
+            <button
+              onClick={async () => {
+                try {
+                  const blob = await buildEpub(state);
+                  downloadBlob(blob, slugify(state.frontMatter.title || 'book') + '.epub');
+                  showToast('EPUB exported.');
+                } catch (e) {
+                  showToast('EPUB export failed: ' + (e as Error).message);
+                }
+              }}
+              className={BTN + ' ' + BTN_ON}
+            >
+              Export EPUB
+            </button>
+            <button
+              onClick={async () => {
+                try {
+                  const result = await buildPdf(state, '6x9');
+                  downloadBlob(result.blob, slugify(state.frontMatter.title || 'book') + '.pdf');
+                  showToast('PDF exported — ' + result.pageCount + ' pages.');
+                } catch (e) {
+                  showToast('PDF export failed: ' + (e as Error).message);
+                }
+              }}
+              className={BTN + ' ' + BTN_OFF}
+            >
+              Export PDF
+            </button>
+            <p className={'text-[15px] ' + MUTED}>
+              Full export options (page size, project backup, selling checklist) are on the Export tab.
+            </p>
+          </div>
+        </section>
       </div>
-      <p className="text-xs text-gray-400 text-center">
-        Full export options (page size, project backup, selling checklist) are on the Export tab.
-      </p>
 
       {/* CSS for drop-cap and small-caps */}
       <style>{`

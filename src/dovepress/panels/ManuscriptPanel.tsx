@@ -73,21 +73,20 @@ const ManuscriptPanel: React.FC = () => {
   const count = wordCount(rawText);
 
   return (
-    <div className="flex flex-col h-full p-4 gap-4 max-w-4xl mx-auto w-full">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-gray-800">Manuscript</h2>
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-gray-500">{formatWordCount(count)}</span>
-          <button
-            onClick={handleLoadSample}
-            className="text-sm px-3 py-1.5 border border-gray-300 rounded bg-white hover:bg-gray-50 text-gray-700 transition-colors"
-          >
-            Load sample book
-          </button>
-        </div>
+    <div className="flex flex-col w-full max-w-[480px] mx-auto p-4 gap-4 bg-white text-black">
+      <h2 className="text-[18px] font-bold text-black">Manuscript</h2>
+
+      <div className="flex flex-col gap-1 border border-black rounded-none bg-white p-4">
+        <p className="text-[15px] text-black">Length: {formatWordCount(count)}</p>
+        <p className="text-[15px] text-black">
+          Chapters detected: {state.chapters?.length ?? 0}
+        </p>
+        <p className="text-[15px] text-black">Formats: .docx, .txt, .md</p>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-col gap-3 border border-black rounded-none bg-white p-4">
+        <h3 className="text-[16px] font-bold text-black">Start a book</h3>
+
         <input
           ref={fileInputRef}
           type="file"
@@ -98,22 +97,37 @@ const ManuscriptPanel: React.FC = () => {
         />
         <label
           htmlFor="manuscript-file-upload"
-          className="cursor-pointer text-sm px-3 py-1.5 border border-gray-300 rounded bg-white hover:bg-gray-50 text-gray-700 transition-colors"
+          className="cursor-pointer w-full text-center border border-black rounded-none bg-white text-black px-4 py-3 text-[15px] font-bold hover:opacity-60 focus:[outline:2px_solid_#000000] focus:[outline-offset:2px]"
         >
           Upload file
         </label>
-        <span className="text-xs text-gray-400">.docx, .txt, .md</span>
+
+        <button
+          onClick={handleLoadSample}
+          className="w-full border border-black rounded-none bg-black text-white px-4 py-3 text-[15px] font-bold hover:opacity-60 focus:[outline:2px_solid_#000000] focus:[outline-offset:2px]"
+        >
+          Load sample book
+        </button>
       </div>
 
-      <textarea
-        className="flex-1 w-full min-h-[400px] p-4 border border-gray-200 rounded-md resize-none text-gray-800 text-sm leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-gray-300 bg-white"
-        placeholder="Paste your manuscript here..."
-        value={rawText}
-        onChange={handleTextChange}
-        spellCheck={false}
-      />
+      <div className="flex flex-col gap-2">
+        <label
+          htmlFor="manuscript-text"
+          className="text-[16px] font-bold text-black"
+        >
+          Manuscript text
+        </label>
+        <textarea
+          id="manuscript-text"
+          className="w-full min-h-[400px] p-4 border border-black rounded-none resize-none bg-white text-black text-[15px] leading-relaxed focus:[outline:2px_solid_#000000] focus:[outline-offset:2px]"
+          placeholder="Paste your manuscript here..."
+          value={rawText}
+          onChange={handleTextChange}
+          spellCheck={false}
+        />
+      </div>
 
-      <p className="text-xs text-gray-400">
+      <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
         Your manuscript is auto-saved in this browser. No account needed.
       </p>
     </div>

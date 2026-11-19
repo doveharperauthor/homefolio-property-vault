@@ -11,6 +11,16 @@ import {
   type TrimSize,
 } from '../export';
 
+const FOCUS =
+  'focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2';
+const BTN =
+  'w-full rounded-none border border-black px-4 py-3 text-[15px] font-bold hover:opacity-70 disabled:opacity-40 ' +
+  FOCUS;
+const BTN_ON = 'bg-black text-white';
+const BTN_OFF = 'bg-white text-black';
+const MUTED = 'text-[rgba(0,0,0,0.6)]';
+const CARD = 'rounded-none border border-black bg-white p-4';
+
 export default function OutputPanel() {
   const state = useAppState();
   const dispatch = useAppDispatch();
@@ -115,97 +125,101 @@ export default function OutputPanel() {
   }
 
   return (
-    <div className="p-5 max-w-2xl mx-auto space-y-8">
-      <section>
-        <h2 className="text-lg font-semibold text-gray-800">Export</h2>
-        <p className="text-sm text-gray-500 mt-1">
-          {chapters.length} chapter{chapters.length === 1 ? '' : 's'} · Theme:{' '}
-          {theme?.name ?? 'Unknown'} · Cover: {state.cover ? 'uploaded' : 'none yet'}
-        </p>
-      </section>
-
-      <section className="border border-gray-200 rounded-xl p-5 space-y-4 bg-white">
-        <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">PDF page size</label>
-          <div className="flex gap-2">
-            {(Object.keys(TRIM_SIZES) as TrimSize[]).map((key) => (
-              <button
-                key={key}
-                onClick={() => setTrim(key)}
-                className={`px-3 py-1.5 text-sm rounded-lg border ${
-                  trim === key
-                    ? 'bg-gray-900 text-white border-gray-900'
-                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                }`}
-              >
-                {TRIM_SIZES[key].label}
-              </button>
-            ))}
+    <div className="mx-auto w-full max-w-[480px] bg-white p-4 text-black">
+      <div className="flex flex-col gap-4">
+        <section className="flex flex-col gap-2">
+          <h2 className="text-[28px] font-bold text-black">Export</h2>
+          <div className="text-[15px]">
+            <p>Title: {title}</p>
+            <p>Chapters: {chapters.length}</p>
+            <p>Theme: {theme?.name ?? 'Unknown'}</p>
+            <p>Cover: {state.cover ? 'uploaded' : 'none yet'}</p>
           </div>
-          <p className="text-xs text-gray-400 mt-2">
-            Ebook PDF · No bleed or crop marks · Selected fonts embedded in PDF and EPUB.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-3">
-          <button
-            disabled={busy || chapters.length === 0}
-            onClick={handleEpub}
-            className="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-40"
-          >
-            Export EPUB
-          </button>
-          <button
-            disabled={busy || chapters.length === 0}
-            onClick={handlePdf}
-            className="px-5 py-2.5 rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 text-sm font-medium disabled:opacity-40"
-          >
-            Export PDF ({TRIM_SIZES[trim].label})
-          </button>
-        </div>
-
-        {chapters.length === 0 && (
-          <p className="text-sm text-gray-400">Add a manuscript first — there is nothing to export yet.</p>
-        )}
-        {status && <p className="text-sm text-gray-600">{status}</p>}
-        {error && <p className="text-sm text-red-600">{error}</p>}
-      </section>
-
-      {exported && (
-        <section className="border border-green-200 bg-green-50 rounded-xl p-5 space-y-2">
-          <h3 className="text-sm font-semibold text-green-900">Next — sell it</h3>
-          <ol className="text-sm text-green-900 list-decimal list-inside space-y-1">
-            <li>Upload both files (EPUB + PDF) to one Payhip product and set the price.</li>
-            <li>Make a Stripe Payment Link with Managed Payments turned on for that link.</li>
-            <li>Put the Payhip / Stripe link on DoveHarperAuthor.com.</li>
-          </ol>
-          <p className="text-xs text-green-800">
-            Payhip delivers the files to the buyer the moment they pay. Stripe handles
-            the tax as merchant of record.
-          </p>
         </section>
-      )}
 
-      <section className="border border-gray-200 rounded-xl p-5 space-y-3 bg-white">
-        <h3 className="text-sm font-semibold text-gray-800">Project backup (optional)</h3>
-        <p className="text-xs text-gray-500">
-          Your work auto-saves in this browser — you never need to save to keep it.
-          This is only a backup, for example to move to another computer.
-        </p>
-        <div className="flex flex-wrap gap-3">
-          <button
-            disabled={busy}
-            onClick={handleProjectExport}
-            className="px-4 py-2 text-sm border border-gray-300 rounded-lg bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-40"
-          >
-            Download project backup (.zip)
-          </button>
-          <label className="px-4 py-2 text-sm border border-gray-300 rounded-lg bg-white hover:bg-gray-50 text-gray-700 cursor-pointer">
-            Restore from backup
-            <input type="file" accept=".zip" className="hidden" onChange={handleProjectImport} />
-          </label>
-        </div>
-      </section>
+        <section className={CARD}>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <label className="block text-[18px] font-bold text-black">PDF page size</label>
+              {(Object.keys(TRIM_SIZES) as TrimSize[]).map((key) => (
+                <button
+                  key={key}
+                  onClick={() => setTrim(key)}
+                  className={BTN + ' ' + (trim === key ? BTN_ON : BTN_OFF)}
+                >
+                  {TRIM_SIZES[key].label}
+                </button>
+              ))}
+              <p className={'text-[15px] ' + MUTED}>
+                Ebook PDF · No bleed or crop marks · Selected fonts embedded in PDF and EPUB.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              <button
+                disabled={busy || chapters.length === 0}
+                onClick={handleEpub}
+                className={BTN + ' ' + BTN_ON}
+              >
+                Export EPUB
+              </button>
+              <button
+                disabled={busy || chapters.length === 0}
+                onClick={handlePdf}
+                className={BTN + ' ' + BTN_OFF}
+              >
+                Export PDF ({TRIM_SIZES[trim].label})
+              </button>
+            </div>
+
+            {chapters.length === 0 && (
+              <p className={'text-[15px] ' + MUTED}>
+                Add a manuscript first — there is nothing to export yet.
+              </p>
+            )}
+            {status && <p className="text-[15px] text-black">{status}</p>}
+            {error && <p className="text-[15px] font-bold text-black">{error}</p>}
+          </div>
+        </section>
+
+        {exported && (
+          <section className={CARD}>
+            <div className="flex flex-col gap-2">
+              <h3 className="text-[18px] font-bold text-black">Next — sell it</h3>
+              <ol className="list-decimal list-inside space-y-1 text-[15px] text-black">
+                <li>Upload both files (EPUB + PDF) to one Payhip product and set the price.</li>
+                <li>Make a Stripe Payment Link with Managed Payments turned on for that link.</li>
+                <li>Put the Payhip / Stripe link on DoveHarperAuthor.com.</li>
+              </ol>
+              <p className={'text-[15px] ' + MUTED}>
+                Payhip delivers the files to the buyer the moment they pay. Stripe handles
+                the tax as merchant of record.
+              </p>
+            </div>
+          </section>
+        )}
+
+        <section className={CARD}>
+          <div className="flex flex-col gap-3">
+            <h3 className="text-[18px] font-bold text-black">Project backup (optional)</h3>
+            <p className={'text-[15px] ' + MUTED}>
+              Your work auto-saves in this browser — you never need to save to keep it.
+              This is only a backup, for example to move to another computer.
+            </p>
+            <button
+              disabled={busy}
+              onClick={handleProjectExport}
+              className={BTN + ' ' + BTN_OFF}
+            >
+              Download project backup (.zip)
+            </button>
+            <label className={BTN + ' ' + BTN_OFF + ' block cursor-pointer text-center'}>
+              Restore from backup
+              <input type="file" accept=".zip" className="hidden" onChange={handleProjectImport} />
+            </label>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

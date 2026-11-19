@@ -9,8 +9,18 @@ function uid() {
   return Math.random().toString(36).slice(2, 10);
 }
 
+const FOCUS =
+  'focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2';
+const BTN =
+  'w-full rounded-none border border-black px-4 py-3 text-[15px] font-bold hover:opacity-70 disabled:opacity-40 ' +
+  FOCUS;
+const BTN_ON = 'bg-black text-white';
+const BTN_OFF = 'bg-white text-black';
+const MUTED = 'text-[rgba(0,0,0,0.6)]';
+
 const input =
-  'w-full border border-stone-300 rounded-md px-3 py-2 text-sm text-stone-900 bg-white focus:outline-hidden focus:ring-2 focus:ring-stone-400';
+  'w-full rounded-none border border-black bg-white p-4 text-[15px] text-black placeholder:text-[rgba(0,0,0,0.6)] ' +
+  FOCUS;
 
 function Field({
   label,
@@ -27,7 +37,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="block text-xs font-medium text-stone-600 mb-1">{label}</span>
+      <span className="mb-1 block text-[15px] font-bold text-black">{label}</span>
       {multiline ? (
         <textarea className={input + ' resize-y'} rows={3} value={value} placeholder={hint} onChange={(e) => onChange(e.target.value)} />
       ) : (
@@ -41,29 +51,29 @@ function CustomFields({ fields, onChange }: { fields: CustomField[]; onChange: (
   const update = (id: string, patch: Partial<CustomField>) =>
     onChange(fields.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   return (
-    <div className="space-y-3">
-      <p className="text-xs font-medium text-stone-600">Custom pages</p>
+    <div className="flex flex-col gap-3">
+      <p className="text-[18px] font-bold text-black">Custom pages</p>
       {fields.length === 0 && (
-        <p className="text-xs text-stone-400">e.g. Epigraph, Acknowledgements, Also by this author, Content note.</p>
+        <p className={'text-[15px] ' + MUTED}>e.g. Epigraph, Acknowledgements, Also by this author, Content note.</p>
       )}
       {fields.map((f) => (
-        <div key={f.id} className="rounded-md border border-stone-200 bg-stone-50 p-3 space-y-2">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <div key={f.id} className="rounded-none border border-black bg-white p-4">
+          <div className="flex flex-col gap-2">
             <input className={input} placeholder="Page name (e.g. Epigraph)" value={f.label} onChange={(e) => update(f.id, { label: e.target.value })} />
             <button
               onClick={() => onChange(fields.filter((x) => x.id !== f.id))}
-              className="shrink-0 px-3 text-sm text-stone-500 hover:text-red-600"
+              className={BTN + ' ' + BTN_OFF}
               aria-label="Remove page"
             >
               Remove
             </button>
+            <textarea className={input + ' resize-y'} rows={3} placeholder="Text" value={f.value} onChange={(e) => update(f.id, { value: e.target.value })} />
           </div>
-          <textarea className={input + ' resize-y'} rows={3} placeholder="Text" value={f.value} onChange={(e) => update(f.id, { value: e.target.value })} />
         </div>
       ))}
       <button
         onClick={() => onChange([...fields, { id: uid(), label: '', value: '' }])}
-        className="w-full rounded-md border border-dashed border-stone-400 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100"
+        className={BTN + ' ' + BTN_OFF}
       >
         + Add custom page
       </button>
@@ -73,12 +83,14 @@ function CustomFields({ fields, onChange }: { fields: CustomField[]; onChange: (
 
 function Card({ title, subtitle, children }: { title: string; subtitle?: string | undefined; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-stone-200 bg-white p-5 shadow-xs space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-stone-900">{title}</h2>
-        {subtitle && <p className="text-xs text-stone-500 mt-0.5">{subtitle}</p>}
+    <section className="rounded-none border border-black bg-white p-4">
+      <div className="flex flex-col gap-4">
+        <div>
+          <h2 className="text-[16px] font-bold text-black">{title}</h2>
+          {subtitle && <p className={'mt-1 text-[15px] ' + MUTED}>{subtitle}</p>}
+        </div>
+        {children}
       </div>
-      {children}
     </section>
   );
 }
@@ -136,132 +148,147 @@ export default function ProjectSetup() {
   }
 
   const back = (to: typeof step, label = 'Back') => (
-    <button onClick={() => setStep(to)} className="text-sm text-stone-500 hover:text-stone-900">
+    <button
+      onClick={() => setStep(to)}
+      className={'text-[15px] font-bold text-black underline hover:opacity-70 ' + FOCUS}
+    >
       ← {label}
     </button>
   );
 
   return (
-    <div className="h-screen overflow-y-auto bg-stone-100">
-      <div className="mx-auto max-w-xl px-4 py-8 space-y-5">
-        <header className="text-center space-y-1">
-          <p className="font-serif text-2xl font-semibold text-stone-900">DovePress</p>
-          {step === 'choose' && <p className="text-sm text-stone-500">What are you publishing?</p>}
-        </header>
+    <div className="h-screen overflow-y-auto bg-white">
+      <div className="mx-auto w-full max-w-[480px] p-4 text-black">
+        <div className="flex flex-col gap-4">
+          <header className="flex flex-col gap-1">
+            <p className="text-[28px] font-bold text-black">DovePress</p>
+            {step === 'choose' && <p className={'text-[15px] ' + MUTED}>What are you publishing?</p>}
+          </header>
 
-        {step === 'choose' && (
-          <div className="grid gap-3">
-            {(state.chapters.length > 0 || state.rawText.trim() || state.lastSaved > 0) && (
-              <button
-                onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
-                className="text-left rounded-xl bg-stone-900 p-5 text-white hover:bg-stone-800 transition-colors"
-              >
-                <p className="text-xs uppercase tracking-wide text-stone-400">Continue where you left off</p>
-                <p className="font-serif text-lg font-semibold mt-1 truncate">{fm.title || 'Untitled'}</p>
-                <p className="text-sm text-stone-300 mt-0.5">
-                  {series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'}
-                  {state.chapters.length > 0 ? ` · ${state.chapters.length} chapters` : ''}
-                </p>
-              </button>
-            )}
-            {[
-              { t: 'Standalone book', d: 'A single book with its own front matter.', on: chooseStandalone },
-              { t: 'Book in a series', d: 'Share author details, copyright and styling across volumes.', on: () => setStep('pickSeries') },
-            ].map((o) => (
-              <button
-                key={o.t}
-                onClick={o.on}
-                className="text-left rounded-xl border-2 border-stone-200 bg-white p-5 hover:border-stone-800 transition-colors"
-              >
-                <p className="font-serif text-lg font-semibold text-stone-900">{o.t}</p>
-                <p className="text-sm text-stone-500 mt-1">{o.d}</p>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {step === 'pickSeries' && (
-          <>
-            {back('choose')}
-            <Card title="Choose a series">
-              {state.series.length > 0 && (
-                <div className="grid gap-2">
-                  {state.series.map((s) => (
-                    <button
-                      key={s.id}
-                      onClick={() => joinSeries(s.id)}
-                      className="text-left rounded-md border border-stone-300 px-4 py-3 text-sm font-medium text-stone-900 hover:border-stone-800"
-                    >
-                      {s.name}
-                      <span className="block text-xs font-normal text-stone-500">
-                        {state.books.filter((b) => b.seriesId === s.id).length} book(s)
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                <input
-                  className={input}
-                  placeholder="New series name"
-                  value={newSeries}
-                  onChange={(e) => setNewSeries(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && createSeries()}
-                />
+          {step === 'choose' && (
+            <div className="flex flex-col gap-3">
+              {(state.chapters.length > 0 || state.rawText.trim() || state.lastSaved > 0) && (
                 <button
-                  onClick={createSeries}
-                  disabled={!newSeries.trim()}
-                  className="shrink-0 rounded-md bg-stone-900 px-4 text-sm font-medium text-white disabled:opacity-40"
+                  onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
+                  className={
+                    'w-full rounded-none border border-black bg-black p-4 text-left text-white hover:opacity-70 ' +
+                    FOCUS
+                  }
                 >
-                  Create
+                  <p className="text-[15px] font-bold uppercase">Continue where you left off</p>
+                  <p className="mt-1 truncate text-[16px] font-bold">{fm.title || 'Untitled'}</p>
+                  <div className="mt-1 text-[15px]">
+                    <p>{series ? 'Series: ' + series.name : 'Type: Standalone'}</p>
+                    {series && book?.seriesPosition ? <p>Book: {book.seriesPosition}</p> : null}
+                    {state.chapters.length > 0 ? <p>Chapters: {state.chapters.length}</p> : null}
+                  </div>
                 </button>
-              </div>
-            </Card>
-          </>
-        )}
+              )}
+              {[
+                { t: 'Standalone book', d: 'A single book with its own front matter.', on: chooseStandalone },
+                { t: 'Book in a series', d: 'Share author details, copyright and styling across volumes.', on: () => setStep('pickSeries') },
+              ].map((o) => (
+                <button
+                  key={o.t}
+                  onClick={o.on}
+                  className={
+                    'w-full rounded-none border border-black bg-white p-4 text-left text-black hover:opacity-70 ' +
+                    FOCUS
+                  }
+                >
+                  <p className="text-[16px] font-bold text-black">{o.t}</p>
+                  <p className={'mt-1 text-[15px] ' + MUTED}>{o.d}</p>
+                </button>
+              ))}
+            </div>
+          )}
 
-        {step === 'details' && (
-          <>
-            {back(series ? 'pickSeries' : 'choose', series ? 'Change series' : 'Change type')}
-            {series && (
-              <Card title={`${series.name} — series front matter`} subtitle="Used by every book in this series unless a book fills in its own.">
-                <Field label="Author name" value={shared.author} onChange={(v) => setShared({ author: v })} />
-                <Field label="Pen name" value={shared.penName} onChange={(v) => setShared({ penName: v })} />
-                <Field label="Copyright page" multiline value={shared.copyrightText} onChange={(v) => setShared({ copyrightText: v })} />
-                <Field label="About the author" multiline value={shared.aboutAuthor} onChange={(v) => setShared({ aboutAuthor: v })} />
-                <CustomFields fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} />
-                <button onClick={() => setShowStyling((s) => !s)} className="text-sm font-medium text-stone-700 underline underline-offset-4">
-                  {showStyling ? 'Hide' : 'Show'} series styling & books
-                </button>
-                {showStyling && (
-                  <div className="-mx-5 border-t border-stone-200">
-                    <Suspense fallback={<p className="p-4 text-sm text-stone-400">Loading…</p>}>
-                      <SeriesPanel />
-                    </Suspense>
+          {step === 'pickSeries' && (
+            <>
+              {back('choose')}
+              <Card title="Choose a series">
+                {state.series.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    {state.series.map((s) => (
+                      <button
+                        key={s.id}
+                        onClick={() => joinSeries(s.id)}
+                        className={BTN + ' ' + BTN_OFF + ' text-left'}
+                      >
+                        {s.name}
+                        <span className="block text-[15px] font-bold">
+                          Books: {state.books.filter((b) => b.seriesId === s.id).length}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 )}
+                <div className="flex flex-col gap-2">
+                  <input
+                    className={input}
+                    placeholder="New series name"
+                    value={newSeries}
+                    onChange={(e) => setNewSeries(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && createSeries()}
+                  />
+                  <button
+                    onClick={createSeries}
+                    disabled={!newSeries.trim()}
+                    className={BTN + ' ' + BTN_ON}
+                  >
+                    Create
+                  </button>
+                </div>
               </Card>
-            )}
-            <Card
-              title={series ? `This book${book?.seriesPosition ? ` (Book ${book.seriesPosition})` : ''}` : 'Book front matter'}
-              subtitle={series ? 'Leave a field empty to use the series value.' : undefined}
-            >
-              <Field label="Title" value={fm.title} onChange={(v) => setFm({ title: v })} />
-              <Field label="Author name" value={fm.author} hint={series ? shared.author : undefined} onChange={(v) => setFm({ author: v })} />
-              <Field label="Pen name" value={fm.penName} hint={series ? shared.penName : undefined} onChange={(v) => setFm({ penName: v })} />
-              <Field label="Dedication" multiline value={fm.dedication} onChange={(v) => setFm({ dedication: v })} />
-              <Field label="Copyright page" multiline value={fm.copyrightText} hint={series ? 'Uses series copyright' : undefined} onChange={(v) => setFm({ copyrightText: v })} />
-              <Field label="About the author" multiline value={fm.aboutAuthor} hint={series ? 'Uses series version' : undefined} onChange={(v) => setFm({ aboutAuthor: v })} />
-              <CustomFields fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} />
-            </Card>
-            <button
-              onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
-              className="w-full rounded-xl bg-stone-900 py-3 text-base font-semibold text-white hover:bg-stone-800"
-            >
-              Open workspace →
-            </button>
-          </>
-        )}
+            </>
+          )}
+
+          {step === 'details' && (
+            <>
+              {back(series ? 'pickSeries' : 'choose', series ? 'Change series' : 'Change type')}
+              {series && (
+                <Card title={`${series.name} — series front matter`} subtitle="Used by every book in this series unless a book fills in its own.">
+                  <Field label="Author name" value={shared.author} onChange={(v) => setShared({ author: v })} />
+                  <Field label="Pen name" value={shared.penName} onChange={(v) => setShared({ penName: v })} />
+                  <Field label="Copyright page" multiline value={shared.copyrightText} onChange={(v) => setShared({ copyrightText: v })} />
+                  <Field label="About the author" multiline value={shared.aboutAuthor} onChange={(v) => setShared({ aboutAuthor: v })} />
+                  <CustomFields fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} />
+                  <button
+                    onClick={() => setShowStyling((s) => !s)}
+                    className={'text-[15px] font-bold text-black underline hover:opacity-70 ' + FOCUS}
+                  >
+                    {showStyling ? 'Hide' : 'Show'} series styling & books
+                  </button>
+                  {showStyling && (
+                    <div className="-mx-4 border-t border-black">
+                      <Suspense fallback={<p className={'p-4 text-[15px] ' + MUTED}>Loading…</p>}>
+                        <SeriesPanel />
+                      </Suspense>
+                    </div>
+                  )}
+                </Card>
+              )}
+              <Card
+                title={series ? `This book${book?.seriesPosition ? ` (Book ${book.seriesPosition})` : ''}` : 'Book front matter'}
+                subtitle={series ? 'Leave a field empty to use the series value.' : undefined}
+              >
+                <Field label="Title" value={fm.title} onChange={(v) => setFm({ title: v })} />
+                <Field label="Author name" value={fm.author} hint={series ? shared.author : undefined} onChange={(v) => setFm({ author: v })} />
+                <Field label="Pen name" value={fm.penName} hint={series ? shared.penName : undefined} onChange={(v) => setFm({ penName: v })} />
+                <Field label="Dedication" multiline value={fm.dedication} onChange={(v) => setFm({ dedication: v })} />
+                <Field label="Copyright page" multiline value={fm.copyrightText} hint={series ? 'Uses series copyright' : undefined} onChange={(v) => setFm({ copyrightText: v })} />
+                <Field label="About the author" multiline value={fm.aboutAuthor} hint={series ? 'Uses series version' : undefined} onChange={(v) => setFm({ aboutAuthor: v })} />
+                <CustomFields fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} />
+              </Card>
+              <button
+                onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
+                className={BTN + ' ' + BTN_ON}
+              >
+                Open workspace →
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
