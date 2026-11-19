@@ -114,93 +114,106 @@ export default function OutputPanel() {
     }
   }
 
+  const focus =
+    'focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+  const buttonWhite =
+    'w-full border border-black bg-white p-4 text-[15px] font-bold text-black hover:opacity-70 disabled:opacity-40 ' +
+    focus;
+  const buttonBlack =
+    'w-full border border-black bg-black p-4 text-[15px] font-bold text-white hover:opacity-70 disabled:opacity-40 ' +
+    focus;
+
   return (
-    <div className="p-5 max-w-2xl mx-auto space-y-8">
-      <section>
-        <h2 className="text-lg font-semibold text-gray-800">Export</h2>
-        <p className="text-sm text-gray-500 mt-1">
-          {chapters.length} chapter{chapters.length === 1 ? '' : 's'} · Theme:{' '}
-          {theme?.name ?? 'Unknown'} · Cover: {state.cover ? 'uploaded' : 'none yet'}
-        </p>
+    <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black">
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[28px] font-bold">Export</h2>
+        <div className="flex flex-col gap-1">
+          <p>Title: {title}</p>
+          <p>Chapters: {chapters.length}</p>
+          <p>Theme: {theme?.name ?? 'Unknown'}</p>
+          <p>Cover: {state.cover ? 'uploaded' : 'none yet'}</p>
+        </div>
       </section>
 
-      <section className="border border-gray-200 rounded-xl p-5 space-y-4 bg-white">
-        <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">PDF page size</label>
-          <div className="flex gap-2">
+      <section className="flex flex-col gap-4 border border-black bg-white p-4">
+        <div className="flex flex-col gap-2">
+          <label className="block text-[16px] font-bold">PDF page size</label>
+          <div className="flex flex-col gap-2">
             {(Object.keys(TRIM_SIZES) as TrimSize[]).map((key) => (
               <button
                 key={key}
                 onClick={() => setTrim(key)}
-                className={`px-3 py-1.5 text-sm rounded-lg border ${
-                  trim === key
-                    ? 'bg-gray-900 text-white border-gray-900'
-                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                className={`w-full border border-black p-4 text-left text-[15px] font-bold hover:opacity-70 ${focus} ${
+                  trim === key ? 'bg-black text-white' : 'bg-white text-black'
                 }`}
               >
                 {TRIM_SIZES[key].label}
               </button>
             ))}
           </div>
-          <p className="text-xs text-gray-400 mt-2">
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
             Ebook PDF · No bleed or crop marks · Selected fonts embedded in PDF and EPUB.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-col gap-2">
           <button
             disabled={busy || chapters.length === 0}
             onClick={handleEpub}
-            className="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-40"
+            className={buttonBlack}
           >
             Export EPUB
           </button>
           <button
             disabled={busy || chapters.length === 0}
             onClick={handlePdf}
-            className="px-5 py-2.5 rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 text-sm font-medium disabled:opacity-40"
+            className={buttonWhite}
           >
             Export PDF ({TRIM_SIZES[trim].label})
           </button>
         </div>
 
         {chapters.length === 0 && (
-          <p className="text-sm text-gray-400">Add a manuscript first — there is nothing to export yet.</p>
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+            Add a manuscript first — there is nothing to export yet.
+          </p>
         )}
-        {status && <p className="text-sm text-gray-600">{status}</p>}
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {status && <p className="text-[15px] font-bold">{status}</p>}
+        {error && <p className="text-[15px] font-bold">{error}</p>}
       </section>
 
       {exported && (
-        <section className="border border-green-200 bg-green-50 rounded-xl p-5 space-y-2">
-          <h3 className="text-sm font-semibold text-green-900">Next — sell it</h3>
-          <ol className="text-sm text-green-900 list-decimal list-inside space-y-1">
+        <section className="flex flex-col gap-2 border border-black bg-white p-4">
+          <h3 className="text-[18px] font-bold">Next — sell it</h3>
+          <ol className="flex list-decimal flex-col gap-1 pl-5 text-[15px]">
             <li>Upload both files (EPUB + PDF) to one Payhip product and set the price.</li>
             <li>Make a Stripe Payment Link with Managed Payments turned on for that link.</li>
             <li>Put the Payhip / Stripe link on DoveHarperAuthor.com.</li>
           </ol>
-          <p className="text-xs text-green-800">
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
             Payhip delivers the files to the buyer the moment they pay. Stripe handles
             the tax as merchant of record.
           </p>
         </section>
       )}
 
-      <section className="border border-gray-200 rounded-xl p-5 space-y-3 bg-white">
-        <h3 className="text-sm font-semibold text-gray-800">Project backup (optional)</h3>
-        <p className="text-xs text-gray-500">
+      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+        <h3 className="text-[18px] font-bold">Project backup (optional)</h3>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
           Your work auto-saves in this browser — you never need to save to keep it.
           This is only a backup, for example to move to another computer.
         </p>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-col gap-2">
           <button
             disabled={busy}
             onClick={handleProjectExport}
-            className="px-4 py-2 text-sm border border-gray-300 rounded-lg bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-40"
+            className={buttonWhite}
           >
             Download project backup (.zip)
           </button>
-          <label className="px-4 py-2 text-sm border border-gray-300 rounded-lg bg-white hover:bg-gray-50 text-gray-700 cursor-pointer">
+          <label
+            className={`block w-full cursor-pointer border border-black bg-white p-4 text-[15px] font-bold text-black hover:opacity-70 ${focus}`}
+          >
             Restore from backup
             <input type="file" accept=".zip" className="hidden" onChange={handleProjectImport} />
           </label>

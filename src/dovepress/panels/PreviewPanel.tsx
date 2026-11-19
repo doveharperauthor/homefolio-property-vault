@@ -112,10 +112,13 @@ interface ToastProps {
 
 function Toast({ message, onDismiss }: ToastProps) {
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white text-sm px-5 py-3 rounded-xl shadow-lg flex items-center gap-3">
-      <span>{message}</span>
-      <button onClick={onDismiss} className="text-gray-400 hover:text-white">
-        ✕
+    <div className="fixed bottom-6 left-1/2 z-50 flex w-[calc(100%-32px)] max-w-[480px] -translate-x-1/2 flex-col gap-3 border border-black bg-black p-4 text-white">
+      <span className="text-[15px] font-bold">{message}</span>
+      <button
+        onClick={onDismiss}
+        className="w-full border border-white bg-black p-4 text-[15px] font-bold text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
+      >
+        Close
       </button>
     </div>
   );
@@ -184,9 +187,8 @@ export default function PreviewPanel() {
     overflowY: 'auto',
     boxSizing: 'border-box',
     position: 'relative',
-    border: '1px solid #d1d5db',
-    borderRadius: '4px',
-    boxShadow: '0 4px 24px rgba(0,0,0,0.10)',
+    border: '1px solid #000000',
+    borderRadius: 0,
   };
 
   if (isSpreads) {
@@ -199,159 +201,169 @@ export default function PreviewPanel() {
     setTimeout(() => setToast(null), 4000);
   }
 
-  return (
-    <div className="p-6 space-y-6">
-      <h2 className="text-xl font-semibold text-gray-800">Preview</h2>
+  const toggleBase =
+    'w-full border border-black p-4 text-left text-[15px] font-bold hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
 
-      {/* Controls row */}
-      <div className="flex flex-wrap gap-6 items-center">
-        {/* View toggle */}
-        <div className="flex gap-1 p-1 bg-gray-100 rounded-lg">
+  return (
+    <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black">
+      <h2 className="text-[28px] font-bold">Preview</h2>
+
+      {/* View mode */}
+      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+        <h3 className="text-[18px] font-bold">View</h3>
+        <div className="flex flex-col gap-2">
           {(['spread', 'scroll'] as ViewMode[]).map((mode) => (
             <button
               key={mode}
               onClick={() => dispatch({ type: 'SET_VIEW_MODE', payload: { mode } })}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                viewMode === mode
-                  ? 'bg-white shadow text-indigo-700'
-                  : 'text-gray-500 hover:text-gray-700'
+              className={`${toggleBase} ${
+                viewMode === mode ? 'bg-black text-white' : 'bg-white text-black'
               }`}
             >
               {mode === 'spread' ? 'Book spread' : 'Single scroll'}
             </button>
           ))}
         </div>
+      </section>
 
-        {/* Device selector */}
-        <div className="flex gap-1 p-1 bg-gray-100 rounded-lg">
+      {/* Device selector */}
+      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+        <h3 className="text-[18px] font-bold">Device</h3>
+        <div className="flex flex-col gap-2">
           {(Object.keys(DEVICE_LABELS) as DeviceMode[]).map((mode) => (
             <button
               key={mode}
               onClick={() => dispatch({ type: 'SET_DEVICE_MODE', payload: { mode } })}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                deviceMode === mode
-                  ? 'bg-white shadow text-indigo-700'
-                  : 'text-gray-500 hover:text-gray-700'
+              className={`${toggleBase} ${
+                deviceMode === mode ? 'bg-black text-white' : 'bg-white text-black'
               }`}
             >
               {DEVICE_LABELS[mode]}
             </button>
           ))}
         </div>
-      </div>
+        <div className="flex flex-col gap-1">
+          <p>Width: {previewWidth}px</p>
+          <p>Height: {previewHeight === 'auto' ? 'auto' : previewHeight + 'px'}</p>
+        </div>
+      </section>
 
       {/* Preview area — horizontally scrollable on small screens */}
-      <div className="overflow-x-auto">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            minWidth: `${previewWidth + 32}px`,
-          }}
-        >
-          <div style={frameStyle}>
-            {/* Running header */}
-            {theme.runningHeader && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: `${Math.max(theme.marginTop / 2, 12)}px`,
-                  left: `${theme.marginLeft}px`,
-                  right: `${theme.marginRight}px`,
-                  textAlign: 'center',
-                  fontSize: '0.7em',
-                  letterSpacing: '0.08em',
-                  textTransform: 'uppercase',
-                  opacity: 0.5,
-                  fontFamily: theme.headingFont,
-                  pointerEvents: 'none',
-                }}
-              >
-                {state.frontMatter.title || 'Untitled'}
-              </div>
-            )}
+      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+        <h3 className="text-[18px] font-bold">Page</h3>
+        <div className="overflow-x-auto">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              minWidth: `${previewWidth + 32}px`,
+            }}
+          >
+            <div style={frameStyle}>
+              {/* Running header */}
+              {theme.runningHeader && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: `${Math.max(theme.marginTop / 2, 12)}px`,
+                    left: `${theme.marginLeft}px`,
+                    right: `${theme.marginRight}px`,
+                    textAlign: 'center',
+                    fontSize: '0.7em',
+                    letterSpacing: '0.08em',
+                    textTransform: 'uppercase',
+                    opacity: 0.5,
+                    fontFamily: theme.headingFont,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {state.frontMatter.title || 'Untitled'}
+                </div>
+              )}
 
-            {/* Chapter content */}
-            {isSpreads ? (
-              <>
-                {/* Left page */}
-                <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-                  {chapter ? (
-                    <ChapterRenderer
-                      content={chapter.content}
-                      title={chapter.title}
-                      theme={theme}
-                      viewMode={viewMode}
-                    />
-                  ) : (
-                    <p className="text-gray-400 italic text-sm">
-                      No chapters yet. Import or write a manuscript first.
+              {/* Chapter content */}
+              {isSpreads ? (
+                <>
+                  {/* Left page */}
+                  <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
+                    {chapter ? (
+                      <ChapterRenderer
+                        content={chapter.content}
+                        title={chapter.title}
+                        theme={theme}
+                        viewMode={viewMode}
+                      />
+                    ) : (
+                      <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+                        No chapters yet. Import or write a manuscript first.
+                      </p>
+                    )}
+                  </div>
+                  {/* Gutter */}
+                  <div style={{ background: '#000000', width: '1px' }} />
+                  {/* Right page — empty for now */}
+                  <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
+                    <p
+                      style={{
+                        color: theme.textColor,
+                        opacity: 0.3,
+                        fontFamily: theme.bodyFont,
+                        fontSize: `${theme.bodyFontSize}px`,
+                      }}
+                    >
+                      &nbsp;
                     </p>
-                  )}
-                </div>
-                {/* Gutter */}
-                <div style={{ background: '#e5e7eb', width: '1px' }} />
-                {/* Right page — empty for now */}
-                <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-                  <p
-                    style={{
-                      color: theme.textColor,
-                      opacity: 0.3,
-                      fontFamily: theme.bodyFont,
-                      fontSize: `${theme.bodyFontSize}px`,
-                    }}
-                  >
-                    &nbsp;
-                  </p>
-                </div>
-              </>
-            ) : chapter ? (
-              <ChapterRenderer
-                content={chapter.content}
-                title={chapter.title}
-                theme={theme}
-                viewMode={viewMode}
-              />
-            ) : (
-              <p className="text-gray-400 italic text-sm">
-                No chapters yet. Import or write a manuscript first.
-              </p>
-            )}
+                  </div>
+                </>
+              ) : chapter ? (
+                <ChapterRenderer
+                  content={chapter.content}
+                  title={chapter.title}
+                  theme={theme}
+                  viewMode={viewMode}
+                />
+              ) : (
+                <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+                  No chapters yet. Import or write a manuscript first.
+                </p>
+              )}
 
-            {/* Running footer / page numbers */}
-            {(theme.runningFooter || theme.pageNumbers) && (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: `${Math.max(theme.marginBottom / 2, 12)}px`,
-                  left: `${theme.marginLeft}px`,
-                  right: `${theme.marginRight}px`,
-                  display: 'flex',
-                  justifyContent: theme.pageNumbers ? 'space-between' : 'center',
-                  fontSize: '0.7em',
-                  opacity: 0.5,
-                  fontFamily: theme.bodyFont,
-                  pointerEvents: 'none',
-                }}
-              >
-                {theme.runningFooter && (
-                  <span>{state.frontMatter.author || 'Author'}</span>
-                )}
-                {theme.pageNumbers && <span>1</span>}
-              </div>
-            )}
+              {/* Running footer / page numbers */}
+              {(theme.runningFooter || theme.pageNumbers) && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: `${Math.max(theme.marginBottom / 2, 12)}px`,
+                    left: `${theme.marginLeft}px`,
+                    right: `${theme.marginRight}px`,
+                    display: 'flex',
+                    justifyContent: theme.pageNumbers ? 'space-between' : 'center',
+                    fontSize: '0.7em',
+                    opacity: 0.5,
+                    fontFamily: theme.bodyFont,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {theme.runningFooter && (
+                    <span>{state.frontMatter.author || 'Author'}</span>
+                  )}
+                  {theme.pageNumbers && <span>1</span>}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Approximation note */}
-      <p className="text-xs text-gray-400 italic text-center">
-        Preview is approximate. Fonts, spacing, and layout may differ slightly in the exported
-        EPUB or PDF.
-      </p>
+        {/* Approximation note */}
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          Preview is approximate. Fonts, spacing, and layout may differ slightly in the exported
+          EPUB or PDF.
+        </p>
+      </section>
 
       {/* Export */}
-      <div className="flex gap-3 justify-center">
+      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+        <h3 className="text-[18px] font-bold">Export</h3>
         <button
           onClick={async () => {
             try {
@@ -362,7 +374,7 @@ export default function PreviewPanel() {
               showToast('EPUB export failed: ' + (e as Error).message);
             }
           }}
-          className="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors"
+          className="w-full border border-black bg-black p-4 text-[15px] font-bold text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
         >
           Export EPUB
         </button>
@@ -376,14 +388,14 @@ export default function PreviewPanel() {
               showToast('PDF export failed: ' + (e as Error).message);
             }
           }}
-          className="px-5 py-2.5 rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 text-sm font-medium transition-colors"
+          className="w-full border border-black bg-white p-4 text-[15px] font-bold text-black hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
         >
           Export PDF
         </button>
-      </div>
-      <p className="text-xs text-gray-400 text-center">
-        Full export options (page size, project backup, selling checklist) are on the Export tab.
-      </p>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          Full export options (page size, project backup, selling checklist) are on the Export tab.
+        </p>
+      </section>
 
       {/* CSS for drop-cap and small-caps */}
       <style>{`
