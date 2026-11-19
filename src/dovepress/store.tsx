@@ -1,0 +1,271 @@
+import React, {
+  createContext,
+  useContext,
+  useReducer,
+  useEffect,
+  ReactNode,
+} from 'react';
+import {
+  AppState,
+  FrontMatter,
+  Chapter,
+  CoverImage,
+  ThemeSettings,
+  SeriesSettings,
+  BookSettings,
+  ViewMode,
+  DeviceMode,
+  ThemeId,
+} from './types';
+import { DEFAULT_THEMES } from './themes';
+
+// ---------------------------------------------------------------------------
+// Action types
+// ---------------------------------------------------------------------------
+
+export type AppAction =
+  | { type: 'SET_RAW_TEXT'; payload: string }
+  | { type: 'SET_FRONT_MATTER'; payload: Partial<FrontMatter> }
+  | { type: 'SET_CHAPTERS'; payload: Chapter[] }
+  | { type: 'UPDATE_CHAPTER'; payload: Partial<Chapter> & { id: string } }
+  | { type: 'ADD_CHAPTER'; payload: Chapter }
+  | { type: 'DELETE_CHAPTER'; payload: { id: string } }
+  | { type: 'REORDER_CHAPTERS'; payload: { newOrder: string[] } }
+  | { type: 'SET_COVER'; payload: CoverImage }
+  | { type: 'REMOVE_COVER' }
+  | { type: 'SET_ACTIVE_THEME'; payload: { id: ThemeId } }
+  | { type: 'UPDATE_THEME'; payload: ThemeSettings }
+  | { type: 'SET_VIEW_MODE'; payload: { mode: ViewMode } }
+  | { type: 'SET_DEVICE_MODE'; payload: { mode: DeviceMode } }
+  | { type: 'SET_ACTIVE_PANEL'; payload: { panel: AppState['activePanel'] } }
+  | { type: 'ADD_SERIES'; payload: SeriesSettings }
+  | { type: 'UPDATE_SERIES'; payload: Partial<SeriesSettings> & { id: string } }
+  | { type: 'ADD_BOOK'; payload: BookSettings }
+  | { type: 'UPDATE_BOOK'; payload: Partial<BookSettings> & { id: string } }
+  | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> };
+
+// ---------------------------------------------------------------------------
+// Default / initial state
+// ---------------------------------------------------------------------------
+
+const DEFAULT_BOOK_ID = 'default-book';
+
+const DEFAULT_STATE: AppState = {
+  frontMatter: {
+    title: 'My Novel',
+    author: '',
+    penName: '',
+    dedication: '',
+    copyrightText: '',
+    aboutAuthor: '',
+  },
+  chapters: [],
+  cover: null,
+  themes: DEFAULT_THEMES,
+  activeThemeId: 'clean',
+  series: [],
+  books: [
+    {
+      id: DEFAULT_BOOK_ID,
+      title: 'My Novel',
+      seriesId: null,
+      seriesPosition: null,
+      themeOverride: null,
+      dropCapsOverride: null,
+      bodyFontOverride: null,
+      headingFontOverride: null,
+      sceneBreakOrnamentOverride: null,
+    },
+  ],
+  activeBookId: DEFAULT_BOOK_ID,
+  viewMode: 'scroll',
+  deviceMode: 'print',
+  activePanel: 'manuscript',
+  rawText: '',
+  isSaving: false,
+  lastSaved: 0,
+};
+
+// ---------------------------------------------------------------------------
+// Persistence helpers
+// ---------------------------------------------------------------------------
+
+const STORAGE_KEY = 'dovepress-state';
+
+function loadFromStorage(): AppState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as AppState;
+      // Ensure DEFAULT_THEMES are always present (merge in any missing built-ins)
+      const builtInIds = new Set(DEFAULT_THEMES.map((t) => t.id));
+      const storedIds = new Set(parsed.themes.map((t) => t.id));
+      const missingBuiltIns = DEFAULT_THEMES.filter((t) => !storedIds.has(t.id));
+      return {
+        ...DEFAULT_STATE,
+        ...parsed,
+        themes: [...missingBuiltIns, ...parsed.themes.filter((t) => !builtInIds.has(t.id) || storedIds.has(t.id))],
+      };
+    }
+  } catch {
+    // Corrupted storage — fall through to defaults
+  }
+  return DEFAULT_STATE;
+}
+
+function saveToStorage(state: AppState): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Storage quota exceeded or unavailable — silently ignore
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reducer
+// ---------------------------------------------------------------------------
+
+export function appReducer(state: AppState, action: AppAction): AppState {
+  switch (action.type) {
+    case 'SET_RAW_TEXT':
+      return { ...state, rawText: action.payload };
+
+    case 'SET_FRONT_MATTER':
+      return { ...state, frontMatter: { ...state.frontMatter, ...action.payload } };
+
+    case 'SET_CHAPTERS':
+      return { ...state, chapters: action.payload };
+
+    case 'UPDATE_CHAPTER':
+      return {
+        ...state,
+        chapters: state.chapters.map((ch) =>
+          ch.id === action.payload.id ? { ...ch, ...action.payload } : ch,
+        ),
+      };
+
+    case 'ADD_CHAPTER':
+      return { ...state, chapters: [...state.chapters, action.payload] };
+
+    case 'DELETE_CHAPTER':
+      return {
+        ...state,
+        chapters: state.chapters.filter((ch) => ch.id !== action.payload.id),
+      };
+
+    case 'REORDER_CHAPTERS': {
+      const orderMap = new Map(action.payload.newOrder.map((id, idx) => [id, idx]));
+      const reordered = [...state.chapters].sort(
+        (a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0),
+      );
+      return {
+        ...state,
+        chapters: reordered.map((ch, idx) => ({ ...ch, order: idx })),
+      };
+    }
+
+    case 'SET_COVER':
+      return { ...state, cover: action.payload };
+
+    case 'REMOVE_COVER':
+      return { ...state, cover: null };
+
+    case 'SET_ACTIVE_THEME':
+      return { ...state, activeThemeId: action.payload.id };
+
+    case 'UPDATE_THEME': {
+      const exists = state.themes.some((t) => t.id === action.payload.id);
+      return {
+        ...state,
+        themes: exists
+          ? state.themes.map((t) => (t.id === action.payload.id ? action.payload : t))
+          : [...state.themes, action.payload],
+      };
+    }
+
+    case 'SET_VIEW_MODE':
+      return { ...state, viewMode: action.payload.mode };
+
+    case 'SET_DEVICE_MODE':
+      return { ...state, deviceMode: action.payload.mode };
+
+    case 'SET_ACTIVE_PANEL':
+      return { ...state, activePanel: action.payload.panel };
+
+    case 'ADD_SERIES':
+      return { ...state, series: [...state.series, action.payload] };
+
+    case 'UPDATE_SERIES':
+      return {
+        ...state,
+        series: state.series.map((s) =>
+          s.id === action.payload.id ? { ...s, ...action.payload } : s,
+        ),
+      };
+
+    case 'ADD_BOOK':
+      return { ...state, books: [...state.books, action.payload] };
+
+    case 'UPDATE_BOOK':
+      return {
+        ...state,
+        books: state.books.map((b) =>
+          b.id === action.payload.id ? { ...b, ...action.payload } : b,
+        ),
+      };
+
+    case 'LOAD_SAMPLE':
+      return { ...state, ...action.payload };
+
+    default:
+      return state;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Contexts
+// ---------------------------------------------------------------------------
+
+const AppContext = createContext<AppState | undefined>(undefined);
+const AppDispatchContext = createContext<React.Dispatch<AppAction> | undefined>(undefined);
+
+// ---------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------
+
+export function useAppState(): AppState {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useAppState must be used within AppProvider');
+  return ctx;
+}
+
+export function useAppDispatch(): React.Dispatch<AppAction> {
+  const ctx = useContext(AppDispatchContext);
+  if (!ctx) throw new Error('useAppDispatch must be used within AppProvider');
+  return ctx;
+}
+
+// ---------------------------------------------------------------------------
+// Provider
+// ---------------------------------------------------------------------------
+
+interface AppProviderProps {
+  children: ReactNode;
+}
+
+export function AppProvider({ children }: AppProviderProps) {
+  const [state, dispatch] = useReducer(appReducer, undefined, loadFromStorage);
+
+  // Auto-save on every state change
+  useEffect(() => {
+    saveToStorage({ ...state, lastSaved: Date.now() });
+  }, [state]);
+
+  return (
+    <AppContext.Provider value={state}>
+      <AppDispatchContext.Provider value={dispatch}>
+        {children}
+      </AppDispatchContext.Provider>
+    </AppContext.Provider>
+  );
+}

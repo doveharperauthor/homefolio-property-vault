@@ -30,6 +30,7 @@
  */
 
 @theme inline {
+  --font-sans: "Inter", system-ui, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -149,7 +150,16 @@
   }
 
   body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
+    background-color: var(--color-gray-50);
+    color: var(--color-gray-900);
+    font-family: var(--font-sans);
   }
+}
+
+/* Ported from DovePress index.css */
+@layer components {
+  .drop-cap::first-letter { float: left; font-size: 3.5em; line-height: 0.8; padding-right: 0.1em; padding-top: 0.1em; font-weight: bold; }
+  .small-caps-first-line::first-line { font-variant: small-caps; letter-spacing: 0.05em; }
+  .chapter-ornate-heading { text-align: center; position: relative; }
+  .chapter-ornate-heading::before, .chapter-ornate-heading::after { content: '\2014\2014 \2726 \2014\2014'; display: block; font-size: 0.75em; letter-spacing: 0.2em; color: #8b7355; margin: 0.5em 0; }
 }

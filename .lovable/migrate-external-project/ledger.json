@@ -1,0 +1,10 @@
+[
+{"capability":"code","source":"React+Vite SPA (DovePress)","outcome":"migrate into TanStack Start, client-only render","status":"verified","next_action":"none"},
+{"capability":"schema","source":"none (browser localStorage only)","outcome":"not applicable","status":"verified","next_action":"none"},
+{"capability":"records","source":"none","outcome":"not applicable","status":"verified","next_action":"none"},
+{"capability":"auth","source":"none (no accounts by design)","outcome":"not applicable","status":"verified","next_action":"none"},
+{"capability":"storage","source":"browser localStorage auto-save + zip backup","outcome":"preserve as-is","status":"verified","next_action":"none"},
+{"capability":"assets","source":"public/fonts, dove.svg","outcome":"copy to public (fetched at runtime by PDF export)","status":"verified","next_action":"none"},
+{"capability":"external providers","source":"Google Fonts CSS","outcome":"preserve","status":"verified","next_action":"none"},
+{"capability":"secrets/endpoints/schedules/webhooks","source":"none","outcome":"not applicable","status":"verified","next_action":"none"}
+]

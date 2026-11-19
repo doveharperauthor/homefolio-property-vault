@@ -1,0 +1,100 @@
+export type ActivePanel = 'manuscript' | 'chapters' | 'themes' | 'cover' | 'series' | 'preview' | 'frontmatter' | 'export';
+
+export type ViewMode = 'spread' | 'scroll';
+export type DeviceMode = 'phone' | 'tablet' | 'kindle' | 'print';
+
+export interface FrontMatter {
+  title: string;
+  author: string;
+  penName: string;
+  dedication: string;
+  copyrightText: string;
+  aboutAuthor: string;
+}
+
+export interface SceneBreak {
+  id: string;
+  position: number; // character offset in chapter text
+}
+
+export interface Chapter {
+  id: string;
+  title: string;
+  content: string; // plain text content of this chapter
+  order: number;
+}
+
+export interface CoverImage {
+  dataUrl: string; // base64 data URL
+  fileName: string;
+  width: number;
+  height: number;
+}
+
+export type ThemeId = 'clean' | 'serif-modern' | 'romance' | string; // string for custom
+
+export interface ThemeSettings {
+  id: ThemeId;
+  name: string;
+  bodyFont: string;
+  bodyFontSize: number; // px
+  headingFont: string;
+  headingFontSize: number; // px
+  lineSpacing: number; // e.g. 1.6
+  paragraphIndent: boolean; // true = first-line indent, false = space between
+  dropCaps: boolean;
+  sceneBreakOrnament: string; // text symbol e.g. "***" or "❧" or "—"
+  chapterHeadingStyle: 'centered' | 'left' | 'ornate';
+  runningHeader: boolean;
+  runningFooter: boolean;
+  pageNumbers: boolean;
+  firstLineSmallCaps: boolean;
+  textColor: string;
+  backgroundColor: string;
+  marginTop: number; // px
+  marginBottom: number;
+  marginLeft: number;
+  marginRight: number;
+}
+
+export interface SeriesSettings {
+  id: string;
+  name: string;
+  theme: ThemeId;
+  dropCaps: boolean;
+  bodyFont: string;
+  headingFont: string;
+  sceneBreakOrnament: string;
+  runningHeader: boolean;
+  runningFooter: boolean;
+}
+
+export interface BookSettings {
+  id: string;
+  title: string;
+  seriesId: string | null; // null = standalone
+  seriesPosition: number | null;
+  // Per-book overrides — null means "use series setting"
+  themeOverride: ThemeId | null;
+  dropCapsOverride: boolean | null;
+  bodyFontOverride: string | null;
+  headingFontOverride: string | null;
+  sceneBreakOrnamentOverride: string | null;
+}
+
+export interface AppState {
+  frontMatter: FrontMatter;
+  chapters: Chapter[];
+  cover: CoverImage | null;
+  themes: ThemeSettings[];
+  activeThemeId: ThemeId;
+  series: SeriesSettings[];
+  books: BookSettings[];
+  activeBookId: string;
+  viewMode: ViewMode;
+  deviceMode: DeviceMode;
+  activePanel: ActivePanel;
+  rawText: string;
+  isSaving: boolean;
+  lastSaved: number; // timestamp
+}
