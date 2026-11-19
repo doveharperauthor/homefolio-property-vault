@@ -1,0 +1,3 @@
+- [ ] Show every font in its own typeface in the selector.
+- [ ] Add live design previews and saved-design selection, rename, and deletion.
+- [ ] Embed selected fonts in EPUB and PDF downloads and verify the complete flow.

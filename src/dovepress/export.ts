@@ -1,16 +1,14 @@
-// @ts-nocheck -- imported DovePress code; type-clean under its original tsconfig, not the template strict flags.
 // DovePress export engine — EPUB 3 + ebook PDF, all client-side.
 // EPUB: built with JSZip, valid EPUB 3 structure.
-// PDF: built with jsPDF. Fonts embedded in the PDF are Crimson Text
-// (serif) and Lato (sans), open fonts shipped in public/fonts/.
-// The author's chosen Google Font is used in the EPUB and in the
-// preview; the PDF uses the closest embedded match, and the Export
-// panel says so plainly. No bleed, no crop marks — ebook only.
+// PDF and EPUB embed the selected open fonts shipped in public/fonts/.
+// No bleed, no crop marks — ebook only.
 
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import type { AppState, Chapter, ThemeSettings } from './types';
 import { withEffectiveFrontMatter, customPages } from './frontMatter';
+import { FONT_FILES } from './fontCatalog';
+import { DEFAULT_THEMES } from './themes';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -62,7 +60,7 @@ interface CoverParts {
 
 function parseCover(dataUrl: string): CoverParts | null {
   const m = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(dataUrl);
-  if (!m) return null;
+  if (!m?.[1] || !m[2]) return null;
   return { mime: m[1], ext: m[1] === 'image/png' ? 'png' : 'jpg', base64: m[2] };
 }
 
@@ -75,7 +73,7 @@ function base64ToUint8(base64: string): Uint8Array {
 
 function activeTheme(state: AppState): ThemeSettings {
   return (
-    state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0]
+    state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0] ?? DEFAULT_THEMES[0] ?? (() => { throw new Error('No theme available'); })()
   );
 }
 
@@ -99,10 +97,11 @@ function sortedChapters(state: AppState): Chapter[] {
 // EPUB 3
 // ---------------------------------------------------------------------------
 
-function epubCss(theme: ThemeSettings): string {
+function epubCss(theme: ThemeSettings, fontCss: string): string {
   return [
-    'body { font-family: "' + theme.bodyFont + '", serif; font-size: 1em; line-height: ' + theme.lineSpacing + '; color: ' + theme.textColor + '; }',
-    'h1 { font-family: "' + theme.headingFont + '", serif; font-size: 1.6em; text-align: ' + (theme.chapterHeadingStyle === 'left' ? 'left' : 'center') + '; line-height: 1.2; margin: 1.5em 0; }',
+    fontCss,
+    'body { font-family: "' + theme.bodyFont + '", serif; font-size: ' + theme.bodyFontSize + 'px; line-height: ' + theme.lineSpacing + '; color: ' + theme.textColor + '; }',
+    'h1 { font-family: "' + theme.headingFont + '", serif; font-size: ' + theme.headingFontSize + 'px; text-align: ' + (theme.chapterHeadingStyle === 'left' ? 'left' : 'center') + '; line-height: 1.2; margin: 1.5em 0; }',
     'p { margin: ' + (theme.paragraphIndent ? '0' : '0 0 0.9em 0') + '; text-indent: ' + (theme.paragraphIndent ? '1.5em' : '0') + '; }',
     'p.first { text-indent: 0; }',
     theme.dropCaps
@@ -254,7 +253,20 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   oebps.file('content.opf', opf);
   oebps.file('nav.xhtml', nav);
   oebps.file('toc.ncx', ncx);
-  oebps.file('style.css', epubCss(theme));
+  const fontCss: string[] = [];
+  for (const family of new Set([theme.bodyFont, theme.headingFont])) {
+    const files = FONT_FILES[family];
+    if (!files) throw new Error(`Font “${family}” is unavailable. Choose a font from the selector.`);
+    for (const [style, file] of Object.entries(files)) {
+      const response = await fetch('/fonts/' + file);
+      if (!response.ok) throw new Error(`Could not load ${family}. Please try again.`);
+      oebps.file('fonts/' + file, await response.arrayBuffer());
+      fontCss.push(`@font-face { font-family: "${family}"; src: url("fonts/${file}"); font-weight: ${style === 'bold' ? 700 : 400}; font-style: ${style === 'italic' ? 'italic' : 'normal'}; }`);
+      manifest.push(`<item id="font-${file.replace(/\./g, '-')}" href="fonts/${file}" media-type="font/ttf"/>`);
+    }
+  }
+  oebps.file('content.opf', opf.replace('</manifest>', manifest.slice(3 + (cover ? 2 : 0) + 1 + (state.frontMatter.copyrightText.trim() ? 1 : 0) + (state.frontMatter.dedication.trim() ? 1 : 0) + extras.length + chapters.length).join('\n') + '</manifest>'));
+  oebps.file('style.css', epubCss(theme, fontCss.join('\n')));
   if (cover) {
     oebps.file('cover.' + cover.ext, base64ToUint8(cover.base64));
     oebps.file(
@@ -311,13 +323,17 @@ interface PdfFontSpec {
   style: 'normal' | 'bold' | 'italic' | 'bolditalic';
 }
 
-const PDF_FONTS: PdfFontSpec[] = [
-  { file: 'CrimsonText-Regular.ttf', family: 'CrimsonText', style: 'normal' },
-  { file: 'CrimsonText-Bold.ttf', family: 'CrimsonText', style: 'bold' },
-  { file: 'CrimsonText-Italic.ttf', family: 'CrimsonText', style: 'italic' },
-  { file: 'Lato-Regular.ttf', family: 'Lato', style: 'normal' },
-  { file: 'Lato-Bold.ttf', family: 'Lato', style: 'bold' },
-];
+function pdfFontSpecs(theme: ThemeSettings): PdfFontSpec[] {
+  return [...new Set([theme.bodyFont, theme.headingFont])].flatMap(family => {
+    const files = FONT_FILES[family];
+    if (!files) throw new Error(`Font “${family}” is unavailable. Choose a font from the selector.`);
+    return [
+      { file: files.normal, family, style: 'normal' as const },
+      { file: files.bold ?? files.normal, family, style: 'bold' as const },
+      { file: files.italic ?? files.normal, family, style: 'italic' as const },
+    ];
+  });
+}
 
 export interface PdfResult {
   blob: Blob;
@@ -357,31 +373,22 @@ export async function buildPdf(
     compress: true,
   });
 
-  // Embed fonts shipped with the app. If a font file cannot be fetched
-  // (e.g. offline preview), fall back to jsPDF's built-in fonts and say so.
-  const serif = theme.bodyFont.toLowerCase().includes('lato') ||
-    theme.bodyFont.toLowerCase().includes('inter')
-    ? 'Lato'
-    : 'CrimsonText';
-  for (const spec of PDF_FONTS) {
-    try {
-      const res = await fetch('/fonts/' + spec.file);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const buf = await res.arrayBuffer();
-      doc.addFileToVFS(spec.file, arrayBufferToBase64(buf));
-      doc.addFont(spec.file, spec.family, spec.style);
-      fontsEmbedded.push(spec.family + ' ' + spec.style);
-    } catch {
-      warnings.push('Could not load embedded font ' + spec.file + ' — falling back to built-in fonts for that style.');
+  const specs = pdfFontSpecs(theme);
+  const fontBuffers = new Map<string, string>();
+  for (const spec of specs) {
+    if (!fontBuffers.has(spec.file)) {
+      const response = await fetch('/fonts/' + spec.file);
+      if (!response.ok) throw new Error(`Could not load ${spec.family}. Please try again.`);
+      fontBuffers.set(spec.file, arrayBufferToBase64(await response.arrayBuffer()));
     }
+    const data = fontBuffers.get(spec.file);
+    if (!data) throw new Error(`Missing font ${spec.family}`);
+    doc.addFileToVFS(spec.file, data);
+    doc.addFont(spec.file, spec.family, spec.style);
+    fontsEmbedded.push(spec.family);
   }
-  const hasSerif = fontsEmbedded.some((f) => f.startsWith('CrimsonText'));
-  const hasSans = fontsEmbedded.some((f) => f.startsWith('Lato'));
-  const bodyFont = hasSerif && serif === 'CrimsonText' ? 'CrimsonText' : hasSans ? 'Lato' : 'times';
-  const headFont = hasSans && theme.headingFont.toLowerCase().includes('lato') ? 'Lato' : hasSerif ? 'CrimsonText' : 'times';
-  if (!hasSerif || !hasSans) {
-    warnings.push('Some embedded fonts were unavailable; the PDF still embeds the fonts it could load.');
-  }
+  const bodyFont = theme.bodyFont;
+  const headFont = theme.headingFont;
 
   const margin = 54; // 0.75in
   const pageW = size.wPt;
@@ -430,7 +437,7 @@ export async function buildPdf(
   // Returns the y position after the last line.
   function renderChapterBody(content: string, startY: number): number {
     let y = startY;
-    const bodySize = 11;
+    const bodySize = theme.bodyFontSize * 0.75;
     const lineH = bodySize * theme.lineSpacing;
     const paras = splitParagraphs(content);
     let firstPara = true;
@@ -498,13 +505,13 @@ export async function buildPdf(
     chapterStartPages.set(chapter.id, pageNum);
     // Chapter heading
     doc.setFont(headFont, 'bold');
-    doc.setFontSize(theme.headingFontSize + 6);
+    doc.setFontSize(theme.headingFontSize * 0.75);
     const headingY = margin + 40;
     if (theme.chapterHeadingStyle === 'ornate') {
       doc.setFontSize(12);
       doc.text('— ❦ —', pageW / 2, headingY - 30, { align: 'center' });
     }
-    doc.setFontSize(theme.headingFontSize + 6);
+    doc.setFontSize(theme.headingFontSize * 0.75);
     const headingLines = doc.splitTextToSize(chapter.title, textW);
     let y = headingY;
     for (const line of headingLines as string[]) {
@@ -514,7 +521,7 @@ export async function buildPdf(
         y,
         { align: theme.chapterHeadingStyle === 'left' ? 'left' : 'center' },
       );
-      y += (theme.headingFontSize + 6) * 1.2;
+      y += (theme.headingFontSize * 0.75) * 1.2;
     }
     renderChapterBody(chapter.content, y + 24);
   }
@@ -611,16 +618,11 @@ export async function buildPdf(
 
   // Rebuild from scratch with TOC page numbers. (Deterministic layout.)
   const doc2 = new jsPDF({ unit: 'pt', format: [size.wPt, size.hPt], orientation: 'portrait', compress: true });
-  for (const spec of PDF_FONTS) {
-    try {
-      const res = await fetch('/fonts/' + spec.file);
-      if (!res.ok) continue;
-      const buf = await res.arrayBuffer();
-      doc2.addFileToVFS(spec.file, arrayBufferToBase64(buf));
-      doc2.addFont(spec.file, spec.family, spec.style);
-    } catch {
-      /* already warned */
-    }
+  for (const spec of specs) {
+    const data = fontBuffers.get(spec.file);
+    if (!data) throw new Error(`Missing font ${spec.family}`);
+    doc2.addFileToVFS(spec.file, data);
+    doc2.addFont(spec.file, spec.family, spec.style);
   }
   // Re-run the same layout on doc2 by swapping the active doc.
   // (We do this by re-executing the same code path via a shared helper.)
@@ -642,6 +644,7 @@ async function renderFullPdf(
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
+  const extras = customPages(state);
   const size = TRIM_SIZES[trim];
   const margin = 54;
   const pageW = size.wPt;
@@ -680,7 +683,7 @@ async function renderFullPdf(
   }
   function renderBody(content: string, startY: number): number {
     let y = startY;
-    const bodySize = 11;
+    const bodySize = theme.bodyFontSize * 0.75;
     const lineH = bodySize * theme.lineSpacing;
     const paras = splitParagraphs(content);
     let firstPara = true;
@@ -817,20 +820,20 @@ async function renderFullPdf(
 
   for (const ch of chapters) {
     doc.setFont(headFont, 'bold');
-    doc.setFontSize(theme.headingFontSize + 6);
+    doc.setFontSize(theme.headingFontSize * 0.75);
     const headingY = margin + 40;
     if (theme.chapterHeadingStyle === 'ornate') {
       doc.setFontSize(12);
       doc.text('— ❦ —', pageW / 2, headingY - 30, { align: 'center' });
     }
-    doc.setFontSize(theme.headingFontSize + 6);
+    doc.setFontSize(theme.headingFontSize * 0.75);
     const headingLines = doc.splitTextToSize(ch.title, textW);
     let y = headingY;
     for (const line of headingLines as string[]) {
       doc.text(line, theme.chapterHeadingStyle === 'left' ? margin : pageW / 2, y, {
         align: theme.chapterHeadingStyle === 'left' ? 'left' : 'center',
       });
-      y += (theme.headingFontSize + 6) * 1.2;
+      y += (theme.headingFontSize * 0.75) * 1.2;
     }
     renderBody(ch.content, y + 24);
     finishPage();
@@ -841,7 +844,7 @@ async function renderFullPdf(
   return {
     blob,
     pageCount: doc.getNumberOfPages(),
-    fontsEmbedded: ['CrimsonText', 'Lato'],
+    fontsEmbedded: [...new Set([bodyFont, headFont])],
     warnings,
   };
 }

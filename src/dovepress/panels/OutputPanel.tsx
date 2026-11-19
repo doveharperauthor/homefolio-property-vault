@@ -1,4 +1,3 @@
-// @ts-nocheck -- imported DovePress code; type-clean under its original tsconfig, not the template strict flags.
 import { useState } from 'react';
 import JSZip from 'jszip';
 import { useAppState, useAppDispatch } from '../store';
@@ -142,9 +141,7 @@ export default function OutputPanel() {
             ))}
           </div>
           <p className="text-xs text-gray-400 mt-2">
-            Ebook PDF only — no bleed, no crop marks. Fonts are embedded in the PDF
-            (Crimson Text + Lato, shipped with the app). Your chosen Google Font is
-            used in the EPUB and the preview; the PDF uses the closest embedded match.
+            Ebook PDF · No bleed or crop marks · Selected fonts embedded in PDF and EPUB.
           </p>
         </div>
 

@@ -1,174 +1,36 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
-import {
-  TITLE_FONT_RECOMMENDATIONS,
-  BODY_FONT_RECOMMENDATIONS,
-} from '../themes';
+import { useEffect, useId, useState } from 'react';
+import { Check, ChevronsUpDown, Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { TITLE_FONT_RECOMMENDATIONS, BODY_FONT_RECOMMENDATIONS } from '../themes';
+import { ALL_FONTS, loadFont } from '../fontCatalog';
 
-interface FontPickerProps {
-  value: string;
-  onChange: (font: string) => void;
-  label: string;
-  type: 'title' | 'body';
-}
-
-const ALL_GOOGLE_FONTS: string[] = [
-  'Abril Fatface',
-  'Alegreya',
-  'Alegreya Sans',
-  'Arvo',
-  'Bitter',
-  'Cabin',
-  'Cinzel',
-  'Cormorant Garamond',
-  'Crimson Text',
-  'DM Serif Display',
-  'EB Garamond',
-  'Fjalla One',
-  'Frank Ruhl Libre',
-  'Fraunces',
-  'GFS Didot',
-  'Gentium Book Basic',
-  'IBM Plex Serif',
-  'Inconsolata',
-  'Josefin Sans',
-  'Karla',
-  'Lato',
-  'Libre Baskerville',
-  'Libre Franklin',
-  'Lora',
-  'Merriweather',
-  'Montserrat',
-  'Neuton',
-  'Noto Serif',
-  'Open Sans',
-  'Oswald',
-  'PT Serif',
-  'Philosopher',
-  'Playfair Display',
-  'Poppins',
-  'Raleway',
-  'Roboto',
-  'Roboto Slab',
-  'Rufina',
-  'Source Serif 4',
-  'Spectral',
-  'Tinos',
-  'Unna',
-  'Vollkorn',
-  'Yeseva One',
-  'Zilla Slab',
-];
-
-const loadedFonts = new Set<string>();
-
-function loadGoogleFont(font: string): void {
-  if (loadedFonts.has(font)) return;
-  loadedFonts.add(font);
-  const family = font.replace(/ /g, '+');
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = `https://fonts.googleapis.com/css2?family=${family}:wght@400;700&display=swap`;
-  document.head.appendChild(link);
-}
+interface FontPickerProps { value: string; onChange: (font: string) => void; label: string; type: 'title' | 'body' }
 
 export function FontPicker({ value, onChange, label, type }: FontPickerProps) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const recommendations =
-    type === 'title' ? TITLE_FONT_RECOMMENDATIONS : BODY_FONT_RECOMMENDATIONS;
-
-  const handleSelect = useCallback(
-    (font: string) => {
-      loadGoogleFont(font);
-      onChange(font);
-      setOpen(false);
-    },
-    [onChange]
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    function handleClickOutside(e: MouseEvent) {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [open]);
-
-  return (
-    <div className="relative" ref={containerRef}>
-      <label className="block text-xs font-medium text-gray-500 mb-1">
-        {label}
-      </label>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between px-3 py-2 bg-white border border-gray-300 rounded-md text-sm text-gray-800 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-300"
-        style={{ fontFamily: value }}
-      >
-        <span>{value}</span>
-        <svg
-          className={`w-4 h-4 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
-      </button>
-
-      {open && (
-        <div className="absolute z-50 mt-1 w-full max-h-72 overflow-y-auto bg-white border border-gray-200 rounded-md shadow-lg">
-          {/* Recommended fonts */}
-          <div className="px-3 py-1.5 text-xs font-semibold text-gray-400 bg-gray-50 sticky top-0 border-b border-gray-100">
-            — Recommended fonts —
-          </div>
-          {recommendations.map((font) => (
-            <button
-              key={font}
-              type="button"
-              onClick={() => handleSelect(font)}
-              className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 hover:text-indigo-700 transition-colors ${
-                font === value ? 'bg-indigo-50 text-indigo-700 font-medium' : 'text-gray-800'
-              }`}
-              style={{ fontFamily: font }}
-            >
-              {font}
-            </button>
-          ))}
-
-          {/* Divider */}
-          <div className="px-3 py-1.5 text-xs font-semibold text-gray-400 bg-gray-50 sticky border-y border-gray-100">
-            — All Google Fonts (common) —
-          </div>
-
-          {/* All fonts */}
-          {ALL_GOOGLE_FONTS.map((font) => (
-            <button
-              key={font}
-              type="button"
-              onClick={() => handleSelect(font)}
-              className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 hover:text-indigo-700 transition-colors ${
-                font === value ? 'bg-indigo-50 text-indigo-700 font-medium' : 'text-gray-800'
-              }`}
-              style={{ fontFamily: font }}
-            >
-              {font}
-            </button>
-          ))}
+  const [search, setSearch] = useState('');
+  const id = useId();
+  const recommendations = type === 'title' ? TITLE_FONT_RECOMMENDATIONS : BODY_FONT_RECOMMENDATIONS;
+  useEffect(() => { loadFont(value); }, [value]);
+  useEffect(() => { if (open) ALL_FONTS.forEach(loadFont); else setSearch(''); }, [open]);
+  const matches = (font: string) => font.toLowerCase().includes(search.toLowerCase());
+  const groups = [
+    { label: 'Recommended fonts', fonts: recommendations.filter(matches) },
+    { label: 'All fonts', fonts: ALL_FONTS.filter(font => !recommendations.includes(font) && matches(font)) },
+  ];
+  const select = (font: string) => { onChange(font); setOpen(false); };
+  return <div className="min-w-0">
+    <label id={id} className="block text-xs font-medium text-muted-foreground mb-1">{label}</label>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild><Button variant="outline" role="combobox" aria-expanded={open} aria-labelledby={id} className="w-full justify-between" style={{ fontFamily: `"${value}"` }}><span className="truncate">{value}</span><ChevronsUpDown /></Button></PopoverTrigger>
+      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-64 max-w-[calc(100vw-32px)] p-0">
+        <div className="flex items-center gap-2 border-b p-3"><Search className="size-4 text-muted-foreground shrink-0"/><input aria-label={`Search ${label.toLowerCase()}s`} placeholder="Search fonts…" value={search} onChange={e => setSearch(e.target.value)} className="w-full min-w-0 bg-transparent text-sm outline-none" onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); e.currentTarget.closest('[data-slot]')?.querySelector<HTMLButtonElement>('[role=option]')?.focus(); } }}/></div>
+        <div role="listbox" aria-label={label} className="max-h-[min(360px,55vh)] overflow-y-auto">
+          {groups.map(group => group.fonts.length > 0 && <div key={group.label}><div className="sticky top-0 bg-muted px-3 py-2 text-xs text-muted-foreground font-semibold">{group.label}</div>{group.fonts.map(font => <Button key={font} variant="ghost" role="option" aria-selected={font === value} onClick={() => select(font)} className="w-full h-11 justify-between rounded-none px-3 text-lg font-normal" style={{ fontFamily: `"${font}"` }} onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const options = Array.from(e.currentTarget.closest('[role=listbox]')?.querySelectorAll<HTMLButtonElement>('[role=option]') ?? []); options[options.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus(); } }}><span className="truncate">{font}</span>{font === value && <Check className="size-4 shrink-0"/>}</Button>)}</div>)}
+          {groups.every(group => group.fonts.length === 0) && <p className="p-4 text-sm text-muted-foreground">No fonts found.</p>}
         </div>
-      )}
-    </div>
-  );
+      </PopoverContent>
+    </Popover>
+  </div>;
 }

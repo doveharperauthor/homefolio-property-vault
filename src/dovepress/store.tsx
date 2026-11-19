@@ -35,6 +35,8 @@ export type AppAction =
   | { type: 'REMOVE_COVER' }
   | { type: 'SET_ACTIVE_THEME'; payload: { id: ThemeId } }
   | { type: 'UPDATE_THEME'; payload: ThemeSettings }
+  | { type: 'SAVE_CUSTOM_THEME'; payload: ThemeSettings }
+  | { type: 'DELETE_THEME'; payload: { id: ThemeId } }
   | { type: 'SET_VIEW_MODE'; payload: { mode: ViewMode } }
   | { type: 'SET_DEVICE_MODE'; payload: { mode: DeviceMode } }
   | { type: 'SET_ACTIVE_PANEL'; payload: { panel: AppState['activePanel'] } }
@@ -181,6 +183,20 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         themes: exists
           ? state.themes.map((t) => (t.id === action.payload.id ? action.payload : t))
           : [...state.themes, action.payload],
+      };
+    }
+
+    case 'SAVE_CUSTOM_THEME':
+      return { ...state, themes: [...state.themes, action.payload], activeThemeId: action.payload.id };
+
+    case 'DELETE_THEME': {
+      if (DEFAULT_THEMES.some((theme) => theme.id === action.payload.id)) return state;
+      return {
+        ...state,
+        themes: state.themes.filter((theme) => theme.id !== action.payload.id),
+        activeThemeId: state.activeThemeId === action.payload.id ? 'clean' : state.activeThemeId,
+        series: state.series.map((series) => series.theme === action.payload.id ? { ...series, theme: 'clean' } : series),
+        books: state.books.map((book) => book.themeOverride === action.payload.id ? { ...book, themeOverride: null } : book),
       };
     }
 
