@@ -65,6 +65,10 @@ export interface ThemeSettings {
   dropCaps: boolean;
   sceneBreakOrnament: string; // text symbol e.g. "***" or "❧" or "—"
   chapterHeadingStyle: 'centered' | 'left' | 'ornate';
+  chapterNumberFormat: 'arabic' | 'words-upper' | 'words-title' | 'roman' | 'title-only';
+  gutterMargin: number; // pt, print-PDF inside (spine) margin; 0 = off
+  rectoChapterStarts: boolean;
+  includeVisualToc: boolean;
   runningHeader: boolean;
   runningFooter: boolean;
   pageNumbers: boolean;

@@ -86,7 +86,15 @@ function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNod
   return nodes;
 }
 
-function ChapterRenderer({ content, title, theme, viewMode: _viewMode }: ChapterRendererProps) {
+import { chapterHeadingLines } from '../chapterFormat';
+
+function ChapterRenderer({
+  content,
+  title,
+  theme,
+  index,
+  viewMode: _viewMode,
+}: ChapterRendererProps & { index: number }) {
   const headingStyle: React.CSSProperties = {
     fontFamily: theme.headingFont,
     fontSize: `${theme.headingFontSize}px`,
@@ -97,9 +105,31 @@ function ChapterRenderer({ content, title, theme, viewMode: _viewMode }: Chapter
     color: theme.textColor,
   };
 
+  const headingLines = chapterHeadingLines(
+    title || 'Chapter One',
+    index + 1,
+    theme.chapterNumberFormat ?? 'words-title',
+  );
+  const headingText =
+    headingLines.length === 2
+      ? (headingLines[1] ?? title)
+      : (headingLines[0] ?? title);
+
   return (
     <div>
-      <h1 style={headingStyle}>{title}</h1>
+      {headingLines.length === 2 && (
+        <p
+          style={{
+            ...headingStyle,
+            fontSize: `${theme.headingFontSize * 0.55}px`,
+            letterSpacing: '0.15em',
+            marginBottom: '0.5em',
+          }}
+        >
+          {headingLines[0] ?? ''}
+        </p>
+      )}
+      <h1 style={headingStyle}>{headingText}</h1>
       <div>{renderParagraphs(content, theme)}</div>
     </div>
   );
@@ -141,12 +171,16 @@ function renderSequenceItem(
   }
 
   if (item.kind === 'chapter') {
+    const chapterIndex = [...state.chapters]
+      .sort((a, b) => a.order - b.order)
+      .findIndex((c) => c.id === item.chapter.id);
     return (
       <ChapterRenderer
         content={item.chapter.content}
         title={item.chapter.title}
         theme={theme}
         viewMode={viewMode}
+        index={chapterIndex < 0 ? 0 : chapterIndex}
       />
     );
   }
@@ -262,6 +296,10 @@ export default function PreviewPanel() {
     marginBottom: 48,
     marginLeft: 48,
     marginRight: 48,
+    gutterMargin: 0,
+    rectoChapterStarts: false,
+    includeVisualToc: true,
+    chapterNumberFormat: 'words-title',
   };
 
   const sequence = readingSequence(state);

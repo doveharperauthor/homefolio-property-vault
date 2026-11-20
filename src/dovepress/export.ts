@@ -6,7 +6,14 @@
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import type { AppState, Chapter, ThemeSettings } from './types';
-import { withEffectiveFrontMatter, orderedMatter, seriesPage, type MatterPage } from './frontMatter';
+import {
+  withEffectiveFrontMatter,
+  orderedMatter,
+  seriesPage,
+  activeSeries,
+  sortSeriesBooks,
+  type MatterPage,
+} from './frontMatter';
 import { FONT_FILES } from './fontCatalog';
 import { DEFAULT_THEMES } from './themes';
 
@@ -145,6 +152,7 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     fontCss,
     'body { font-family: "' + theme.bodyFont + '", serif; font-size: ' + theme.bodyFontSize + 'px; line-height: ' + theme.lineSpacing + '; color: ' + theme.textColor + '; }',
     'h1 { font-family: "' + theme.headingFont + '", serif; font-size: ' + theme.headingFontSize + 'px; text-align: ' + (theme.chapterHeadingStyle === 'left' ? 'left' : 'center') + '; line-height: 1.2; margin: 1.5em 0; }',
+    '.chapter-number { font-family: "' + theme.headingFont + '", serif; font-size: ' + theme.headingFontSize * 0.55 + 'px; text-align: ' + (theme.chapterHeadingStyle === 'left' ? 'left' : 'center') + '; margin: 0 0 0.5em 0; letter-spacing: 0.15em; }',
     'p { margin: ' + (theme.paragraphIndent ? '0' : '0 0 0.9em 0') + '; text-indent: ' + (theme.paragraphIndent ? '1.5em' : '0') + '; }',
     'p.first { text-indent: 0; }',
     theme.dropCaps
@@ -162,7 +170,20 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     .join('\n');
 }
 
-function chapterXhtml(chapter: Chapter, theme: ThemeSettings): string {
+function chapterXhtml(chapter: Chapter, theme: ThemeSettings, index: number): string {
+  const lines = chapterHeadingLines(
+    chapter.title,
+    index + 1,
+    theme.chapterNumberFormat ?? 'words-title',
+  );
+  const heading =
+    lines.length === 2
+      ? '<p class="chapter-number">' +
+        escapeXml(lines[0] ?? chapter.title) +
+        '</p><h1>' +
+        escapeXml(lines[1] ?? chapter.title) +
+        '</h1>'
+      : '<h1>' + escapeXml(lines[0] ?? chapter.title) + '</h1>';
   const paras = splitParagraphs(chapter.content);
   const body = paras
     .map((p, i) => {
@@ -180,9 +201,9 @@ function chapterXhtml(chapter: Chapter, theme: ThemeSettings): string {
     '<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>' +
     escapeXml(chapter.title) +
     '</title><link rel="stylesheet" type="text/css" href="style.css"/></head>' +
-    '<body><h1>' +
-    escapeXml(chapter.title) +
-    '</h1>\n' +
+    '<body>' +
+    heading +
+    '\n' +
     body +
     '\n</body></html>'
   );
@@ -200,12 +221,23 @@ function simpleXhtml(title: string, bodyHtml: string): string {
   );
 }
 
+import { readingSequence } from './frontMatter';
+
+function visualTocXhtml(title: string, entries: { href: string; label: string }[]): string {
+  return simpleXhtml(
+    'Contents',
+    '<h1>Contents</h1><ol>' +
+      entries.map((e) => '<li><a href="' + e.href + '">' + escapeXml(e.label) + '</a></li>').join('') +
+      '</ol>',
+  );
+}
+
 export async function buildEpub(rawState: AppState): Promise<Blob> {
   const state = withEffectiveFrontMatter(rawState);
   const matter = orderedMatter(state.frontMatter);
   const series = seriesPage(state);
   const backMatter = series ? [...matter.back, series] : matter.back;
-  const theme = activeTheme(state);
+  const theme = normalizeTheme(activeTheme(state));
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
@@ -237,6 +269,24 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   manifest.push('<item id="titlepage" href="title.xhtml" media-type="application/xhtml+xml"/>');
   spine.push('<itemref idref="titlepage"/>');
   const matterFiles = [...matter.front, ...backMatter].map((p, i) => ({ page: p, id: 'matter' + i, href: 'matter-' + i + '.xhtml' }));
+  const visualTocEntries: { href: string; label: string }[] = [];
+  if (theme.includeVisualToc) {
+    manifest.push('<item id="vtoc" href="toc.xhtml" media-type="application/xhtml+xml"/>');
+    spine.push('<itemref idref="vtoc"/>');
+    visualTocEntries.push({ href: 'title.xhtml', label: title });
+    for (const m of matterFiles.slice(0, matter.front.length)) {
+      visualTocEntries.push({ href: m.href, label: m.page.label });
+    }
+    chapters.forEach((ch, i) => {
+      visualTocEntries.push({
+        href: 'chapter-' + (i + 1) + '.xhtml',
+        label: chapterHeadingLines(ch.title, i + 1, theme.chapterNumberFormat).join(' — '),
+      });
+    });
+    for (const m of matterFiles.slice(matter.front.length)) {
+      visualTocEntries.push({ href: m.href, label: m.page.label });
+    }
+  }
   const pushMatter = (list: typeof matterFiles) =>
     list.forEach((m) => {
       manifest.push('<item id="' + m.id + '" href="' + m.href + '" media-type="application/xhtml+xml"/>');
@@ -327,8 +377,9 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     ),
   );
   for (const m of matterFiles) oebps.file(m.href, matterXhtml(m.page));
+  if (theme.includeVisualToc) oebps.file('toc.xhtml', visualTocXhtml(title, visualTocEntries));
   chapters.forEach((ch, i) => {
-    oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme));
+    oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme, i));
   });
 
   return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
@@ -426,33 +477,83 @@ function drawLinkedText(
   return cursorY;
 }
 
+import { chapterHeadingLines } from './chapterFormat';
+
+/** Fill in defaults for theme fields that older saved projects may lack. */
+export function normalizeTheme(theme: ThemeSettings): ThemeSettings {
+  return {
+    ...theme,
+    gutterMargin: theme.gutterMargin ?? 0,
+    rectoChapterStarts: theme.rectoChapterStarts ?? false,
+    includeVisualToc: theme.includeVisualToc ?? true,
+    chapterNumberFormat: theme.chapterNumberFormat ?? 'words-title',
+  };
+}
+
+export interface PageMargins { left: number; right: number; textWidth: number }
+
+/** Mirrored margins: recto (odd) pages get the gutter on the left. */
+export function marginsForPage(
+  pageNum: number,
+  pageW: number,
+  baseMargin: number,
+  gutter: number,
+): PageMargins {
+  const recto = pageNum % 2 === 1;
+  const left = recto ? baseMargin + gutter : baseMargin;
+  const right = recto ? baseMargin : baseMargin + gutter;
+  return { left, right, textWidth: pageW - left - right };
+}
+
+/** True when a blank verso page must be inserted so the chapter starts recto. */
+export function needsRectoBlank(pageNum: number, rectoOn: boolean): boolean {
+  return rectoOn && pageNum % 2 === 0;
+}
+
+/**
+ * How many pages the visual TOC occupies for `entryCount` entries.
+ * Must use the SAME geometry as the TOC render loop (first entry at
+ * margin + 60, 20pt per entry, last usable y = pageH - margin), or the
+ * page numbers it produces will not match the real layout.
+ */
+export function visualTocPageCount(entryCount: number, pageH: number, margin: number): number {
+  const firstY = margin + 60;
+  const lineH = 20;
+  const entriesPerPage = Math.max(1, Math.floor((pageH - margin - firstY) / lineH));
+  return Math.max(1, Math.ceil(entryCount / entriesPerPage));
+}
+
 function renderMatterPdf(
   doc: jsPDF,
   p: MatterPage,
-  c: { bodyFont: string; margin: number; textW: number; pageW: number; pageH: number },
+  c: { bodyFont: string; pageNum: number; baseMargin: number; gutter: number; pageW: number; pageH: number },
 ): void {
+  const m = marginsForPage(c.pageNum, c.pageW, c.baseMargin, c.gutter);
+  const lm = m.left;
+  const tw = m.textWidth;
+  const cx = lm + tw / 2;
   if (p.kind === 'copyright') {
     doc.setFont(c.bodyFont, 'normal');
     doc.setFontSize(10);
-    drawLinkedText(doc, p.value, c.margin, c.margin, c.textW);
+    drawLinkedText(doc, p.value, lm, c.baseMargin, tw);
     return;
   }
   if (p.kind === 'dedication') {
     doc.setFont(c.bodyFont, 'italic');
     doc.setFontSize(12);
-    drawLinkedText(doc, p.value, c.pageW / 2, c.pageH * 0.45, c.textW, { align: 'center' });
+    drawLinkedText(doc, p.value, cx, c.pageH * 0.45, tw, { align: 'center' });
     return;
   }
-  let y = c.margin;
+  let y = c.baseMargin;
   if (p.label) {
     doc.setFont(c.bodyFont, 'bold');
     doc.setFontSize(13);
-    drawLinkedText(doc, p.label, c.pageW / 2, y + 10, c.textW, { align: 'center' });
+    drawLinkedText(doc, p.label, cx, y + 10, tw, { align: 'center' });
     y += 30;
   }
   doc.setFont(c.bodyFont, 'normal');
   doc.setFontSize(10);
-  drawLinkedText(doc, p.value, c.margin, y, c.textW);
+  drawLinkedText(doc, p.value, lm, y, tw);
 }
 
 // ---------------------------------------------------------------------------
@@ -494,13 +595,53 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
   return btoa(bin);
 }
 
+// Batch series export. Real limitation of the app (not a bug to fix in this pass): DovePress
+// stores ONE manuscript / front matter / cover per state, and exports ignore per-book theme
+// overrides (activeTheme uses state.activeThemeId only). So every book's files share the same
+// chapters and theme and differ by title and by the series-page "Now Reading" marker, which
+// follows activeBookId. There is no per-book manuscript storage.
+export async function buildBatchSeriesZip(
+  state: AppState,
+  onProgress?: (done: number, total: number) => void,
+): Promise<Blob> {
+  const series = activeSeries(state);
+  if (!series) throw new Error('This project is not in a series yet.');
+  const books = sortSeriesBooks(state.books.filter((b) => b.seriesId === series.id));
+  if (books.length < 2) throw new Error('A series export needs at least 2 books.');
+  const safe = (s: string) => s.replace(/[\\/:*?"<>|]/g, '-').trim() || 'book';
+  const zip = new JSZip();
+  let n = 0;
+  for (const book of books) {
+    n += 1;
+    const snapshot: AppState = {
+      ...state,
+      activeBookId: book.id,
+      frontMatter: {
+        ...state.frontMatter,
+        title: book.title.trim() || state.frontMatter.title,
+      },
+    };
+    const epub = await buildEpub(snapshot);
+    const pdf = await buildPdf(snapshot, '6x9');
+    const folder = zip.folder(
+      safe(series.name) + '/Book-' + String(n).padStart(2, '0') + '-' + slugify(book.title),
+    );
+    if (folder) {
+      folder.file(slugify(book.title) + '.epub', epub);
+      folder.file(slugify(book.title) + '-6x9.pdf', pdf.blob);
+    }
+    onProgress?.(n, books.length);
+  }
+  return zip.generateAsync({ type: 'blob' });
+}
+
 export async function buildPdf(
   rawState: AppState,
   trim: TrimSize,
 ): Promise<PdfResult> {
   const state = withEffectiveFrontMatter(rawState);
   const matter = orderedMatter(state.frontMatter);
-  const theme = activeTheme(state);
+  const theme = normalizeTheme(activeTheme(state));
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
@@ -532,11 +673,15 @@ export async function buildPdf(
   const bodyFont = theme.bodyFont;
   const headFont = theme.headingFont;
 
-  const margin = 54; // 0.75in
   const pageW = size.wPt;
   const pageH = size.hPt;
-  const textW = pageW - margin * 2;
   let pageNum = 1;
+  const baseMargin = 54; // 0.75in
+  const gutter = theme.gutterMargin ?? 0;
+  const margin = baseMargin; // vertical positions only
+  const lm = () => marginsForPage(pageNum, pageW, baseMargin, gutter).left;
+  const rm = () => marginsForPage(pageNum, pageW, baseMargin, gutter).right;
+  const tw = () => marginsForPage(pageNum, pageW, baseMargin, gutter).textWidth;
   let chromeOn = true;
   const chapterStartPages = new Map<string, number>();
 
@@ -552,10 +697,10 @@ export async function buildPdf(
     doc.setFontSize(8);
     doc.setTextColor(120);
     if (theme.runningFooter) {
-      doc.text(author, margin, y);
+      doc.text(author, lm(), y);
     }
     if (theme.pageNumbers) {
-      doc.text(String(pageNum), pageW - margin, y, { align: 'right' });
+      doc.text(String(pageNum), pageW - rm(), y, { align: 'right' });
     }
     doc.setTextColor(0);
   }
@@ -566,7 +711,7 @@ export async function buildPdf(
     doc.setFont(headFont, 'normal');
     doc.setFontSize(8);
     doc.setTextColor(120);
-    doc.text(title.toUpperCase(), pageW / 2, 30, { align: 'center' });
+    doc.text(title.toUpperCase(), lm() + tw() / 2, 30, { align: 'center' });
     doc.setTextColor(0);
   }
 
@@ -604,37 +749,37 @@ export async function buildPdf(
         doc.setFont(bodyFont, 'bold');
         doc.setFontSize(capSize);
         const capW = doc.getTextWidth(firstLetter);
-        doc.text(firstLetter, margin, y + capSize * 0.75);
+        doc.text(firstLetter, lm(), y + capSize * 0.75);
         doc.setFont(bodyFont, 'normal');
         doc.setFontSize(bodySize);
-        const firstLines = doc.splitTextToSize(rest, textW - capW - 6);
+        const firstLines = doc.splitTextToSize(rest, tw() - capW - 6);
         const firstLine = firstLines[0] as string;
-        doc.text(firstLine, margin + capW + 6, y + bodySize * 0.4);
+        doc.text(firstLine, lm() + capW + 6, y + bodySize * 0.4);
         y += lineH;
         const remaining = firstLines.slice(1).join(' ');
         if (remaining.trim()) {
-          const lines = doc.splitTextToSize(remaining, textW);
+          const lines = doc.splitTextToSize(remaining, tw());
           for (const line of lines as string[]) {
             if (y + lineH > pageH - margin) {
               finishPage();
               newPage();
               y = margin;
             }
-            doc.text(line, margin, y);
+            doc.text(line, lm(), y);
             y += lineH;
           }
         }
       } else {
         doc.setFont(bodyFont, 'normal');
         doc.setFontSize(bodySize);
-        const lines = doc.splitTextToSize(para, textW - (indent ? 18 : 0));
+        const lines = doc.splitTextToSize(para, tw() - (indent ? 18 : 0));
         for (const line of lines as string[]) {
           if (y + lineH > pageH - margin) {
             finishPage();
             newPage();
             y = margin;
           }
-          doc.text(line, margin + (indent ? 18 : 0), y);
+          doc.text(line, lm() + (indent ? 18 : 0), y);
           y += lineH;
         }
       }
@@ -643,27 +788,40 @@ export async function buildPdf(
     return y;
   }
 
-  function renderChapter(chapter: Chapter) {
+  function renderChapter(chapter: Chapter, chapterIndex: number) {
     chapterStartPages.set(chapter.id, pageNum);
     // Chapter heading
+    const headingSize = theme.headingFontSize * 0.75;
+    const alignLeft = theme.chapterHeadingStyle === 'left';
+    const headX = alignLeft ? lm() : pageW / 2;
+    const headAlign: 'left' | 'center' = alignLeft ? 'left' : 'center';
     doc.setFont(headFont, 'bold');
-    doc.setFontSize(theme.headingFontSize * 0.75);
+    doc.setFontSize(headingSize);
     const headingY = margin + 40;
     if (theme.chapterHeadingStyle === 'ornate') {
       doc.setFontSize(12);
       doc.text('— ❦ —', pageW / 2, headingY - 30, { align: 'center' });
     }
-    doc.setFontSize(theme.headingFontSize * 0.75);
-    const headingLines = doc.splitTextToSize(chapter.title, textW);
+    const lines = chapterHeadingLines(
+      chapter.title,
+      chapterIndex + 1,
+      theme.chapterNumberFormat ?? 'words-title',
+    );
+    const numberLine = lines.length === 2 ? lines[0] : undefined;
+    const titleText = (lines.length === 2 ? lines[1] : lines[0]) ?? chapter.title;
     let y = headingY;
+    if (numberLine !== undefined) {
+      doc.setFont(headFont, 'bold');
+      doc.setFontSize(headingSize * 0.5);
+      doc.text(numberLine, headX, y, { align: headAlign });
+      y += headingSize * 0.5 * 1.4;
+    }
+    doc.setFont(headFont, 'bold');
+    doc.setFontSize(headingSize);
+    const headingLines = doc.splitTextToSize(titleText, tw());
     for (const line of headingLines as string[]) {
-      doc.text(
-        line,
-        theme.chapterHeadingStyle === 'left' ? margin : pageW / 2,
-        y,
-        { align: theme.chapterHeadingStyle === 'left' ? 'left' : 'center' },
-      );
-      y += (theme.headingFontSize * 0.75) * 1.2;
+      doc.text(line, headX, y, { align: headAlign });
+      y += headingSize * 1.2;
     }
     renderChapterBody(chapter.content, y + 24);
   }
@@ -676,6 +834,9 @@ export async function buildPdf(
     void withTocPages;
   }
   void buildAll;
+
+  // Start-page map recorded on this throwaway pass (title, matter, chapters).
+  const pageMap = new Map<string, number>();
 
   // Cover page
   if (state.cover) {
@@ -697,9 +858,10 @@ export async function buildPdf(
   }
 
   // Title page
+  pageMap.set('title', pageNum);
   doc.setFont(headFont, 'bold');
   doc.setFontSize(28);
-  doc.text(title, pageW / 2, pageH * 0.4, { align: 'center', maxWidth: textW });
+  doc.text(title, pageW / 2, pageH * 0.4, { align: 'center', maxWidth: tw() });
   doc.setFont(bodyFont, 'normal');
   doc.setFontSize(14);
   doc.text(author, pageW / 2, pageH * 0.4 + 40, { align: 'center' });
@@ -707,27 +869,44 @@ export async function buildPdf(
   newPage();
 
   for (const p of matter.front) {
-    renderMatterPdf(doc, p, { bodyFont, margin, textW, pageW, pageH });
+    pageMap.set('matter:' + p.id, pageNum);
+    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH });
     finishPage();
     newPage();
   }
 
-  // Chapters (record start pages on this first pass; TOC is written after,
-  // so we insert a placeholder TOC page first and fill it at the end by
-  // rebuilding — instead, we write the TOC now without page numbers and
-  // add a second TOC page? Simpler and honest: TOC lists chapters in
-  // order; page numbers are added by a second full build below.)
-  const tocPageIndex = pageNum;
-  void tocPageIndex;
+  // Virtual TOC pages: pass 2 renders a real TOC of visualTocPageCount(...)
+  // pages here. Advancing pageNum by the same amount keeps chapter start
+  // pages — and recto parity — identical between the two passes, so the
+  // page numbers in pageMap are already final and the TOC needs no shift.
+  // Without this, the TOC flips a chapter from an even to an odd start
+  // page and every TOC number after it lands one page late.
+  if (theme.includeVisualToc ?? true) {
+    const tocPages = visualTocPageCount(readingSequence(state).length, pageH, margin);
+    for (let k = 0; k < tocPages; k++) newPage();
+  }
 
   // First, render chapters to learn their start pages.
-  const chapterPages = new Map<string, number>();
-  for (const ch of chapters) {
-    chapterPages.set(ch.id, pageNum);
-    renderChapter(ch);
+  for (let i = 0; i < chapters.length; i++) {
+    const ch = chapters[i];
+    if (!ch) continue;
+    // Recto chapter starts: insert an unnumbered blank verso if needed.
+    if (needsRectoBlank(pageNum, theme.rectoChapterStarts ?? false)) newPage();
+    pageMap.set('chapter:' + ch.id, pageNum);
+    renderChapter(ch, i);
     finishPage();
     // Start each chapter on a fresh page, except after the last one.
-    if (ch !== chapters[chapters.length - 1]) newPage();
+    if (i !== chapters.length - 1) newPage();
+  }
+
+  // Back matter — mirrors renderFullPdf so the recorded pages match.
+  const series = seriesPage(state);
+  const backPages = series ? [...matter.back, series] : matter.back;
+  for (const p of backPages) {
+    newPage();
+    pageMap.set('matter:' + p.id, pageNum);
+    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH });
+    finishPage();
   }
 
   // Rebuild from scratch with TOC page numbers. (Deterministic layout.)
@@ -740,7 +919,7 @@ export async function buildPdf(
   }
   // Re-run the same layout on doc2 by swapping the active doc.
   // (We do this by re-executing the same code path via a shared helper.)
-  const result = await renderFullPdf(doc2, state, theme, trim, chapterPages, bodyFont, headFont, warnings);
+  const result = await renderFullPdf(doc2, state, theme, trim, pageMap, bodyFont, headFont, warnings);
   void doc;
   return result;
 }
@@ -748,23 +927,28 @@ export async function buildPdf(
 async function renderFullPdf(
   doc: jsPDF,
   state: AppState,
-  theme: ThemeSettings,
+  themeIn: ThemeSettings,
   trim: TrimSize,
-  chapterPages: Map<string, number>,
+  pageMap: Map<string, number>,
   bodyFont: string,
   headFont: string,
   warnings: string[],
 ): Promise<PdfResult> {
+  const theme = normalizeTheme(themeIn);
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
   const matter = orderedMatter(state.frontMatter);
   const size = TRIM_SIZES[trim];
-  const margin = 54;
   const pageW = size.wPt;
   const pageH = size.hPt;
-  const textW = pageW - margin * 2;
   let pageNum = 1;
+  const baseMargin = 54;
+  const gutter = theme.gutterMargin ?? 0;
+  const margin = baseMargin; // vertical positions only
+  const lm = () => marginsForPage(pageNum, pageW, baseMargin, gutter).left;
+  const rm = () => marginsForPage(pageNum, pageW, baseMargin, gutter).right;
+  const tw = () => marginsForPage(pageNum, pageW, baseMargin, gutter).textWidth;
   let chromeOn = true; // running header/footer off on cover + title pages
 
   function newPage() {
@@ -778,8 +962,8 @@ async function renderFullPdf(
     doc.setFont(bodyFont, 'normal');
     doc.setFontSize(8);
     doc.setTextColor(120);
-    if (theme.runningFooter) doc.text(author, margin, y);
-    if (theme.pageNumbers) doc.text(String(pageNum), pageW - margin, y, { align: 'right' });
+    if (theme.runningFooter) doc.text(author, lm(), y);
+    if (theme.pageNumbers) doc.text(String(pageNum), pageW - rm(), y, { align: 'right' });
     doc.setTextColor(0);
   }
   function header() {
@@ -788,7 +972,7 @@ async function renderFullPdf(
     doc.setFont(headFont, 'normal');
     doc.setFontSize(8);
     doc.setTextColor(120);
-    doc.text(title.toUpperCase(), pageW / 2, 30, { align: 'center' });
+    doc.text(title.toUpperCase(), lm() + tw() / 2, 30, { align: 'center' });
     doc.setTextColor(0);
   }
   function finishPage() {
@@ -821,29 +1005,29 @@ async function renderFullPdf(
         doc.setFont(bodyFont, 'bold');
         doc.setFontSize(capSize);
         const capW = doc.getTextWidth(firstLetter);
-        doc.text(firstLetter, margin, y + capSize * 0.75);
+        doc.text(firstLetter, lm(), y + capSize * 0.75);
         doc.setFont(bodyFont, 'normal');
         doc.setFontSize(bodySize);
-        const firstLines = doc.splitTextToSize(rest, textW - capW - 6);
+        const firstLines = doc.splitTextToSize(rest, tw() - capW - 6);
         const firstLine = firstLines[0] as string;
-        doc.text(firstLine, margin + capW + 6, y + bodySize * 0.4);
+        doc.text(firstLine, lm() + capW + 6, y + bodySize * 0.4);
         y += lineH;
         const remaining = firstLines.slice(1).join(' ');
         if (remaining.trim()) {
-          const lines = doc.splitTextToSize(remaining, textW);
+          const lines = doc.splitTextToSize(remaining, tw());
           for (const line of lines as string[]) {
             if (y + lineH > pageH - margin) { finishPage(); newPage(); y = margin; }
-            doc.text(line, margin, y);
+            doc.text(line, lm(), y);
             y += lineH;
           }
         }
       } else {
         doc.setFont(bodyFont, 'normal');
         doc.setFontSize(bodySize);
-        const lines = doc.splitTextToSize(para, textW - (indent ? 18 : 0));
+        const lines = doc.splitTextToSize(para, tw() - (indent ? 18 : 0));
         for (const line of lines as string[]) {
           if (y + lineH > pageH - margin) { finishPage(); newPage(); y = margin; }
-          doc.text(line, margin + (indent ? 18 : 0), y);
+          doc.text(line, lm() + (indent ? 18 : 0), y);
           y += lineH;
         }
       }
@@ -873,7 +1057,7 @@ async function renderFullPdf(
 
   doc.setFont(headFont, 'bold');
   doc.setFontSize(28);
-  doc.text(title, pageW / 2, pageH * 0.4, { align: 'center', maxWidth: textW });
+  doc.text(title, pageW / 2, pageH * 0.4, { align: 'center', maxWidth: tw() });
   doc.setFont(bodyFont, 'normal');
   doc.setFontSize(14);
   doc.text(author, pageW / 2, pageH * 0.4 + 40, { align: 'center' });
@@ -882,58 +1066,109 @@ async function renderFullPdf(
   chromeOn = true;
 
   for (const p of matter.front) {
-    renderMatterPdf(doc, p, { bodyFont, margin, textW, pageW, pageH });
+    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH });
     finishPage();
     newPage();
   }
 
-  // Table of contents (with page numbers from the first pass; TOC itself
-  // adds pages, so shift chapter pages by the TOC length: TOC is 1 page
-  // unless there are many chapters, in which case it flows — we keep the
-  // TOC to one page for V1 by using a compact list, and note the shift.)
-  const tocShift = 1;
-  doc.setFont(headFont, 'bold');
-  doc.setFontSize(18);
-  doc.text('Contents', margin, margin + 20);
-  doc.setFont(bodyFont, 'normal');
-  doc.setFontSize(11);
-  let tocY = margin + 60;
-  for (const ch of chapters) {
-    const p = (chapterPages.get(ch.id) ?? 1) + tocShift;
-    doc.text(ch.title, margin, tocY);
-    doc.text(String(p), pageW - margin, tocY, { align: 'right' });
-    tocY += 20;
-  }
-  finishPage();
-  newPage();
-
-  for (const ch of chapters) {
+  // Visual table of contents. Page numbers come from pass 1, which already
+  // advanced past virtual TOC pages, so pageMap holds final numbers and no
+  // shift is applied here.
+  if (theme.includeVisualToc) {
+    const entries: { label: string; page: number }[] = [];
+    let chapterIndex = 0;
+    for (const item of readingSequence(state)) {
+      if ('chapter' in item && item.chapter) {
+        const ch = item.chapter;
+        const label = chapterHeadingLines(
+          ch.title,
+          chapterIndex + 1,
+          theme.chapterNumberFormat ?? 'words-title',
+        ).join(' — ');
+        chapterIndex++;
+        entries.push({ label, page: pageMap.get('chapter:' + ch.id) ?? 1 });
+      } else if ('page' in item && item.page) {
+        const mp = item.page;
+        entries.push({ label: mp.label, page: pageMap.get('matter:' + mp.id) ?? 1 });
+      } else {
+        entries.push({ label: title, page: pageMap.get('title') ?? 1 });
+      }
+    }
+    const firstY = margin + 60;
+    const lineH = 20;
     doc.setFont(headFont, 'bold');
-    doc.setFontSize(theme.headingFontSize * 0.75);
+    doc.setFontSize(18);
+    doc.text('Contents', lm(), margin + 20);
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(11);
+    let tocY = firstY;
+    for (const e of entries) {
+      if (tocY + lineH > pageH - margin) {
+        finishPage();
+        newPage();
+        tocY = firstY;
+      }
+      const num = String(e.page);
+      const labelW = doc.getTextWidth(e.label);
+      const numW = doc.getTextWidth(num);
+      const dotW = Math.max(doc.getTextWidth('.'), 0.01);
+      const dots = Math.max(2, Math.floor((tw() - labelW - numW - 8) / dotW));
+      doc.text(e.label, lm(), tocY);
+      doc.text('.'.repeat(dots), lm() + labelW + 4, tocY);
+      doc.text(num, pageW - rm(), tocY, { align: 'right' });
+      tocY += lineH;
+    }
+    finishPage();
+    newPage();
+  }
+
+  for (let i = 0; i < chapters.length; i++) {
+    const ch = chapters[i];
+    if (!ch) continue;
+    // Recto chapter starts: insert an unnumbered blank verso if needed.
+    if (needsRectoBlank(pageNum, theme.rectoChapterStarts ?? false)) newPage();
+    const headingSize = theme.headingFontSize * 0.75;
+    const alignLeft = theme.chapterHeadingStyle === 'left';
+    const headX = alignLeft ? lm() : pageW / 2;
+    const headAlign: 'left' | 'center' = alignLeft ? 'left' : 'center';
+    doc.setFont(headFont, 'bold');
+    doc.setFontSize(headingSize);
     const headingY = margin + 40;
     if (theme.chapterHeadingStyle === 'ornate') {
       doc.setFontSize(12);
       doc.text('— ❦ —', pageW / 2, headingY - 30, { align: 'center' });
     }
-    doc.setFontSize(theme.headingFontSize * 0.75);
-    const headingLines = doc.splitTextToSize(ch.title, textW);
+    const lines = chapterHeadingLines(
+      ch.title,
+      i + 1,
+      theme.chapterNumberFormat ?? 'words-title',
+    );
+    const numberLine = lines.length === 2 ? lines[0] : undefined;
+    const titleText = (lines.length === 2 ? lines[1] : lines[0]) ?? ch.title;
     let y = headingY;
+    if (numberLine !== undefined) {
+      doc.setFont(headFont, 'bold');
+      doc.setFontSize(headingSize * 0.5);
+      doc.text(numberLine, headX, y, { align: headAlign });
+      y += headingSize * 0.5 * 1.4;
+    }
+    doc.setFont(headFont, 'bold');
+    doc.setFontSize(headingSize);
+    const headingLines = doc.splitTextToSize(titleText, tw());
     for (const line of headingLines as string[]) {
-      doc.text(line, theme.chapterHeadingStyle === 'left' ? margin : pageW / 2, y, {
-        align: theme.chapterHeadingStyle === 'left' ? 'left' : 'center',
-      });
-      y += (theme.headingFontSize * 0.75) * 1.2;
+      doc.text(line, headX, y, { align: headAlign });
+      y += headingSize * 1.2;
     }
     renderBody(ch.content, y + 24);
     finishPage();
-    if (ch !== chapters[chapters.length - 1]) newPage();
+    if (i !== chapters.length - 1) newPage();
   }
 
   const series = seriesPage(state);
   const backPages = series ? [...matter.back, series] : matter.back;
   for (const p of backPages) {
     newPage();
-    renderMatterPdf(doc, p, { bodyFont, margin, textW, pageW, pageH });
+    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH });
     finishPage();
   }
 

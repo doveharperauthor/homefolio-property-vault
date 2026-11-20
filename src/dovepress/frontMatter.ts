@@ -85,7 +85,7 @@ function bookTitle(book: BookSettings): string {
 }
 
 /** Series books in reading order: seriesPosition ascending (nulls last), then title. */
-function sortSeriesBooks(books: BookSettings[]): BookSettings[] {
+export function sortSeriesBooks(books: BookSettings[]): BookSettings[] {
   return [...books].sort((a, b) => {
     const ap = a.seriesPosition;
     const bp = b.seriesPosition;

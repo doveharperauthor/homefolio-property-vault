@@ -2,6 +2,7 @@ import { useState } from 'react';
 import JSZip from 'jszip';
 import { useAppState, useAppDispatch } from '../store';
 import {
+  buildBatchSeriesZip,
   buildEpub,
   buildPdf,
   buildProjectZip,
@@ -10,6 +11,8 @@ import {
   TRIM_SIZES,
   type TrimSize,
 } from '../export';
+import { activeSeries } from '../frontMatter';
+import type { ThemeSettings } from '../types';
 
 export default function OutputPanel() {
   const state = useAppState();
@@ -24,6 +27,35 @@ export default function OutputPanel() {
   const fileBase = slugify(title);
   const chapters = [...state.chapters].sort((a, b) => a.order - b.order);
   const theme = state.themes.find((t) => t.id === state.activeThemeId);
+  const series = activeSeries(state);
+  const seriesBooks = series
+    ? state.books.filter((b) => b.seriesId === series.id)
+    : [];
+
+  function updateTheme(partial: Partial<ThemeSettings>) {
+    if (theme) {
+      dispatch({ type: 'UPDATE_THEME', payload: { ...theme, ...partial } });
+    }
+  }
+
+  async function handleSeriesZip() {
+    if (!series) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const blob = await buildBatchSeriesZip(state, (done, total) =>
+        setStatus('Exporting book ' + done + ' of ' + total + '…'),
+      );
+      downloadBlob(blob, slugify(series.name) + '-series.zip');
+      setStatus('Series exported — ' + seriesBooks.length + ' books.');
+      setExported(true);
+    } catch (e) {
+      setError((e as Error).message || 'Series export failed.');
+      setStatus(null);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function run(fn: () => Promise<void>, label: string) {
     setBusy(true);
@@ -156,6 +188,53 @@ export default function OutputPanel() {
           </p>
         </div>
 
+        <div className="flex flex-col gap-2 border border-black bg-white p-4">
+          <p className="text-[16px] font-bold">
+            Print options (saved with this theme)
+          </p>
+          <label className="flex flex-col gap-2 text-[15px]">
+            <span>Gutter margin (pt)</span>
+            <input
+              type="number"
+              min={0}
+              max={36}
+              step={1}
+              value={theme?.gutterMargin ?? 0}
+              onChange={(e) =>
+                updateTheme({
+                  gutterMargin: Math.max(
+                    0,
+                    Math.min(36, Number(e.target.value) || 0),
+                  ),
+                })
+              }
+              className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-[15px]">
+            <input
+              type="checkbox"
+              checked={theme?.rectoChapterStarts ?? false}
+              onChange={(e) =>
+                updateTheme({ rectoChapterStarts: e.target.checked })
+              }
+              className="h-5 w-5 rounded-none border border-black bg-white accent-black"
+            />
+            Chapters start on right-hand pages
+          </label>
+          <label className="flex items-center gap-2 text-[15px]">
+            <input
+              type="checkbox"
+              checked={theme?.includeVisualToc ?? true}
+              onChange={(e) =>
+                updateTheme({ includeVisualToc: e.target.checked })
+              }
+              className="h-5 w-5 rounded-none border border-black bg-white accent-black"
+            />
+            Include a printed Contents page
+          </label>
+        </div>
+
         <div className="flex flex-col gap-2">
           <button
             disabled={busy || chapters.length === 0}
@@ -171,6 +250,20 @@ export default function OutputPanel() {
           >
             Export PDF ({TRIM_SIZES[trim].label})
           </button>
+          {series && seriesBooks.length > 1 && (
+            <>
+              <button
+                disabled={busy || chapters.length === 0}
+                onClick={handleSeriesZip}
+                className={buttonWhite}
+              >
+                Export Entire Series (.zip)
+              </button>
+              {busy && status && status.startsWith('Exporting book') && (
+                <p className="text-[15px] text-[rgba(0,0,0,0.6)]">{status}</p>
+              )}
+            </>
+          )}
         </div>
 
         {chapters.length === 0 && (

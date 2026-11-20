@@ -335,6 +335,22 @@ export default function ThemesPanel() {
 
             {/* Scene-break ornament */}
             <Row label="Scene-break ornament">
+              <div className="mb-2 flex flex-wrap gap-2">
+                {['❦', '⁂', '★★★', '◆◆◆', '—', '* * *'].map((glyph) => (
+                  <button
+                    key={glyph}
+                    type="button"
+                    onClick={() => update({ sceneBreakOrnament: glyph })}
+                    className={`rounded-none border border-black px-4 py-2 text-[15px] transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 ${
+                      activeTheme.sceneBreakOrnament === glyph
+                        ? 'bg-black text-white'
+                        : 'bg-white text-black'
+                    }`}
+                  >
+                    {glyph}
+                  </button>
+                ))}
+              </div>
               <input
                 type="text"
                 value={activeTheme.sceneBreakOrnament}
@@ -343,6 +359,27 @@ export default function ThemesPanel() {
                 }
                 className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
               />
+            </Row>
+
+            {/* Chapter number format */}
+            <Row label="Chapter number format">
+              <select
+                value={activeTheme.chapterNumberFormat ?? 'words-title'}
+                onChange={(e) =>
+                  update({
+                    chapterNumberFormat: e.target.value as NonNullable<
+                      ThemeSettings['chapterNumberFormat']
+                    >,
+                  })
+                }
+                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+              >
+                <option value="arabic">Chapter 1</option>
+                <option value="words-upper">CHAPTER ONE</option>
+                <option value="words-title">Chapter One</option>
+                <option value="roman">Chapter I</option>
+                <option value="title-only">Title only</option>
+              </select>
             </Row>
 
             {/* Chapter heading alignment */}
@@ -363,6 +400,43 @@ export default function ThemesPanel() {
                 <option value="left">Left</option>
                 <option value="ornate">Ornate</option>
               </select>
+            </Row>
+
+            {/* Print layout */}
+            <Row label={`Gutter margin — ${activeTheme.gutterMargin ?? 0} pt`}>
+              <input
+                type="range"
+                min={0}
+                max={36}
+                step={1}
+                value={activeTheme.gutterMargin ?? 0}
+                onChange={(e) =>
+                  update({ gutterMargin: Number(e.target.value) })
+                }
+                className="w-full rounded-none border border-black bg-white accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+              />
+            </Row>
+
+            <Row label="Chapters start on right-hand pages">
+              <input
+                type="checkbox"
+                checked={activeTheme.rectoChapterStarts ?? false}
+                onChange={(e) =>
+                  update({ rectoChapterStarts: e.target.checked })
+                }
+                className="h-5 w-5 rounded-none border border-black bg-white accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+              />
+            </Row>
+
+            <Row label="Include a printed Contents page">
+              <input
+                type="checkbox"
+                checked={activeTheme.includeVisualToc ?? true}
+                onChange={(e) =>
+                  update({ includeVisualToc: e.target.checked })
+                }
+                className="h-5 w-5 rounded-none border border-black bg-white accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+              />
             </Row>
 
             {/* Running header */}

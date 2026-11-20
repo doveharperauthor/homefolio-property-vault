@@ -10,11 +10,50 @@ import JSZip from 'jszip';
 import { detectChapters } from '../dovepress/chapterDetector';
 import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../dovepress/sample';
 import { DEFAULT_THEMES } from '../dovepress/themes';
-import { buildEpub, buildPdf } from '../dovepress/export';
+import {
+  buildEpub,
+  buildPdf,
+  buildBatchSeriesZip,
+  marginsForPage,
+  needsRectoBlank,
+  normalizeTheme,
+  visualTocPageCount,
+} from '../dovepress/export';
 import { appReducer } from '../dovepress/store';
 import type { AppState } from '../dovepress/types';
 
 const FONTS_DIR = join(process.cwd(), 'public', 'fonts');
+
+// Export helpers hand back either a JSZip, a Blob or raw bytes; normalise so the
+// assertions can inspect archive entries the same way in every case.
+async function openZip(out: unknown): Promise<JSZip> {
+  if (out instanceof JSZip) return out;
+  if (out instanceof Blob) {
+    // jsdom's Blob has no arrayBuffer(); read it with a FileReader instead.
+    const ab = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(out);
+    });
+    return JSZip.loadAsync(ab);
+  }
+  if (out instanceof ArrayBuffer) return JSZip.loadAsync(out);
+  if (ArrayBuffer.isView(out)) return JSZip.loadAsync(out as Uint8Array);
+  if (typeof out === 'object' && out !== null) {
+    const rec = out as Record<string, unknown>;
+    if (rec['blob'] !== undefined) return openZip(rec['blob']);
+    if (rec['zip'] !== undefined) return openZip(rec['zip']);
+  }
+  throw new Error('Unsupported export output shape');
+}
+
+function setVerifyTheme(state: AppState, fields: Record<string, unknown>): AppState {
+  const theme = state.themes.find((t) => t.id === 'verify-theme');
+  if (!theme) throw new Error('verify-theme missing from makeState()');
+  Object.assign(theme, fields);
+  return state;
+}
 
 function makeState(): AppState {
   const romance = DEFAULT_THEMES.find((t) => t.id === 'romance')!;
@@ -55,6 +94,165 @@ describe('DovePress Lovable fixes', () => {
   afterAll(() => {
     vi.unstubAllGlobals();
   });
+
+  it('marginsForPage mirrors the gutter on recto/verso and collapses at gutter 0', () => {
+    const pageW = 432;
+    const odd = marginsForPage(1, pageW, 54, 18);
+    expect(odd.left).toBe(72);
+    expect(odd.right).toBe(54);
+    expect(odd.textWidth).toBe(pageW - 126);
+
+    const even = marginsForPage(2, pageW, 54, 18);
+    expect(even.left).toBe(54);
+    expect(even.right).toBe(72);
+    expect(even.textWidth).toBe(pageW - 126);
+
+    const flatOdd = marginsForPage(1, pageW, 54, 0);
+    expect(flatOdd.left).toBe(54);
+    expect(flatOdd.right).toBe(54);
+    const flatEven = marginsForPage(2, pageW, 54, 0);
+    expect(flatEven.left).toBe(54);
+    expect(flatEven.right).toBe(54);
+  });
+
+  it('needsRectoBlank only pads even pages when recto starts are enabled', () => {
+    expect(needsRectoBlank(2, true)).toBe(true);
+    expect(needsRectoBlank(3, true)).toBe(false);
+    expect(needsRectoBlank(2, false)).toBe(false);
+    expect(needsRectoBlank(1, true)).toBe(false);
+  });
+
+  it('visualTocPageCount matches the TOC render geometry (6x9, margin 54)', () => {
+    // First entry at margin + 60, 20pt per entry, last usable y = pageH - margin:
+    // 24 entries fit on one 6x9 page, the 25th flows to a second page.
+    expect(visualTocPageCount(10, 648, 54)).toBe(1);
+    expect(visualTocPageCount(24, 648, 54)).toBe(1);
+    expect(visualTocPageCount(25, 648, 54)).toBe(2);
+    expect(visualTocPageCount(0, 648, 54)).toBe(1);
+  });
+
+  it('normalizeTheme backfills new fields and keeps explicit ones', () => {
+    const base = DEFAULT_THEMES[0]!;
+    const legacy: Record<string, unknown> = { ...base };
+    delete legacy['gutterMargin'];
+    delete legacy['rectoChapterStarts'];
+    delete legacy['includeVisualToc'];
+    delete legacy['chapterNumberFormat'];
+
+    const filled = normalizeTheme(legacy as unknown as Parameters<typeof normalizeTheme>[0]);
+    expect(filled.gutterMargin).toBe(0);
+    expect(filled.rectoChapterStarts).toBe(false);
+    expect(filled.includeVisualToc).toBe(true);
+    expect(filled.chapterNumberFormat).toBe('words-title');
+
+    const explicit = {
+      ...base,
+      gutterMargin: 12,
+      rectoChapterStarts: true,
+      includeVisualToc: false,
+      chapterNumberFormat: 'roman' as const,
+    };
+    const kept = normalizeTheme(explicit);
+    expect(kept.gutterMargin).toBe(12);
+    expect(kept.rectoChapterStarts).toBe(true);
+    expect(kept.includeVisualToc).toBe(false);
+    expect(kept.chapterNumberFormat).toBe('roman');
+  });
+
+  it('PDF recto chapter starts never shrink the page count', async () => {
+    const rectoOn = setVerifyTheme(makeState(), { gutterMargin: 18, rectoChapterStarts: true });
+    const rectoOff = setVerifyTheme(makeState(), { gutterMargin: 18, rectoChapterStarts: false });
+    const onPdf = await buildPdf(rectoOn, '6x9');
+    const offPdf = await buildPdf(rectoOff, '6x9');
+    expect(onPdf.pageCount).toBeGreaterThanOrEqual(offPdf.pageCount);
+  }, 120000);
+
+  it('PDF visual TOC adds exactly one Contents page', async () => {
+    const tocOn = setVerifyTheme(makeState(), { includeVisualToc: true });
+    const tocOff = setVerifyTheme(makeState(), { includeVisualToc: false });
+    const onPdf = await buildPdf(tocOn, '6x9');
+    const offPdf = await buildPdf(tocOff, '6x9');
+    expect(onPdf.pageCount).toBe(offPdf.pageCount + 1);
+  }, 120000);
+
+  it('EPUB visual TOC writes OEBPS/toc.xhtml only when enabled', async () => {
+    const tocOn = setVerifyTheme(makeState(), { includeVisualToc: true });
+    const tocOff = setVerifyTheme(makeState(), { includeVisualToc: false });
+
+    const onZip = await openZip(await buildEpub(tocOn));
+    const tocEntry = onZip.file('OEBPS/toc.xhtml');
+    expect(tocEntry).not.toBeNull();
+    const tocXhtml = await tocEntry!.async('string');
+    expect(tocXhtml).toContain('<a href="chapter-1.xhtml">');
+    expect(tocXhtml).toContain('<a href="title.xhtml">');
+
+    const offZip = await openZip(await buildEpub(tocOff));
+    expect(offZip.file('OEBPS/toc.xhtml')).toBeNull();
+  }, 120000);
+
+  it('batch series ZIP nests per-book folders with matching EPUB metadata', async () => {
+    const state = makeState();
+    state.books = [
+      {
+        id: 'b1',
+        title: 'Blood Nectar',
+        seriesId: 's1',
+        seriesPosition: 1,
+        themeOverride: null,
+        dropCapsOverride: null,
+        bodyFontOverride: null,
+        headingFontOverride: null,
+        sceneBreakOrnamentOverride: null,
+      },
+      {
+        id: 'b2',
+        title: 'Blood Nectar Two',
+        seriesId: 's1',
+        seriesPosition: 2,
+        themeOverride: null,
+        dropCapsOverride: null,
+        bodyFontOverride: null,
+        headingFontOverride: null,
+        sceneBreakOrnamentOverride: null,
+      },
+    ];
+    state.series = [
+      {
+        id: 's1',
+        name: 'Blood Nectar',
+        theme: 'clean',
+        dropCaps: false,
+        bodyFont: 'Lato',
+        headingFont: 'Inter',
+        sceneBreakOrnament: '***',
+        runningHeader: true,
+        runningFooter: false,
+        includeSeriesPage: false,
+      },
+    ];
+    state.activeBookId = 'b1';
+
+    const zip = await openZip(await buildBatchSeriesZip(state));
+    const paths = [
+      'Blood Nectar/Book-01-blood-nectar/blood-nectar.epub',
+      'Blood Nectar/Book-01-blood-nectar/blood-nectar-6x9.pdf',
+      'Blood Nectar/Book-02-blood-nectar-two/blood-nectar-two.epub',
+      'Blood Nectar/Book-02-blood-nectar-two/blood-nectar-two-6x9.pdf',
+    ];
+    for (const path of paths) {
+      expect(zip.file(path), path).not.toBeNull();
+    }
+
+    const epubOne = await JSZip.loadAsync(await zip.file(paths[0]!)!.async('uint8array'));
+    const opfOne = epubOne.file('OEBPS/content.opf');
+    expect(opfOne).not.toBeNull();
+    expect(await opfOne!.async('string')).toContain('Blood Nectar');
+
+    const epubTwo = await JSZip.loadAsync(await zip.file(paths[2]!)!.async('uint8array'));
+    const opfTwo = epubTwo.file('OEBPS/content.opf');
+    expect(opfTwo).not.toBeNull();
+    expect(await opfTwo!.async('string')).toContain('Blood Nectar Two');
+  }, 180000);
 
   it('auto-detects Prologue + chapters, no spurious Dedication chapter', () => {
     const chapters = detectChapters(SAMPLE_MANUSCRIPT);
