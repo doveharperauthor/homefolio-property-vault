@@ -1,4 +1,4 @@
-import type { AppState, CustomField, FrontMatter, SeriesSettings, SharedFrontMatter } from './types';
+import type { AppState, BookSettings, Chapter, CustomField, FrontMatter, SeriesSettings, SharedFrontMatter } from './types';
 
 export const EMPTY_SHARED: SharedFrontMatter = {
   author: '',
@@ -78,4 +78,81 @@ export function orderedMatter(fm: FrontMatter): { front: MatterPage[]; back: Mat
   const cut = order.indexOf(CHAPTERS_MARKER);
   const get = (ids: string[]) => ids.map((id) => byId.get(id)).filter((p): p is MatterPage => !!p);
   return { front: get(order.slice(0, cut)), back: get(order.slice(cut + 1)) };
+}
+
+function bookTitle(book: BookSettings): string {
+  return book.title.trim() || 'Untitled';
+}
+
+/** Series books in reading order: seriesPosition ascending (nulls last), then title. */
+function sortSeriesBooks(books: BookSettings[]): BookSettings[] {
+  return [...books].sort((a, b) => {
+    const ap = a.seriesPosition;
+    const bp = b.seriesPosition;
+    if (ap == null && bp == null) return bookTitle(a).localeCompare(bookTitle(b));
+    if (ap == null) return 1;
+    if (bp == null) return -1;
+    if (ap !== bp) return ap - bp;
+    return bookTitle(a).localeCompare(bookTitle(b));
+  });
+}
+
+/**
+ * The optional "Also in This Series" back-matter page.
+ * Only when the active book is in a series with the flag on and at least one other book.
+ * Plain-text lines: "Book <n> — <title>", with "Now Reading" on the active book and
+ * "Coming soon" on the single next book by seriesPosition.
+ */
+export function seriesPage(state: AppState): MatterPage | null {
+  const series = activeSeries(state);
+  if (!series || !series.includeSeriesPage) return null;
+  const active = state.books.find((b) => b.id === state.activeBookId);
+  if (!active) return null;
+  const books = state.books.filter((b) => b.seriesId === series.id);
+  if (!books.some((b) => b.id !== active.id)) return null;
+
+  const sorted = sortSeriesBooks(books);
+
+  let next: BookSettings | null = null;
+  if (active.seriesPosition != null) {
+    next =
+      sorted.find(
+        (b) => b.id !== active.id && b.seriesPosition != null && b.seriesPosition > (active.seriesPosition as number),
+      ) ?? null;
+  }
+
+  const lines = sorted.map((b, i) => {
+    const n = b.seriesPosition ?? i + 1;
+    const base = `Book ${n} — ${bookTitle(b)}`;
+    if (b.id === active.id) return `${base} — Now Reading`;
+    if (next && b.id === next.id) return `${base} — Coming soon`;
+    return base;
+  });
+
+  return {
+    id: 'series-page',
+    label: 'Also in This Series',
+    value: lines.join('\n'),
+    kind: 'custom',
+    placement: 'back',
+  };
+}
+
+export type ReadingItem =
+  | { kind: 'title' }
+  | { kind: 'matter'; page: MatterPage }
+  | { kind: 'chapter'; chapter: Chapter };
+
+/** Full preview/export reading order: title, front matter, chapters, back matter, series page last. */
+export function readingSequence(state: AppState): ReadingItem[] {
+  const fm = effectiveFrontMatter(state);
+  const { front, back } = orderedMatter(fm);
+  const items: ReadingItem[] = [{ kind: 'title' }];
+  for (const page of front) items.push({ kind: 'matter', page });
+  const chapters = [...state.chapters].sort((a, b) => a.order - b.order);
+  for (const chapter of chapters) items.push({ kind: 'chapter', chapter });
+  for (const page of back) items.push({ kind: 'matter', page });
+  const series = seriesPage(state);
+  if (series) items.push({ kind: 'matter', page: series });
+  return items;
 }

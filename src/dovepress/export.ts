@@ -6,7 +6,7 @@
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import type { AppState, Chapter, ThemeSettings } from './types';
-import { withEffectiveFrontMatter, orderedMatter, type MatterPage } from './frontMatter';
+import { withEffectiveFrontMatter, orderedMatter, seriesPage, type MatterPage } from './frontMatter';
 import { FONT_FILES } from './fontCatalog';
 import { DEFAULT_THEMES } from './themes';
 
@@ -37,6 +37,49 @@ function escapeXml(s: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+const URL_DETECT_RE = /https?:\/\/[^\s<>"']+/g;
+
+function stripUrlTail(raw: string): { url: string; tail: string } {
+  let url = raw;
+  let tail = '';
+  while (url.length > 0 && '.,;:!?)'.indexOf(url.charAt(url.length - 1)) !== -1) {
+    tail = url.charAt(url.length - 1) + tail;
+    url = url.slice(0, -1);
+  }
+  return { url, tail };
+}
+
+export function splitUrlSegments(text: string): Array<{ text: string; url: string | null }> {
+  const out: Array<{ text: string; url: string | null }> = [];
+  const push = (t: string, url: string | null) => {
+    if (t) out.push({ text: t, url });
+  };
+  const re = new RegExp(URL_DETECT_RE.source, 'g');
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const raw = m[0];
+    const { url, tail } = stripUrlTail(raw);
+    if (!/^https?:\/\/\S+$/.test(url)) continue;
+    push(text.slice(last, m.index), null);
+    push(url, url);
+    push(tail, null);
+    last = m.index + raw.length;
+  }
+  push(text.slice(last), null);
+  return out;
+}
+
+export function linkifyHtml(text: string): string {
+  return splitUrlSegments(text)
+    .map((s) =>
+      s.url
+        ? '<a href="' + escapeXml(s.url) + '">' + escapeXml(s.text) + '</a>'
+        : escapeXml(s.text),
+    )
+    .join('');
 }
 
 const SCENE_BREAK_RE = /^(\*\*\*|\* \* \*|---|—|❧|✦|§)$/;
@@ -160,6 +203,8 @@ function simpleXhtml(title: string, bodyHtml: string): string {
 export async function buildEpub(rawState: AppState): Promise<Blob> {
   const state = withEffectiveFrontMatter(rawState);
   const matter = orderedMatter(state.frontMatter);
+  const series = seriesPage(state);
+  const backMatter = series ? [...matter.back, series] : matter.back;
   const theme = activeTheme(state);
   const title = bookTitle(state);
   const author = bookAuthor(state);
@@ -191,7 +236,7 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   }
   manifest.push('<item id="titlepage" href="title.xhtml" media-type="application/xhtml+xml"/>');
   spine.push('<itemref idref="titlepage"/>');
-  const matterFiles = [...matter.front, ...matter.back].map((p, i) => ({ page: p, id: 'matter' + i, href: 'matter-' + i + '.xhtml' }));
+  const matterFiles = [...matter.front, ...backMatter].map((p, i) => ({ page: p, id: 'matter' + i, href: 'matter-' + i + '.xhtml' }));
   const pushMatter = (list: typeof matterFiles) =>
     list.forEach((m) => {
       manifest.push('<item id="' + m.id + '" href="' + m.href + '" media-type="application/xhtml+xml"/>');
@@ -290,13 +335,95 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
 }
 
 function matterXhtml(p: MatterPage): string {
-  if (p.kind === 'copyright') return simpleXhtml('Copyright', '<div class="copyright"><p>' + escapeXml(p.value) + '</p></div>');
-  if (p.kind === 'dedication') return simpleXhtml('Dedication', '<div class="dedication"><p>' + escapeXml(p.value) + '</p></div>');
+  if (p.kind === 'copyright') return simpleXhtml('Copyright', '<div class="copyright"><p>' + linkifyHtml(p.value) + '</p></div>');
+  if (p.kind === 'dedication') return simpleXhtml('Dedication', '<div class="dedication"><p>' + linkifyHtml(p.value) + '</p></div>');
   return simpleXhtml(
     p.label || 'Note',
     '<div class="copyright">' + (p.label ? '<h2>' + escapeXml(p.label) + '</h2>' : '') +
-      p.value.split(/\n+/).map((l) => '<p>' + escapeXml(l) + '</p>').join('') + '</div>',
+      p.value.split(/\n+/).map((l) => '<p>' + linkifyHtml(l) + '</p>').join('') + '</div>',
   );
+}
+
+type LinkSegment = { text: string; url?: string; isUrl?: boolean; kind?: string };
+
+function segmentUrl(seg: LinkSegment): string | undefined {
+  if (seg.url) return seg.url;
+  if (seg.isUrl || seg.kind === 'url') return seg.text;
+  return undefined;
+}
+
+/**
+ * Draw matter text with real clickable URLs. Paragraphs are split into
+ * URL / non-URL segments first, each segment is wrapped with
+ * splitTextToSize, then laid out word-by-word tracking x with getTextWidth
+ * so a segment that overflows the remaining width continues on the next
+ * line. For centered text the full line width is measured before drawing.
+ * Returns the y position just past the last drawn line.
+ */
+function drawLinkedText(
+  doc: jsPDF,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  opts: { align?: 'left' | 'center'; lineHeight?: number } = {},
+): number {
+  const lh = opts.lineHeight ?? doc.getFontSize() * 1.15;
+  const centered = opts.align === 'center';
+  let cursorY = y;
+  for (const par of String(text ?? '').split(/\r?\n/)) {
+    const tokens: { text: string; url?: string }[] = [];
+    for (const seg of splitUrlSegments(par) as LinkSegment[]) {
+      const url = segmentUrl(seg);
+      for (const piece of doc.splitTextToSize(seg.text, maxWidth) as string[]) {
+        for (const word of piece.split(/(\s+)/)) {
+          if (word) tokens.push(url ? { text: word, url } : { text: word });
+        }
+      }
+    }
+    const lines: { tokens: { text: string; url?: string }[]; width: number }[] = [];
+    let cur: { text: string; url?: string }[] = [];
+    let curW = 0;
+    for (const tk of tokens) {
+      const w = doc.getTextWidth(tk.text);
+      if (cur.length > 0 && curW + w > maxWidth && tk.text.trim() !== '') {
+        while (cur.length > 0) {
+          const last = cur[cur.length - 1];
+          if (!last || last.text.trim() !== '') break;
+          curW -= doc.getTextWidth(last.text);
+          cur.pop();
+        }
+        lines.push({ tokens: cur, width: curW });
+        cur = [];
+        curW = 0;
+      }
+      if (cur.length === 0 && tk.text.trim() === '') continue;
+      cur.push(tk);
+      curW += w;
+    }
+    if (cur.length > 0 || lines.length === 0) lines.push({ tokens: cur, width: curW });
+    for (const line of lines) {
+      let cx = centered ? x - line.width / 2 : x;
+      let i = 0;
+      while (i < line.tokens.length) {
+        const first = line.tokens[i];
+        if (!first) break;
+        const url = first.url;
+        let chunk = first.text;
+        let j = i + 1;
+        while (j < line.tokens.length && line.tokens[j]?.url === url) {
+          chunk += line.tokens[j]?.text ?? '';
+          j++;
+        }
+        if (url) doc.textWithLink(chunk, cx, cursorY, { url });
+        else doc.text(chunk, cx, cursorY);
+        cx += doc.getTextWidth(chunk);
+        i = j;
+      }
+      cursorY += lh;
+    }
+  }
+  return cursorY;
 }
 
 function renderMatterPdf(
@@ -307,25 +434,25 @@ function renderMatterPdf(
   if (p.kind === 'copyright') {
     doc.setFont(c.bodyFont, 'normal');
     doc.setFontSize(10);
-    doc.text(doc.splitTextToSize(p.value, c.textW) as string[], c.margin, c.margin);
+    drawLinkedText(doc, p.value, c.margin, c.margin, c.textW);
     return;
   }
   if (p.kind === 'dedication') {
     doc.setFont(c.bodyFont, 'italic');
     doc.setFontSize(12);
-    doc.text(p.value, c.pageW / 2, c.pageH * 0.45, { align: 'center', maxWidth: c.textW });
+    drawLinkedText(doc, p.value, c.pageW / 2, c.pageH * 0.45, c.textW, { align: 'center' });
     return;
   }
   let y = c.margin;
   if (p.label) {
     doc.setFont(c.bodyFont, 'bold');
     doc.setFontSize(13);
-    doc.text(p.label, c.pageW / 2, y + 10, { align: 'center' });
+    drawLinkedText(doc, p.label, c.pageW / 2, y + 10, c.textW, { align: 'center' });
     y += 30;
   }
   doc.setFont(c.bodyFont, 'normal');
   doc.setFontSize(10);
-  doc.text(doc.splitTextToSize(p.value, c.textW) as string[], c.margin, y);
+  drawLinkedText(doc, p.value, c.margin, y, c.textW);
 }
 
 // ---------------------------------------------------------------------------
@@ -802,7 +929,9 @@ async function renderFullPdf(
     if (ch !== chapters[chapters.length - 1]) newPage();
   }
 
-  for (const p of matter.back) {
+  const series = seriesPage(state);
+  const backPages = series ? [...matter.back, series] : matter.back;
+  for (const p of backPages) {
     newPage();
     renderMatterPdf(doc, p, { bodyFont, margin, textW, pageW, pageH });
     finishPage();

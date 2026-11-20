@@ -2,7 +2,9 @@
 import React, { useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
-import type { ThemeSettings, ViewMode, DeviceMode } from '../types';
+import type { ThemeSettings, ViewMode, DeviceMode, AppState } from '../types';
+import { readingSequence } from '../frontMatter';
+import type { ReadingItem } from '../frontMatter';
 
 // ── Device dimensions ─────────────────────────────────────────────────────────
 
@@ -103,6 +105,104 @@ function ChapterRenderer({ content, title, theme, viewMode: _viewMode }: Chapter
   );
 }
 
+function renderSequenceItem(
+  item: ReadingItem,
+  theme: ThemeSettings,
+  viewMode: ViewMode,
+  state: AppState
+): React.ReactNode {
+  if (item.kind === 'title') {
+    return (
+      <div style={{ textAlign: 'center', paddingTop: '4em' }}>
+        <h1
+          style={{
+            fontFamily: theme.headingFont,
+            color: theme.textColor,
+            fontSize: `${theme.bodyFontSize * 2}px`,
+            fontWeight: 700,
+            textAlign: 'center',
+            marginBottom: '1em',
+          }}
+        >
+          {state.frontMatter.title || 'Untitled'}
+        </h1>
+        <p
+          style={{
+            fontFamily: theme.bodyFont,
+            color: theme.textColor,
+            fontSize: `${theme.bodyFontSize * 1.1}px`,
+            textAlign: 'center',
+          }}
+        >
+          {state.frontMatter.author || 'Author'}
+        </p>
+      </div>
+    );
+  }
+
+  if (item.kind === 'chapter') {
+    return (
+      <ChapterRenderer
+        content={item.chapter.content}
+        title={item.chapter.title}
+        theme={theme}
+        viewMode={viewMode}
+      />
+    );
+  }
+
+  const page = item.page;
+
+  if (page.kind === 'copyright') {
+    return (
+      <div
+        style={{
+          fontFamily: theme.bodyFont,
+          color: theme.textColor,
+          fontSize: `${Math.max(10, theme.bodyFontSize - 3)}px`,
+          lineHeight: 1.5,
+        }}
+      >
+        {renderParagraphs(page.value, theme)}
+      </div>
+    );
+  }
+
+  if (page.kind === 'dedication') {
+    return (
+      <div
+        style={{
+          textAlign: 'center',
+          fontStyle: 'italic',
+          paddingTop: '4em',
+          fontFamily: theme.bodyFont,
+          color: theme.textColor,
+        }}
+      >
+        {renderParagraphs(page.value, theme)}
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <h1
+        style={{
+          fontFamily: theme.headingFont,
+          color: theme.textColor,
+          fontSize: `${theme.bodyFontSize * 1.8}px`,
+          fontWeight: 700,
+          textAlign: 'center',
+          marginBottom: '1.5em',
+        }}
+      >
+        {page.label}
+      </h1>
+      <div>{renderParagraphs(page.value, theme)}</div>
+    </div>
+  );
+}
+
 // ── Toast ─────────────────────────────────────────────────────────────────────
 
 interface ToastProps {
@@ -164,7 +264,16 @@ export default function PreviewPanel() {
     marginRight: 48,
   };
 
-  const chapter = state.chapters[0];
+  const sequence = readingSequence(state);
+  const [pageIndex, setPageIndex] = useState(0);
+  const lastIndex = Math.max(sequence.length - 1, 0);
+  const safeIndex = Math.min(Math.max(pageIndex, 0), lastIndex);
+  const current = sequence[safeIndex] ?? null;
+  const nextItem = sequence[safeIndex + 1] ?? null;
+
+  React.useEffect(() => {
+    if (pageIndex > lastIndex) setPageIndex(lastIndex);
+  }, [lastIndex, pageIndex]);
 
   // Determine if we can show a spread
   const isSpreads = viewMode === 'spread' && dims.supportsSpreads;
@@ -251,6 +360,42 @@ export default function PreviewPanel() {
       {/* Preview area — horizontally scrollable on small screens */}
       <section className="flex flex-col gap-3 border border-black bg-white p-4">
         <h3 className="text-[18px] font-bold">Page</h3>
+        <div className="flex flex-wrap items-center gap-2 mb-2">
+          <select
+            value={safeIndex}
+            onChange={(e) => setPageIndex(Number(e.target.value))}
+            className="bg-white text-black font-bold text-[14px] border border-black"
+            style={{ borderRadius: 0, padding: '16px', border: '1px solid #000' }}
+          >
+            {sequence.map((item, i) => (
+              <option key={i} value={i}>
+                {item.kind === 'title'
+                  ? 'Title page'
+                  : item.kind === 'matter'
+                    ? item.page.label
+                    : item.chapter.title}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setPageIndex(Math.max(safeIndex - 1, 0))}
+            disabled={safeIndex <= 0}
+            className="bg-black text-white font-bold text-[14px] border border-black disabled:opacity-40"
+            style={{ borderRadius: 0, padding: '16px', border: '1px solid #000' }}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            onClick={() => setPageIndex(Math.min(safeIndex + 1, lastIndex))}
+            disabled={safeIndex >= lastIndex}
+            className="bg-black text-white font-bold text-[14px] border border-black disabled:opacity-40"
+            style={{ borderRadius: 0, padding: '16px', border: '1px solid #000' }}
+          >
+            Next
+          </button>
+        </div>
         <div className="overflow-x-auto">
           <div
             style={{
@@ -286,13 +431,8 @@ export default function PreviewPanel() {
                 <>
                   {/* Left page */}
                   <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-                    {chapter ? (
-                      <ChapterRenderer
-                        content={chapter.content}
-                        title={chapter.title}
-                        theme={theme}
-                        viewMode={viewMode}
-                      />
+                    {current ? (
+                      renderSequenceItem(current, theme, viewMode, state)
                     ) : (
                       <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
                         No chapters yet. Import or write a manuscript first.
@@ -303,25 +443,24 @@ export default function PreviewPanel() {
                   <div style={{ background: '#000000', width: '1px' }} />
                   {/* Right page — empty for now */}
                   <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-                    <p
-                      style={{
-                        color: theme.textColor,
-                        opacity: 0.3,
-                        fontFamily: theme.bodyFont,
-                        fontSize: `${theme.bodyFontSize}px`,
-                      }}
-                    >
-                      &nbsp;
-                    </p>
+                    {nextItem ? (
+                      renderSequenceItem(nextItem, theme, viewMode, state)
+                    ) : (
+                      <p
+                        style={{
+                          color: theme.textColor,
+                          opacity: 0.3,
+                          fontFamily: theme.bodyFont,
+                          fontSize: `${theme.bodyFontSize}px`,
+                        }}
+                      >
+                        &nbsp;
+                      </p>
+                    )}
                   </div>
                 </>
-              ) : chapter ? (
-                <ChapterRenderer
-                  content={chapter.content}
-                  title={chapter.title}
-                  theme={theme}
-                  viewMode={viewMode}
-                />
+              ) : current ? (
+                renderSequenceItem(current, theme, viewMode, state)
               ) : (
                 <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
                   No chapters yet. Import or write a manuscript first.
@@ -347,7 +486,7 @@ export default function PreviewPanel() {
                   {theme.runningFooter && (
                     <span>{state.frontMatter.author || 'Author'}</span>
                   )}
-                  {theme.pageNumbers && <span>1</span>}
+                  {theme.pageNumbers && <span>{safeIndex + 1}</span>}
                 </div>
               )}
             </div>

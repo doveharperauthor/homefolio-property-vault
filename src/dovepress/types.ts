@@ -88,6 +88,8 @@ export interface SeriesSettings {
   runningHeader: boolean;
   runningFooter: boolean;
   frontMatter?: SharedFrontMatter;
+  /** Append an "Also in This Series" page at the very end of the book. */
+  includeSeriesPage?: boolean;
 }
 
 export interface BookSettings {

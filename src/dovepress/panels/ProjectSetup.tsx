@@ -47,10 +47,12 @@ function CustomFields({
   fields: all,
   onChange,
   placement,
+  onTogglePlacement,
 }: {
   fields: CustomField[];
   onChange: (f: CustomField[]) => void;
   placement: 'front' | 'back';
+  onTogglePlacement?: (f: CustomField) => void;
 }) {
   const fields = all.filter((f) => (f.placement ?? 'front') === placement);
   const update = (id: string, patch: Partial<CustomField>) =>
@@ -72,6 +74,13 @@ function CustomFields({
             aria-label="Remove page"
           >
             Remove
+          </button>
+          <button
+            onClick={() => onTogglePlacement && onTogglePlacement(f)}
+            className={buttonWhite}
+            aria-label="Move page between front and back matter"
+          >
+            {(f.placement ?? 'front') === 'front' ? 'Move to back matter' : 'Move to front matter'}
           </button>
           <textarea className={input + ' resize-y'} rows={3} placeholder="Text" value={f.value} onChange={(e) => update(f.id, { value: e.target.value })} />
         </div>
@@ -152,6 +161,29 @@ export default function ProjectSetup() {
   const orderLabels = new Map(orderPages.map((p) => [p.id, p.label]));
   const setShared = (patch: Partial<SharedFrontMatter>) =>
     series && dispatch({ type: 'UPDATE_SERIES', payload: { id: series.id, frontMatter: { ...shared, ...patch } } });
+
+  // Placement is only the default; pageOrder is what actually moves the page
+  // across the chapters divider, so both change in the same click.
+  const togglePlacement = (field: CustomField, inShared: boolean) => {
+    const newPlacement: 'front' | 'back' = (field.placement ?? 'front') === 'front' ? 'back' : 'front';
+    const current = resolveOrder(matterPages(effectiveFrontMatter(state), true), fm.pageOrder);
+    const next = current.filter((id) => id !== field.id);
+    if (newPlacement === 'front') {
+      const i = next.indexOf(CHAPTERS_MARKER);
+      if (i === -1) next.push(field.id);
+      else next.splice(i, 0, field.id);
+    } else {
+      next.push(field.id);
+    }
+    const flip = (list: CustomField[]) =>
+      list.map((x) => (x.id === field.id ? { ...x, placement: newPlacement } : x));
+    if (inShared) {
+      setShared({ customFields: flip(shared.customFields) });
+      setFm({ pageOrder: next });
+    } else {
+      setFm({ customFields: flip(fm.customFields ?? []), pageOrder: next });
+    }
+  };
 
   function chooseStandalone() {
     if (book) dispatch({ type: 'UPDATE_BOOK', payload: { id: book.id, seriesId: null, seriesPosition: null } });
@@ -282,8 +314,15 @@ export default function ProjectSetup() {
                 <Field label="Pen name" value={shared.penName} onChange={(v) => setShared({ penName: v })} />
                 <Field label="Copyright page" multiline value={shared.copyrightText} onChange={(v) => setShared({ copyrightText: v })} />
                 <Field label="About the author" multiline value={shared.aboutAuthor} onChange={(v) => setShared({ aboutAuthor: v })} />
-                <CustomFields placement="front" fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} />
-                <CustomFields placement="back" fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} />
+                <CustomFields placement="front" fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, true)} />
+                <CustomFields placement="back" fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, true)} />
+                <button
+                  onClick={() => dispatch({ type: 'UPDATE_SERIES', payload: { id: series.id, includeSeriesPage: !series.includeSeriesPage } })}
+                  className={buttonWhite}
+                >
+                  {`Include "Also in this series" page — ${series.includeSeriesPage ? 'On' : 'Off'}`}
+                </button>
+                <p className="text-xs">Lists the books in this series at the end, marking the one being read now.</p>
                 <button onClick={() => setShowStyling((s) => !s)} className={buttonWhite}>
                   {showStyling ? 'Hide' : 'Show'} series styling & books
                 </button>
@@ -306,8 +345,8 @@ export default function ProjectSetup() {
               <Field label="Dedication" multiline value={fm.dedication} onChange={(v) => setFm({ dedication: v })} />
               <Field label="Copyright page" multiline value={fm.copyrightText} hint={series ? 'Uses series copyright' : undefined} onChange={(v) => setFm({ copyrightText: v })} />
               <Field label="About the author" multiline value={fm.aboutAuthor} hint={series ? 'Uses series version' : undefined} onChange={(v) => setFm({ aboutAuthor: v })} />
-              <CustomFields placement="front" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} />
-              <CustomFields placement="back" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} />
+              <CustomFields placement="front" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, false)} />
+              <CustomFields placement="back" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, false)} />
             </Card>
             <Card title="Page order" subtitle="Pages above “Your chapters” print before the story, pages below print after. Use the arrows to move any page, including across.">
               <PageOrder order={order} labels={orderLabels} onChange={(o) => setFm({ pageOrder: o })} />
