@@ -16,6 +16,9 @@ import {
 } from './frontMatter';
 import { FONT_FILES } from './fontCatalog';
 import { DEFAULT_THEMES } from './themes';
+import { markdownToHtmlInline, parseInlineFormatting } from './markdownInline';
+import { plainTitle } from './chapterFormat';
+import { isSceneBreakLine } from './chapterDetector';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -89,7 +92,16 @@ export function linkifyHtml(text: string): string {
     .join('');
 }
 
-const SCENE_BREAK_RE = /^(\*\*\*|\* \* \*|---|—|❧|✦|§)$/;
+/** Inline Markdown for matter text, with bare-URL linkification preserved. */
+function matterInlineHtml(text: string): string {
+  return splitUrlSegments(text)
+    .map((s) =>
+      s.url
+        ? '<a href="' + escapeXml(s.url) + '">' + escapeXml(s.text) + '</a>'
+        : markdownToHtmlInline(s.text),
+    )
+    .join('');
+}
 
 export function splitParagraphs(content: string): string[] {
   return content
@@ -99,7 +111,7 @@ export function splitParagraphs(content: string): string[] {
 }
 
 export function isSceneBreak(paragraph: string): boolean {
-  return SCENE_BREAK_RE.test(paragraph.trim());
+  return isSceneBreakLine(paragraph);
 }
 
 interface CoverParts {
@@ -160,6 +172,8 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
       : '',
     theme.firstLineSmallCaps ? 'p.first::first-line { font-variant: small-caps; letter-spacing: 0.05em; }' : '',
     '.scene-break { text-align: center; margin: 1.5em 0; letter-spacing: 0.3em; opacity: 0.7; }',
+    '.epigraph { text-align: center; font-style: italic; margin: 0 0 1em 0; text-indent: 0; }',
+    '.subtitle { text-align: center; font-style: italic; margin: 0 0 1.5em 0; text-indent: 0; }',
     '.title-page { text-align: center; margin-top: 20%; }',
     '.title-page h1 { font-size: 2em; }',
     '.dedication { text-align: center; font-style: italic; margin-top: 30%; }',
@@ -181,9 +195,15 @@ function chapterXhtml(chapter: Chapter, theme: ThemeSettings, index: number): st
       ? '<p class="chapter-number">' +
         escapeXml(lines[0] ?? chapter.title) +
         '</p><h1>' +
-        escapeXml(lines[1] ?? chapter.title) +
+        markdownToHtmlInline(lines[1] ?? chapter.title) +
         '</h1>'
-      : '<h1>' + escapeXml(lines[0] ?? chapter.title) + '</h1>';
+      : '<h1>' + markdownToHtmlInline(lines[0] ?? chapter.title) + '</h1>';
+  const epi = chapter.epigraph
+    ? '<p class="epigraph">' + markdownToHtmlInline(chapter.epigraph) + '</p>\n'
+    : '';
+  const sub = chapter.subtitle
+    ? '<p class="subtitle">' + markdownToHtmlInline(chapter.subtitle) + '</p>\n'
+    : '';
   const paras = splitParagraphs(chapter.content);
   const body = paras
     .map((p, i) => {
@@ -193,7 +213,7 @@ function chapterXhtml(chapter: Chapter, theme: ThemeSettings, index: number): st
       const cls: string[] = [];
       if (i === 0) cls.push('first');
       if (i === 0 && theme.dropCaps) cls.push('dropcap');
-      return '<p' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + '>' + escapeXml(p) + '</p>';
+      return '<p' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + '>' + markdownToHtmlInline(p) + '</p>';
     })
     .join('\n');
   return (
@@ -204,6 +224,8 @@ function chapterXhtml(chapter: Chapter, theme: ThemeSettings, index: number): st
     '<body>' +
     heading +
     '\n' +
+    epi +
+    sub +
     body +
     '\n</body></html>'
   );
@@ -273,18 +295,20 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   if (theme.includeVisualToc) {
     manifest.push('<item id="vtoc" href="toc.xhtml" media-type="application/xhtml+xml"/>');
     spine.push('<itemref idref="vtoc"/>');
-    visualTocEntries.push({ href: 'title.xhtml', label: title });
+    visualTocEntries.push({ href: 'title.xhtml', label: plainTitle(title) });
     for (const m of matterFiles.slice(0, matter.front.length)) {
-      visualTocEntries.push({ href: m.href, label: m.page.label });
+      visualTocEntries.push({ href: m.href, label: plainTitle(m.page.label) });
     }
     chapters.forEach((ch, i) => {
       visualTocEntries.push({
         href: 'chapter-' + (i + 1) + '.xhtml',
-        label: chapterHeadingLines(ch.title, i + 1, theme.chapterNumberFormat).join(' — '),
+        label: plainTitle(
+          chapterHeadingLines(ch.title, i + 1, theme.chapterNumberFormat).join(' — '),
+        ),
       });
     });
     for (const m of matterFiles.slice(matter.front.length)) {
-      visualTocEntries.push({ href: m.href, label: m.page.label });
+      visualTocEntries.push({ href: m.href, label: plainTitle(m.page.label) });
     }
   }
   const pushMatter = (list: typeof matterFiles) =>
@@ -315,7 +339,7 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   const navPoints = chapters
     .map(
       (ch, i) =>
-        '<li><a href="chapter-' + (i + 1) + '.xhtml">' + escapeXml(ch.title) + '</a></li>',
+        '<li><a href="chapter-' + (i + 1) + '.xhtml">' + escapeXml(plainTitle(ch.title)) + '</a></li>',
     )
     .join('\n');
   const nav =
@@ -327,7 +351,7 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     .map(
       (ch, i) =>
         '<navPoint id="np' + (i + 1) + '" playOrder="' + (i + 1) + '"><navLabel><text>' +
-        escapeXml(ch.title) +
+        escapeXml(plainTitle(ch.title)) +
         '</text></navLabel><content src="chapter-' + (i + 1) + '.xhtml"/></navPoint>',
     )
     .join('\n');
@@ -386,12 +410,12 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
 }
 
 function matterXhtml(p: MatterPage): string {
-  if (p.kind === 'copyright') return simpleXhtml('Copyright', '<div class="copyright"><p>' + linkifyHtml(p.value) + '</p></div>');
-  if (p.kind === 'dedication') return simpleXhtml('Dedication', '<div class="dedication"><p>' + linkifyHtml(p.value) + '</p></div>');
+  if (p.kind === 'copyright') return simpleXhtml('Copyright', '<div class="copyright"><p>' + matterInlineHtml(p.value) + '</p></div>');
+  if (p.kind === 'dedication') return simpleXhtml('Dedication', '<div class="dedication"><p>' + matterInlineHtml(p.value) + '</p></div>');
   return simpleXhtml(
     p.label || 'Note',
     '<div class="copyright">' + (p.label ? '<h2>' + escapeXml(p.label) + '</h2>' : '') +
-      p.value.split(/\n+/).map((l) => '<p>' + linkifyHtml(l) + '</p>').join('') + '</div>',
+      p.value.split(/\n+/).map((l) => '<p>' + matterInlineHtml(l) + '</p>').join('') + '</div>',
   );
 }
 
@@ -403,6 +427,207 @@ function segmentUrl(seg: LinkSegment): string | undefined {
   return undefined;
 }
 
+export interface StyledParagraphOptions {
+  x: number;            // left margin (text starts here)
+  y: number;            // start y
+  maxWidth: number;     // full text width
+  lineHeight: number;   // one lineH per line, from body size and theme.lineSpacing
+  pageH: number;
+  margin: number;       // top/bottom margin; new page starts at y = margin
+  bodyFont: string;     // jsPDF font family name for body text
+  bodySize: number;
+  dropCaps: boolean;
+  firstLineSmallCaps: boolean;
+  paragraphIndent: boolean;
+  sceneBreakOrnament: string;
+  finishPage: () => void;
+  newPage: () => void;
+}
+
+interface StyledToken { text: string; style: string; url?: string }
+
+/**
+ * Shared word-by-word styled layout: inline bold/italic, links, first-line
+ * indent, drop caps with wrap-around, small-caps first line, scene breaks.
+ * Owns first-paragraph state internally. Returns y just past the last line.
+ */
+export function renderStyledParagraphs(
+  doc: jsPDF,
+  content: string,
+  opts: StyledParagraphOptions,
+): number {
+  const { x, maxWidth, pageH, margin, bodyFont, bodySize } = opts;
+  const lh = Math.max(opts.lineHeight, 0.01);
+  const urlHint = /(https?:\/\/|www\.)\S/i;
+  let y = opts.y;
+
+  // Always measure with the token's own style + body size active.
+  const widthOf = (style: string, text: string): number => {
+    doc.setFont(bodyFont, style);
+    doc.setFontSize(bodySize);
+    return doc.getTextWidth(text);
+  };
+  const breakPage = () => { opts.finishPage(); opts.newPage(); y = opts.margin; };
+
+  let firstPara = true;
+  for (const para of splitParagraphs(content)) {
+    if (isSceneBreakLine(para)) {
+      y += lh;
+      if (y + lh > pageH - margin) breakPage();
+      doc.setFont(bodyFont, 'normal');
+      doc.setFontSize(bodySize);
+      doc.text(opts.sceneBreakOrnament || para, x + maxWidth / 2, y, { align: 'center' });
+      y += lh;
+      firstPara = false;
+      continue;
+    }
+
+    const indent = opts.paragraphIndent && !firstPara ? 18 : 0;
+    y += opts.paragraphIndent ? 0 : bodySize * 0.55;
+    const smallCaps = opts.firstLineSmallCaps && firstPara;
+
+    // spans -> URL segments -> word/space tokens (spaces kept, never merged).
+    const tokens: StyledToken[] = [];
+    for (const span of parseInlineFormatting(para) as { text: string; style: string; url?: string }[]) {
+      const spanUrl = span.url;
+      const segs = (spanUrl || urlHint.test(span.text))
+        ? (splitUrlSegments(span.text) as LinkSegment[])
+        : ([{ text: span.text }] as LinkSegment[]);
+      for (const seg of segs) {
+        const url = spanUrl ?? segmentUrl(seg);
+        for (const raw of seg.text.split(/(\s+)/)) {
+          if (!raw) continue;
+          const piece = raw.replace(/[\r\n\t]/g, ' ');
+          tokens.push(url ? { text: piece, style: span.style, url } : { text: piece, style: span.style });
+        }
+      }
+    }
+
+    // Drop cap. Markers are already resolved by parseInlineFormatting, so
+    // removing these characters cannot orphan a * or _ in the remainder.
+    let capLines = 0;
+    let capOff = 0;
+    if (opts.dropCaps && firstPara && tokens.length > 0) {
+      while (tokens.length > 0 && (tokens[0]?.text ?? '').trim() === '') tokens.shift();
+      const headCh = (tokens[0]?.text ?? '').charAt(0);
+      let left = headCh === '“' || headCh === '"' ? 2 : 1; // opening quote + letter
+      const capParts: StyledToken[] = [];
+      while (left > 0 && tokens.length > 0) {
+        const t = tokens[0];
+        if (!t || t.text === '') { tokens.shift(); continue; }
+        const take = t.text.slice(0, left);
+        capParts.push(t.url ? { text: take, style: t.style, url: t.url } : { text: take, style: t.style });
+        left -= take.length;
+        const tail = t.text.slice(take.length);
+        if (tail) tokens[0] = { ...t, text: tail }; else tokens.shift();
+      }
+      const letter = capParts.find(p => /\p{L}/u.test(p.text)) ?? capParts[0];
+      const base = letter?.style ?? 'normal';
+      const capStyle = base === 'italic' || base === 'bolditalic' ? 'bolditalic' : 'bold';
+      const rawCap = capParts.map(p => p.text).join('');
+      const capText = smallCaps ? rawCap.toUpperCase() : rawCap;
+      if (capText) {
+        if (y + lh > pageH - margin) breakPage();
+        const capSize = bodySize * 3.2;
+        doc.setFont(bodyFont, capStyle);
+        doc.setFontSize(capSize);
+        const capW = doc.getTextWidth(capText);
+        const capH = doc.getTextDimensions(capText).h || capSize;
+        const capUrl = letter?.url;
+        if (capUrl) doc.textWithLink(capText, x, y + capSize * 0.75, { url: capUrl });
+        else doc.text(capText, x, y + capSize * 0.75);
+        capOff = Math.min(capW + 6, Math.max(0, maxWidth - bodySize * 2));
+        capLines = capOff > 0 ? Math.max(1, Math.ceil(capH / lh)) : 0; // 20: wrap for cap height only
+      }
+    }
+
+    // Wrap into lines, honouring the per-line indent / drop-cap box.
+    const lines: { tokens: StyledToken[]; indent: number; capOff: number }[] = [];
+    let cur: StyledToken[] = [];
+    let curW = 0;
+    let li = 0;
+    const limitOf = (i: number) =>
+      Math.max(1, maxWidth - (i === 0 ? indent : 0) - (i < capLines ? capOff : 0));
+    const display = (text: string, i: number) => (smallCaps && i === 0 ? text.toUpperCase() : text);
+    const flush = () => {
+      while (cur.length > 0) {
+        const last = cur[cur.length - 1];
+        if (!last || last.text.trim() !== '') break;
+        curW -= widthOf(last.style, last.text);
+        cur.pop();
+      }
+      lines.push({ tokens: cur, indent: li === 0 ? indent : 0, capOff: li < capLines ? capOff : 0 });
+      cur = []; curW = 0; li++;
+    };
+    let p = 0;
+    while (p < tokens.length) {
+      const tok = tokens[p];
+      if (!tok) { p++; continue; }
+      const isSpace = tok.text.trim() === '';
+      if (isSpace && cur.length === 0) { p++; continue; } // no leading space on a line
+      const text = display(tok.text, li);
+      const w = widthOf(tok.style, text);
+      const limit = limitOf(li);
+      if (cur.length > 0 && curW + w > limit) {
+        if (isSpace) { p++; continue; } // trailing space falls off the line
+        flush();
+        continue;
+      }
+      if (!isSpace && w > limit) {
+        if (cur.length > 0) { flush(); continue; }
+        // 15B: break the over-long word, hyphen at the break.
+        let cut = 0;
+        for (let k = 1; k <= text.length; k++) {
+          if (widthOf(tok.style, text.slice(0, k) + '-') > limit) break;
+          cut = k;
+        }
+        if (cut === 0) cut = 1;
+        const headText = text.slice(0, cut) + '-';
+        cur.push(tok.url ? { text: headText, style: tok.style, url: tok.url } : { text: headText, style: tok.style });
+        curW += widthOf(tok.style, headText);
+        flush();
+        const tail = tok.text.slice(cut);
+        if (tail) tokens[p] = tok.url ? { text: tail, style: tok.style, url: tok.url } : { text: tail, style: tok.style };
+        else p++;
+        continue;
+      }
+      cur.push(tok.url ? { text, style: tok.style, url: tok.url } : { text, style: tok.style });
+      curW += w;
+      p++;
+    }
+    if (cur.length > 0 || lines.length === 0) flush();
+
+    // Draw: uniform lineH, one font per run, links via textWithLink.
+    let capDone = false;
+    for (const line of lines) {
+      if (y + lh > pageH - margin) { breakPage(); capDone = true; }
+      let cx = x + line.indent + (capDone ? 0 : line.capOff);
+      let i = 0;
+      while (i < line.tokens.length) {
+        const t = line.tokens[i];
+        if (!t) break;
+        doc.setFont(bodyFont, t.style);
+        doc.setFontSize(bodySize);
+        let chunk = t.text;
+        let j = i + 1;
+        while (j < line.tokens.length) {
+          const n = line.tokens[j];
+          if (!n || n.style !== t.style || n.url !== t.url) break;
+          chunk += n.text;
+          j++;
+        }
+        if (t.url) doc.textWithLink(chunk, cx, y, { url: t.url });
+        else doc.text(chunk, cx, y);
+        cx += doc.getTextWidth(chunk);
+        i = j;
+      }
+      y += lh;
+    }
+    firstPara = false;
+  }
+  return y;
+}
+
 /**
  * Draw matter text with real clickable URLs. Paragraphs are split into
  * URL / non-URL segments first, each segment is wrapped with
@@ -411,37 +636,150 @@ function segmentUrl(seg: LinkSegment): string | undefined {
  * line. For centered text the full line width is measured before drawing.
  * Returns the y position just past the last drawn line.
  */
+/** Chapter title with inline Markdown; plain titles keep the caller's font. */
+function drawStyledHeading(
+  doc: jsPDF,
+  text: string,
+  headX: number,
+  y: number,
+  maxWidth: number,
+  headFont: string,
+  headingSize: number,
+  align: 'left' | 'center',
+): number {
+  doc.setFontSize(headingSize);
+  const spans = parseInlineFormatting(text) as { text: string; style?: string }[];
+  const first = spans[0];
+  if (spans.length <= 1 && (first?.style ?? 'normal') === 'normal') {
+    // Unmarked: identical to the old bold splitTextToSize path.
+    for (const line of doc.splitTextToSize(text, maxWidth) as string[]) {
+      doc.text(line, headX, y, { align });
+      y += headingSize * 1.2;
+    }
+    return y;
+  }
+  type Tok = { text: string; style: string; w: number };
+  const toks: Tok[] = [];
+  for (const sp of spans) {
+    const style =
+      sp.style === 'italic' || sp.style === 'bold' || sp.style === 'bolditalic'
+        ? sp.style
+        : 'normal';
+    doc.setFont(headFont, style);
+    for (const piece of String(sp.text ?? '').split(/(\s+)/)) {
+      if (piece !== '') toks.push({ text: piece, style, w: doc.getTextWidth(piece) });
+    }
+  }
+  const lines: { toks: Tok[]; width: number }[] = [];
+  let cur: Tok[] = [];
+  let curW = 0;
+  for (const tk of toks) {
+    if (cur.length > 0 && curW + tk.w > maxWidth && tk.text.trim() !== '') {
+      while (cur.length > 0) {
+        const last = cur[cur.length - 1];
+        if (!last || last.text.trim() !== '') break;
+        curW -= last.w;
+        cur.pop();
+      }
+      lines.push({ toks: cur, width: curW });
+      cur = [];
+      curW = 0;
+    }
+    if (cur.length === 0 && tk.text.trim() === '') continue;
+    cur.push(tk);
+    curW += tk.w;
+  }
+  if (cur.length > 0 || lines.length === 0) lines.push({ toks: cur, width: curW });
+  for (const line of lines) {
+    let cx = align === 'center' ? headX - line.width / 2 : headX;
+    for (const tk of line.toks) {
+      doc.setFont(headFont, tk.style);
+      doc.text(tk.text, cx, y);
+      cx += tk.w;
+    }
+    y += headingSize * 1.2;
+  }
+  return y;
+}
+
+/** Epigraph + subtitle under a chapter title (18A): italic, centered, body size. */
+function drawChapterEpigraph(
+  doc: jsPDF,
+  chapter: Chapter,
+  y: number,
+  maxWidth: number,
+  pageW: number,
+  bodyFont: string,
+  theme: ThemeSettings,
+): number {
+  const bodySize = theme.bodyFontSize * 0.75;
+  const lineH = bodySize * theme.lineSpacing;
+  let yy = y;
+  for (const text of [chapter.epigraph, chapter.subtitle]) {
+    if (!text) continue;
+    doc.setFont(bodyFont, 'italic');
+    doc.setFontSize(bodySize);
+    for (const line of doc.splitTextToSize(plainTitle(text), maxWidth) as string[]) {
+      doc.text(line, pageW / 2, yy, { align: 'center' });
+      yy += lineH;
+    }
+    yy += lineH * 0.5;
+  }
+  return yy;
+}
+
 function drawLinkedText(
   doc: jsPDF,
   text: string,
   x: number,
   y: number,
   maxWidth: number,
-  opts: { align?: 'left' | 'center'; lineHeight?: number } = {},
+  opts: {
+    align?: 'left' | 'center';
+    lineHeight?: number;
+    font?: string;
+    baseStyle?: string;
+  } = {},
 ): number {
   const lh = opts.lineHeight ?? doc.getFontSize() * 1.15;
   const centered = opts.align === 'center';
+  const family = opts.font ?? doc.getFont().fontName ?? 'helvetica';
+  const baseStyle = opts.baseStyle ?? 'normal';
   let cursorY = y;
+  type Tk = { text: string; url?: string; style: string; w: number };
   for (const par of String(text ?? '').split(/\r?\n/)) {
-    const tokens: { text: string; url?: string }[] = [];
-    for (const seg of splitUrlSegments(par) as LinkSegment[]) {
-      const url = segmentUrl(seg);
-      for (const piece of doc.splitTextToSize(seg.text, maxWidth) as string[]) {
-        for (const word of piece.split(/(\s+)/)) {
-          if (word) tokens.push(url ? { text: word, url } : { text: word });
+    const tokens: Tk[] = [];
+    for (const sp of parseInlineFormatting(par) as { text: string; style?: string; url?: string }[]) {
+      const style = sp.style && sp.style !== 'normal' ? sp.style : baseStyle;
+      const raw = String(sp.text ?? '');
+      const segs: { text: string; url?: string }[] = sp.url
+        ? [{ text: raw, url: sp.url }]
+        : /(https?:\/\/|www\.)/i.test(raw)
+          ? (splitUrlSegments(raw) as LinkSegment[]).map((s) => {
+              const u = segmentUrl(s);
+              return u ? { text: s.text, url: u } : { text: s.text };
+            })
+          : [{ text: raw }];
+      doc.setFont(family, style);
+      for (const seg of segs) {
+        for (const piece of doc.splitTextToSize(seg.text, maxWidth) as string[]) {
+          for (const word of piece.split(/(\s+)/)) {
+            if (!word) continue;
+            const w = doc.getTextWidth(word);
+            tokens.push(seg.url ? { text: word, url: seg.url, style, w } : { text: word, style, w });
+          }
         }
       }
     }
-    const lines: { tokens: { text: string; url?: string }[]; width: number }[] = [];
-    let cur: { text: string; url?: string }[] = [];
+    const lines: { tokens: Tk[]; width: number }[] = [];
+    let cur: Tk[] = [];
     let curW = 0;
     for (const tk of tokens) {
-      const w = doc.getTextWidth(tk.text);
-      if (cur.length > 0 && curW + w > maxWidth && tk.text.trim() !== '') {
+      if (cur.length > 0 && curW + tk.w > maxWidth && tk.text.trim() !== '') {
         while (cur.length > 0) {
           const last = cur[cur.length - 1];
           if (!last || last.text.trim() !== '') break;
-          curW -= doc.getTextWidth(last.text);
+          curW -= last.w;
           cur.pop();
         }
         lines.push({ tokens: cur, width: curW });
@@ -450,7 +788,7 @@ function drawLinkedText(
       }
       if (cur.length === 0 && tk.text.trim() === '') continue;
       cur.push(tk);
-      curW += w;
+      curW += tk.w;
     }
     if (cur.length > 0 || lines.length === 0) lines.push({ tokens: cur, width: curW });
     for (const line of lines) {
@@ -459,16 +797,20 @@ function drawLinkedText(
       while (i < line.tokens.length) {
         const first = line.tokens[i];
         if (!first) break;
-        const url = first.url;
         let chunk = first.text;
+        let chunkW = first.w;
         let j = i + 1;
-        while (j < line.tokens.length && line.tokens[j]?.url === url) {
-          chunk += line.tokens[j]?.text ?? '';
+        while (j < line.tokens.length) {
+          const nx = line.tokens[j];
+          if (!nx || nx.url !== first.url || nx.style !== first.style) break;
+          chunk += nx.text;
+          chunkW += nx.w;
           j++;
         }
-        if (url) doc.textWithLink(chunk, cx, cursorY, { url });
+        doc.setFont(family, first.style);
+        if (first.url) doc.textWithLink(chunk, cx, cursorY, { url: first.url });
         else doc.text(chunk, cx, cursorY);
-        cx += doc.getTextWidth(chunk);
+        cx += chunkW;
         i = j;
       }
       cursorY += lh;
@@ -535,25 +877,29 @@ function renderMatterPdf(
   if (p.kind === 'copyright') {
     doc.setFont(c.bodyFont, 'normal');
     doc.setFontSize(10);
-    drawLinkedText(doc, p.value, lm, c.baseMargin, tw);
+    drawLinkedText(doc, p.value, lm, c.baseMargin, tw, { font: c.bodyFont, baseStyle: 'normal' });
     return;
   }
   if (p.kind === 'dedication') {
     doc.setFont(c.bodyFont, 'italic');
     doc.setFontSize(12);
-    drawLinkedText(doc, p.value, cx, c.pageH * 0.45, tw, { align: 'center' });
+    drawLinkedText(doc, p.value, cx, c.pageH * 0.45, tw, {
+      align: 'center', font: c.bodyFont, baseStyle: 'italic',
+    });
     return;
   }
   let y = c.baseMargin;
   if (p.label) {
     doc.setFont(c.bodyFont, 'bold');
     doc.setFontSize(13);
-    drawLinkedText(doc, p.label, cx, y + 10, tw, { align: 'center' });
+    drawLinkedText(doc, p.label, cx, y + 10, tw, {
+      align: 'center', font: c.bodyFont, baseStyle: 'normal',
+    });
     y += 30;
   }
   doc.setFont(c.bodyFont, 'normal');
   doc.setFontSize(10);
-  drawLinkedText(doc, p.value, lm, y, tw);
+  drawLinkedText(doc, p.value, lm, y, tw, { font: c.bodyFont, baseStyle: 'normal' });
 }
 
 // ---------------------------------------------------------------------------
@@ -574,6 +920,8 @@ function pdfFontSpecs(theme: ThemeSettings): PdfFontSpec[] {
       { file: files.normal, family, style: 'normal' as const },
       { file: files.bold ?? files.normal, family, style: 'bold' as const },
       { file: files.italic ?? files.normal, family, style: 'italic' as const },
+      // 14B: no real bold-italic file — reuse the italic face (slant kept).
+      { file: files.italic ?? files.normal, family, style: 'bolditalic' as const },
     ];
   });
 }
@@ -723,68 +1071,15 @@ export async function buildPdf(
   // Render body text with wrapping, indent/space, drop caps, scene breaks.
   // Returns the y position after the last line.
   function renderChapterBody(content: string, startY: number): number {
-    let y = startY;
     const bodySize = theme.bodyFontSize * 0.75;
     const lineH = bodySize * theme.lineSpacing;
-    const paras = splitParagraphs(content);
-    let firstPara = true;
-    for (const para of paras) {
-      if (isSceneBreak(para)) {
-        y += lineH;
-        doc.setFont(bodyFont, 'normal');
-        doc.setFontSize(bodySize);
-        doc.text(theme.sceneBreakOrnament || para, pageW / 2, y, { align: 'center' });
-        y += lineH;
-        firstPara = false;
-        continue;
-      }
-      const indent = theme.paragraphIndent && !firstPara;
-      const gap = theme.paragraphIndent ? 0 : bodySize * 0.55;
-      y += gap;
-      if (theme.dropCaps && firstPara) {
-        // Simple big letter: draw the first letter large, then the rest.
-        const firstLetter = para.charAt(0);
-        const rest = para.slice(1);
-        const capSize = bodySize * 3.2;
-        doc.setFont(bodyFont, 'bold');
-        doc.setFontSize(capSize);
-        const capW = doc.getTextWidth(firstLetter);
-        doc.text(firstLetter, lm(), y + capSize * 0.75);
-        doc.setFont(bodyFont, 'normal');
-        doc.setFontSize(bodySize);
-        const firstLines = doc.splitTextToSize(rest, tw() - capW - 6);
-        const firstLine = firstLines[0] as string;
-        doc.text(firstLine, lm() + capW + 6, y + bodySize * 0.4);
-        y += lineH;
-        const remaining = firstLines.slice(1).join(' ');
-        if (remaining.trim()) {
-          const lines = doc.splitTextToSize(remaining, tw());
-          for (const line of lines as string[]) {
-            if (y + lineH > pageH - margin) {
-              finishPage();
-              newPage();
-              y = margin;
-            }
-            doc.text(line, lm(), y);
-            y += lineH;
-          }
-        }
-      } else {
-        doc.setFont(bodyFont, 'normal');
-        doc.setFontSize(bodySize);
-        const lines = doc.splitTextToSize(para, tw() - (indent ? 18 : 0));
-        for (const line of lines as string[]) {
-          if (y + lineH > pageH - margin) {
-            finishPage();
-            newPage();
-            y = margin;
-          }
-          doc.text(line, lm() + (indent ? 18 : 0), y);
-          y += lineH;
-        }
-      }
-      firstPara = false;
-    }
+    const y = renderStyledParagraphs(doc, content, {
+      x: lm(), y: startY, maxWidth: tw(), lineHeight: lineH, pageH, margin,
+      bodyFont, bodySize, dropCaps: theme.dropCaps,
+      firstLineSmallCaps: theme.firstLineSmallCaps,
+      paragraphIndent: theme.paragraphIndent,
+      sceneBreakOrnament: theme.sceneBreakOrnament, finishPage, newPage,
+    });
     return y;
   }
 
@@ -818,11 +1113,8 @@ export async function buildPdf(
     }
     doc.setFont(headFont, 'bold');
     doc.setFontSize(headingSize);
-    const headingLines = doc.splitTextToSize(titleText, tw());
-    for (const line of headingLines as string[]) {
-      doc.text(line, headX, y, { align: headAlign });
-      y += headingSize * 1.2;
-    }
+    y = drawStyledHeading(doc, titleText, headX, y, tw(), headFont, headingSize, headAlign);
+    y = drawChapterEpigraph(doc, chapter, y, tw(), pageW, bodyFont, theme);
     renderChapterBody(chapter.content, y + 24);
   }
 
@@ -980,59 +1272,15 @@ async function renderFullPdf(
     footer();
   }
   function renderBody(content: string, startY: number): number {
-    let y = startY;
     const bodySize = theme.bodyFontSize * 0.75;
     const lineH = bodySize * theme.lineSpacing;
-    const paras = splitParagraphs(content);
-    let firstPara = true;
-    for (const para of paras) {
-      if (isSceneBreak(para)) {
-        y += lineH;
-        doc.setFont(bodyFont, 'normal');
-        doc.setFontSize(bodySize);
-        doc.text(theme.sceneBreakOrnament || para, pageW / 2, y, { align: 'center' });
-        y += lineH;
-        firstPara = false;
-        continue;
-      }
-      const indent = theme.paragraphIndent && !firstPara;
-      const gap = theme.paragraphIndent ? 0 : bodySize * 0.55;
-      y += gap;
-      if (theme.dropCaps && firstPara) {
-        const firstLetter = para.charAt(0);
-        const rest = para.slice(1);
-        const capSize = bodySize * 3.2;
-        doc.setFont(bodyFont, 'bold');
-        doc.setFontSize(capSize);
-        const capW = doc.getTextWidth(firstLetter);
-        doc.text(firstLetter, lm(), y + capSize * 0.75);
-        doc.setFont(bodyFont, 'normal');
-        doc.setFontSize(bodySize);
-        const firstLines = doc.splitTextToSize(rest, tw() - capW - 6);
-        const firstLine = firstLines[0] as string;
-        doc.text(firstLine, lm() + capW + 6, y + bodySize * 0.4);
-        y += lineH;
-        const remaining = firstLines.slice(1).join(' ');
-        if (remaining.trim()) {
-          const lines = doc.splitTextToSize(remaining, tw());
-          for (const line of lines as string[]) {
-            if (y + lineH > pageH - margin) { finishPage(); newPage(); y = margin; }
-            doc.text(line, lm(), y);
-            y += lineH;
-          }
-        }
-      } else {
-        doc.setFont(bodyFont, 'normal');
-        doc.setFontSize(bodySize);
-        const lines = doc.splitTextToSize(para, tw() - (indent ? 18 : 0));
-        for (const line of lines as string[]) {
-          if (y + lineH > pageH - margin) { finishPage(); newPage(); y = margin; }
-          doc.text(line, lm() + (indent ? 18 : 0), y);
-          y += lineH;
-        }
-      }
-      firstPara = false;
-    }
+    const y = renderStyledParagraphs(doc, content, {
+      x: lm(), y: startY, maxWidth: tw(), lineHeight: lineH, pageH, margin,
+      bodyFont, bodySize, dropCaps: theme.dropCaps,
+      firstLineSmallCaps: theme.firstLineSmallCaps,
+      paragraphIndent: theme.paragraphIndent,
+      sceneBreakOrnament: theme.sceneBreakOrnament, finishPage, newPage,
+    });
     return y;
   }
 
@@ -1154,11 +1402,8 @@ async function renderFullPdf(
     }
     doc.setFont(headFont, 'bold');
     doc.setFontSize(headingSize);
-    const headingLines = doc.splitTextToSize(titleText, tw());
-    for (const line of headingLines as string[]) {
-      doc.text(line, headX, y, { align: headAlign });
-      y += headingSize * 1.2;
-    }
+    y = drawStyledHeading(doc, titleText, headX, y, tw(), headFont, headingSize, headAlign);
+    y = drawChapterEpigraph(doc, ch, y, tw(), pageW, bodyFont, theme);
     renderBody(ch.content, y + 24);
     finishPage();
     if (i !== chapters.length - 1) newPage();

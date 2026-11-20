@@ -37,11 +37,23 @@ export interface SceneBreak {
   position: number; // character offset in chapter text
 }
 
+export type TextStyle = 'normal' | 'italic' | 'bold' | 'bolditalic';
+
+export interface FormattedSpan {
+  text: string;
+  style: TextStyle;
+  url?: string;
+}
+
 export interface Chapter {
   id: string;
   title: string;
-  content: string; // plain text content of this chapter
+  content: string; // standardized Markdown content of this chapter
   order: number;
+  /** Opening quotation, only when the source marks it (Word Quote style or a > quote line). */
+  epigraph?: string;
+  /** Chapter subtitle, only when the source marks it (Word Subtitle style). */
+  subtitle?: string;
 }
 
 export interface CoverImage {

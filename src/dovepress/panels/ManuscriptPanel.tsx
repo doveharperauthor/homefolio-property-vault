@@ -1,7 +1,38 @@
-import React, { useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
-import { detectChapters, parseDocx, parseTextFile } from '../chapterDetector';
+import { detectChapters, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
 import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../sample';
+
+type ChapterList = ReturnType<typeof detectChapters>;
+
+interface PendingImport {
+  markdown: string;
+  format: string;
+  warnings: string[];
+  chapters: ChapterList;
+}
+
+interface ImportSummary {
+  format: string;
+  chapterCount: number;
+  words: number;
+  warnings: string[];
+}
+
+const ENCODINGS = ['auto', 'utf-8', 'windows-1252', 'iso-8859-1', 'utf-16le', 'utf-16be'];
+
+const ENCODING_LABELS: Record<string, string> = {
+  auto: 'Auto',
+  'utf-8': 'UTF-8',
+  'windows-1252': 'Windows-1252',
+  'iso-8859-1': 'ISO-8859-1',
+  'utf-16le': 'UTF-16LE',
+  'utf-16be': 'UTF-16BE',
+};
+
+function tick(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
@@ -16,8 +47,26 @@ const ManuscriptPanel: React.FC = () => {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastBufferRef = useRef<ArrayBuffer | null>(null);
+  const lastFormatRef = useRef<string>('TXT');
+  const lastWarningsRef = useRef<string[]>([]);
+  const snapshotRef = useRef<{ rawText: string; chapters: ChapterList } | null>(null);
+
+  const [loading, setLoading] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importFormat, setImportFormat] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingImport | null>(null);
+  const [summary, setSummary] = useState<ImportSummary | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [encoding, setEncoding] = useState<string>('auto');
 
   const rawText: string = state.rawText ?? '';
+
+  const resetInput = useCallback(() => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }, []);
 
   const handleTextChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -29,34 +78,146 @@ const ManuscriptPanel: React.FC = () => {
     [dispatch]
   );
 
+  const applyImport = useCallback(
+    (next: PendingImport) => {
+      const previous = { rawText, chapters: state.chapters };
+      snapshotRef.current = previous;
+      setCanUndo(previous.rawText.trim().length > 0);
+
+      dispatch({ type: 'SET_RAW_TEXT', payload: next.markdown });
+      dispatch({ type: 'SET_CHAPTERS', payload: next.chapters });
+
+      setImportFormat(next.format);
+      setSummary({
+        format: next.format,
+        chapterCount: next.chapters.length,
+        words: wordCount(next.markdown),
+        warnings: next.warnings,
+      });
+      setPending(null);
+      setImportError(null);
+    },
+    [dispatch, rawText, state.chapters]
+  );
+
+  const finishImport = useCallback(
+    (next: PendingImport) => {
+      if (rawText.trim()) {
+        setPending(next);
+      } else {
+        applyImport(next);
+      }
+    },
+    [rawText, applyImport]
+  );
+
   const handleFileUpload = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
 
-      let text = '';
-      const name = file.name.toLowerCase();
+      setImportError(null);
+      setPending(null);
 
-      if (name.endsWith('.docx')) {
-        text = await parseDocx(file);
-      } else if (name.endsWith('.txt') || name.endsWith('.md')) {
-        text = await parseTextFile(file);
-      } else {
-        alert('Unsupported file type. Please upload a .docx, .txt, or .md file.');
-        return;
-      }
+      try {
+        setLoading('Reading file data...');
+        await tick();
+        lastBufferRef.current = await file.arrayBuffer();
 
-      dispatch({ type: 'SET_RAW_TEXT', payload: text });
-      const chapters = detectChapters(text);
-      dispatch({ type: 'SET_CHAPTERS', payload: chapters });
+        const parsed = await parseManuscriptFile(file);
+        lastFormatRef.current = parsed.format;
+        lastWarningsRef.current = parsed.warnings;
 
-      // Reset file input
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
+        setLoading('Decoding styles and structure...');
+        await tick();
+
+        setLoading('Preserving formatting and detecting chapters...');
+        await tick();
+        const chapters = detectChapters(parsed.markdown);
+
+        setLoading('Finalizing manuscript...');
+        await tick();
+
+        finishImport({
+          markdown: parsed.markdown,
+          format: parsed.format,
+          warnings: parsed.warnings,
+          chapters,
+        });
+      } catch (err) {
+        setImportError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(null);
+        resetInput();
       }
     },
-    [dispatch]
+    [finishImport, resetInput]
   );
+
+  const handleReplace = useCallback(() => {
+    if (pending) applyImport(pending);
+    resetInput();
+  }, [pending, applyImport, resetInput]);
+
+  const handleKeepCurrent = useCallback(() => {
+    setPending(null);
+    resetInput();
+  }, [resetInput]);
+
+  const handleUndo = useCallback(() => {
+    const snapshot = snapshotRef.current;
+    if (!snapshot) return;
+
+    dispatch({ type: 'SET_RAW_TEXT', payload: snapshot.rawText });
+    dispatch({ type: 'SET_CHAPTERS', payload: snapshot.chapters });
+
+    snapshotRef.current = null;
+    setCanUndo(false);
+    setSummary(null);
+    setImportFormat(null);
+    setPending(null);
+    setImportError(null);
+    resetInput();
+  }, [dispatch, resetInput]);
+
+  const handleRedecode = useCallback(async () => {
+    const buffer = lastBufferRef.current;
+    if (!buffer) {
+      setImportError('No file data kept for re-decoding. Please upload the file again.');
+      return;
+    }
+
+    setImportError(null);
+    setPending(null);
+
+    try {
+      setLoading('Reading file data...');
+      await tick();
+      const markdown = decodeBuffer(buffer, encoding);
+
+      setLoading('Decoding styles and structure...');
+      await tick();
+
+      setLoading('Preserving formatting and detecting chapters...');
+      await tick();
+      const chapters = detectChapters(markdown);
+
+      setLoading('Finalizing manuscript...');
+      await tick();
+
+      finishImport({
+        markdown,
+        format: lastFormatRef.current,
+        warnings: lastWarningsRef.current,
+        chapters,
+      });
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(null);
+      resetInput();
+    }
+  }, [encoding, finishImport, resetInput]);
 
   const handleLoadSample = useCallback(() => {
     const chapters = detectChapters(SAMPLE_MANUSCRIPT);
@@ -73,32 +234,136 @@ const ManuscriptPanel: React.FC = () => {
   const count = wordCount(rawText);
 
   return (
-    <div className="flex flex-col h-full w-full max-w-[480px] mx-auto p-4 gap-4 bg-white text-black">
+    <div className="relative flex flex-col h-full w-full max-w-[480px] mx-auto p-4 gap-4 bg-white text-black">
+      {loading && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center border border-black bg-white p-4">
+          <p
+            className="text-[15px] font-bold text-black text-center"
+            role="status"
+            aria-live="polite"
+          >
+            {loading}
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         <h2 className="text-[18px] font-bold text-black">Manuscript</h2>
         <p className="text-[15px] text-[rgba(0,0,0,0.6)]">Length: {formatWordCount(count)}</p>
       </div>
 
       <div className="flex flex-col gap-3 border border-black bg-white p-4">
-        <h3 className="text-[16px] font-bold text-black">Bring in your text</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[16px] font-bold text-black">Bring in your text</h3>
+          {importFormat && (
+            <span className="border border-black bg-white text-black text-[12px] font-bold px-2 py-1">
+              {importFormat} (Formatting Preserved)
+            </span>
+          )}
+        </div>
 
         <input
           ref={fileInputRef}
           type="file"
-          accept=".docx,.txt,.md"
+          accept=".docx,.doc,.rtf,.md,.markdown,.html,.htm,.txt,text/plain,text/markdown,text/rtf,application/rtf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           onChange={handleFileUpload}
           className="hidden"
           id="manuscript-file-upload"
+          disabled={!!loading}
         />
 
         <label
-          htmlFor="manuscript-file-upload"
-          className="w-full cursor-pointer border border-black bg-black text-white text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          htmlFor={loading ? undefined : 'manuscript-file-upload'}
+          aria-disabled={!!loading}
+          className={
+            'w-full border border-black bg-black text-white text-[15px] font-bold px-4 py-3 text-center focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black ' +
+            (loading ? 'pointer-events-none opacity-50' : 'cursor-pointer hover:opacity-60')
+          }
         >
-          Upload file
+          {loading ? 'Importing...' : 'Upload file'}
         </label>
 
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">Formats: .docx, .txt, .md</p>
+        {importError && (
+          <p className="text-[15px] text-red-600" role="alert">
+            {importError}
+          </p>
+        )}
+
+        {pending && (
+          <div className="flex flex-col gap-2 border border-black bg-white p-3">
+            <p className="text-[15px] font-bold text-black">Replace current manuscript?</p>
+            <div className="flex gap-2">
+              <button
+                onClick={handleReplace}
+                className="flex-1 border border-black bg-black text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+              >
+                Replace
+              </button>
+              <button
+                onClick={handleKeepCurrent}
+                className="flex-1 border border-black bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+              >
+                Keep current
+              </button>
+            </div>
+          </div>
+        )}
+
+        {summary && (
+          <div className="flex flex-col gap-2 border border-black bg-white p-3">
+            <p className="text-[15px] font-bold text-black">Import summary</p>
+            <p className="text-[15px] text-black">Format: {summary.format}</p>
+            <p className="text-[15px] text-black">Chapters preserved: {summary.chapterCount}</p>
+            <p className="text-[15px] text-black">Length: {formatWordCount(summary.words)}</p>
+            <p className="text-[15px] text-black">Italics, bold, and scene breaks preserved</p>
+
+            {summary.warnings.map((warning, i) => (
+              <p key={i} className="text-[13px] text-amber-600">
+                Note: {warning}
+              </p>
+            ))}
+
+            <label
+              htmlFor="manuscript-encoding"
+              className="text-[13px] text-[rgba(0,0,0,0.6)]"
+            >
+              Text looks wrong? Choose encoding
+            </label>
+            <div className="flex gap-2">
+              <select
+                id="manuscript-encoding"
+                value={encoding}
+                onChange={(e) => setEncoding(e.target.value)}
+                className="flex-1 border border-black rounded-none bg-white text-black text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+              >
+                {ENCODINGS.map((enc) => (
+                  <option key={enc} value={enc}>
+                    {ENCODING_LABELS[enc] ?? enc}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={handleRedecode}
+                disabled={!!loading}
+                className="border border-black bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+              >
+                Re-decode
+              </button>
+            </div>
+          </div>
+        )}
+
+        {canUndo && (
+          <button
+            onClick={handleUndo}
+            className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          >
+            Undo import
+          </button>
+        )}
+
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          Formats: .docx, .doc, .rtf, .md, .html, .txt
+        </p>
 
         <button
           onClick={handleLoadSample}

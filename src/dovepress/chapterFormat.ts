@@ -246,23 +246,66 @@ export function parseChapterTitle(
   return { n, rest };
 }
 
+/** Removes a leading Markdown heading marker (`#` / `##`) plus its space. */
+function stripHeadingMarker(title: string): string {
+  return title.replace(/^\s*#{1,2}\s*/, '');
+}
+
+/** One pass of emphasis-marker removal (matched pairs only; strays stay literal). */
+function stripEmphasisMarkers(s: string): string {
+  return s
+    .replace(/\*\*\*([^*]+)\*\*\*/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/(^|[^\w_])___([^_]+)___(?![\w_])/g, '$1$2')
+    .replace(/(^|[^\w_])__([^_]+)__(?![\w_])/g, '$1$2')
+    .replace(/(^|[^\w_])_([^_]+)_(?![\w_])/g, '$1$2');
+}
+
+/**
+ * Plain text for TOC / nav / ncx labels: leading #s removed, inline Markdown
+ * markers stripped, backslash escapes honoured, [text](url) reduced to text.
+ * `_` inside a word stays literal, as do unmatched stray markers.
+ */
+export function plainTitle(title: string): string {
+  const literals: string[] = [];
+  let s = title.replace(/^\s*#+\s*/, '');
+  // Protect escaped punctuation so it is never treated as a marker.
+  s = s.replace(/\\([\\`*_{}[\]()#+\-.!>~])/g, (_m: string, ch: string) => {
+    literals.push(ch);
+    return '\u0000' + String(literals.length - 1) + '\u0001';
+  });
+  s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, (_m: string, text: string) => text);
+  for (let pass = 0; pass < 5; pass += 1) {
+    const next = stripEmphasisMarkers(s);
+    if (next === s) break;
+    s = next;
+  }
+  return s.replace(
+    /\u0000(\d+)\u0001/g,
+    (_m: string, idx: string) => literals[Number(idx)] ?? '',
+  );
+}
+
 /**
  * Heading lines for a chapter at 1-based `position` in the sorted chapter list.
+ * A leading `#` / `##` is stripped first; inline Markdown in the title is kept.
  */
 export function chapterHeadingLines(
   title: string,
   position: number,
   format: ChapterNumberFormat,
 ): string[] {
-  const parsed = parseChapterTitle(title);
+  const clean = stripHeadingMarker(title);
+  const parsed = parseChapterTitle(clean);
   if (parsed) {
     const num = formatChapterNumber(parsed.n, format);
-    if (num === null) return [parsed.rest !== '' ? parsed.rest : title];
+    if (num === null) return [parsed.rest !== '' ? parsed.rest : clean];
     if (parsed.rest !== '') return [num, parsed.rest];
     return [num];
   }
-  if (isSpecialSectionTitle(title)) return [title];
+  if (isSpecialSectionTitle(clean)) return [clean];
   const num = formatChapterNumber(position, format);
-  if (num === null) return [title];
-  return [num, title];
+  if (num === null) return [clean];
+  return [num, clean];
 }

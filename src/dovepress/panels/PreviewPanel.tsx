@@ -5,6 +5,8 @@ import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
 import type { ThemeSettings, ViewMode, DeviceMode, AppState } from '../types';
 import { readingSequence } from '../frontMatter';
 import type { ReadingItem } from '../frontMatter';
+import { InlineText } from '../components/InlineMarkdown';
+import { isSceneBreakLine } from '../chapterDetector';
 
 // ── Device dimensions ─────────────────────────────────────────────────────────
 
@@ -35,11 +37,11 @@ interface ChapterRendererProps {
   title: string;
   theme: ThemeSettings;
   viewMode: ViewMode;
+  epigraph?: string;
+  subtitle?: string;
 }
 
 function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNode {
-  const SCENE_BREAK_MARKER = /^(\*\*\*|---|\* \* \*|—|❧|✦|§)$/m;
-
   const lines = content.split(/\n\n+/);
   const nodes: React.ReactNode[] = [];
   let paraIndex = 0;
@@ -48,7 +50,7 @@ function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNod
     const line = lines[i].trim();
     if (!line) continue;
 
-    if (SCENE_BREAK_MARKER.test(line)) {
+    if (isSceneBreakLine(line)) {
       nodes.push(
         <div
           key={`sb-${i}`}
@@ -77,7 +79,7 @@ function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNod
 
     nodes.push(
       <p key={`p-${i}`} className={className.trim()} style={style}>
-        {line}
+        <InlineText text={line} />
       </p>,
     );
     paraIndex++;
@@ -94,6 +96,8 @@ function ChapterRenderer({
   theme,
   index,
   viewMode: _viewMode,
+  epigraph,
+  subtitle,
 }: ChapterRendererProps & { index: number }) {
   const headingStyle: React.CSSProperties = {
     fontFamily: theme.headingFont,
@@ -129,7 +133,39 @@ function ChapterRenderer({
           {headingLines[0] ?? ''}
         </p>
       )}
-      <h1 style={headingStyle}>{headingText}</h1>
+      <h1 style={headingStyle}>
+        <InlineText text={headingText} />
+      </h1>
+      {epigraph ? (
+        <p
+          style={{
+            fontFamily: theme.bodyFont,
+            color: theme.textColor,
+            fontSize: `${Math.max(10, theme.bodyFontSize - 2)}px`,
+            fontStyle: 'italic',
+            textAlign: 'center',
+            marginBottom: '1em',
+            lineHeight: 1.5,
+          }}
+        >
+          <InlineText text={epigraph} />
+        </p>
+      ) : null}
+      {subtitle ? (
+        <p
+          style={{
+            fontFamily: theme.bodyFont,
+            color: theme.textColor,
+            fontSize: `${Math.max(10, theme.bodyFontSize - 2)}px`,
+            fontStyle: 'italic',
+            textAlign: 'center',
+            marginBottom: '1.5em',
+            lineHeight: 1.5,
+          }}
+        >
+          <InlineText text={subtitle} />
+        </p>
+      ) : null}
       <div>{renderParagraphs(content, theme)}</div>
     </div>
   );
@@ -181,6 +217,8 @@ function renderSequenceItem(
         theme={theme}
         viewMode={viewMode}
         index={chapterIndex < 0 ? 0 : chapterIndex}
+        epigraph={item.chapter.epigraph}
+        subtitle={item.chapter.subtitle}
       />
     );
   }
