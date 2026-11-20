@@ -11,12 +11,16 @@ export interface FrontMatter {
   copyrightText: string;
   aboutAuthor: string;
   customFields?: CustomField[];
+  /** Order of front/back pages around CHAPTERS_MARKER; pages above it are front matter, below it back matter. */
+  pageOrder?: string[];
 }
 
 export interface CustomField {
   id: string;
   label: string;
   value: string;
+  /** Where a new page starts out; pageOrder decides once the author reorders. */
+  placement?: 'front' | 'back';
 }
 
 /** Front matter shared by every book in a series; empty book fields fall back to it. */

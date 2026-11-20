@@ -20,3 +20,19 @@ describe('series front matter', () => {
     expect(fm.author).toBe('');
   });
 });
+
+import { orderedMatter, CHAPTERS_MARKER } from '../dovepress/frontMatter';
+describe('page order', () => {
+  const fm: any = { title: 'T', author: '', penName: '', dedication: 'For you', copyrightText: '', aboutAuthor: 'Bio',
+    customFields: [{ id: 'fw', label: 'Foreword', value: 'f' }, { id: 'ep', label: 'Epilogue', value: 'e', placement: 'back' }] };
+  it('defaults pages to their placement', () => {
+    const m = orderedMatter(fm);
+    expect(m.front.map((p) => p.id)).toEqual(['dedication', 'fw']);
+    expect(m.back.map((p) => p.id)).toEqual(['ep', 'about']);
+  });
+  it('follows the chosen order, including moving a page across the chapters', () => {
+    const m = orderedMatter({ ...fm, pageOrder: ['ep', 'fw', CHAPTERS_MARKER, 'dedication'] });
+    expect(m.front.map((p) => p.id)).toEqual(['ep', 'fw']);
+    expect(m.back.map((p) => p.id)).toEqual(['dedication', 'about']);
+  });
+});

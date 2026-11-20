@@ -6,7 +6,7 @@
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import type { AppState, Chapter, ThemeSettings } from './types';
-import { withEffectiveFrontMatter, customPages } from './frontMatter';
+import { withEffectiveFrontMatter, orderedMatter, type MatterPage } from './frontMatter';
 import { FONT_FILES } from './fontCatalog';
 import { DEFAULT_THEMES } from './themes';
 
@@ -159,7 +159,7 @@ function simpleXhtml(title: string, bodyHtml: string): string {
 
 export async function buildEpub(rawState: AppState): Promise<Blob> {
   const state = withEffectiveFrontMatter(rawState);
-  const extras = customPages(state);
+  const matter = orderedMatter(state.frontMatter);
   const theme = activeTheme(state);
   const title = bookTitle(state);
   const author = bookAuthor(state);
@@ -191,23 +191,20 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   }
   manifest.push('<item id="titlepage" href="title.xhtml" media-type="application/xhtml+xml"/>');
   spine.push('<itemref idref="titlepage"/>');
-  if (state.frontMatter.copyrightText.trim()) {
-    manifest.push('<item id="copyright" href="copyright.xhtml" media-type="application/xhtml+xml"/>');
-    spine.push('<itemref idref="copyright"/>');
-  }
-  if (state.frontMatter.dedication.trim()) {
-    manifest.push('<item id="dedication" href="dedication.xhtml" media-type="application/xhtml+xml"/>');
-    spine.push('<itemref idref="dedication"/>');
-  }
-  extras.forEach((_f, i) => {
-    manifest.push('<item id="extra' + i + '" href="extra-' + i + '.xhtml" media-type="application/xhtml+xml"/>');
-    spine.push('<itemref idref="extra' + i + '"/>');
-  });
+  const matterFiles = [...matter.front, ...matter.back].map((p, i) => ({ page: p, id: 'matter' + i, href: 'matter-' + i + '.xhtml' }));
+  const pushMatter = (list: typeof matterFiles) =>
+    list.forEach((m) => {
+      manifest.push('<item id="' + m.id + '" href="' + m.href + '" media-type="application/xhtml+xml"/>');
+      spine.push('<itemref idref="' + m.id + '"/>');
+    });
+  pushMatter(matterFiles.slice(0, matter.front.length));
   chapters.forEach((_ch, i) => {
     const id = 'ch' + (i + 1);
     manifest.push('<item id="' + id + '" href="chapter-' + (i + 1) + '.xhtml" media-type="application/xhtml+xml"/>');
     spine.push('<itemref idref="' + id + '"/>');
   });
+  pushMatter(matterFiles.slice(matter.front.length));
+  const coreManifestCount = manifest.length;
 
   const opf =
     '<?xml version="1.0" encoding="utf-8"?>\n' +
@@ -265,7 +262,7 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
       manifest.push(`<item id="font-${file.replace(/\./g, '-')}" href="fonts/${file}" media-type="font/ttf"/>`);
     }
   }
-  oebps.file('content.opf', opf.replace('</manifest>', manifest.slice(3 + (cover ? 2 : 0) + 1 + (state.frontMatter.copyrightText.trim() ? 1 : 0) + (state.frontMatter.dedication.trim() ? 1 : 0) + extras.length + chapters.length).join('\n') + '</manifest>'));
+  oebps.file('content.opf', opf.replace('</manifest>', manifest.slice(coreManifestCount).join('\n') + '</manifest>'));
   oebps.file('style.css', epubCss(theme, fontCss.join('\n')));
   if (cover) {
     oebps.file('cover.' + cover.ext, base64ToUint8(cover.base64));
@@ -284,33 +281,51 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
       '<div class="title-page"><h1>' + escapeXml(title) + '</h1><p>' + escapeXml(author) + '</p></div>',
     ),
   );
-  if (state.frontMatter.copyrightText.trim()) {
-    oebps.file(
-      'copyright.xhtml',
-      simpleXhtml('Copyright', '<div class="copyright"><p>' + escapeXml(state.frontMatter.copyrightText) + '</p></div>'),
-    );
-  }
-  if (state.frontMatter.dedication.trim()) {
-    oebps.file(
-      'dedication.xhtml',
-      simpleXhtml('Dedication', '<div class="dedication"><p>' + escapeXml(state.frontMatter.dedication) + '</p></div>'),
-    );
-  }
-  extras.forEach((f, i) => {
-    oebps.file(
-      'extra-' + i + '.xhtml',
-      simpleXhtml(
-        f.label || 'Note',
-        '<div class="copyright">' + (f.label ? '<h2>' + escapeXml(f.label) + '</h2>' : '') +
-          f.value.split(/\n+/).map((l) => '<p>' + escapeXml(l) + '</p>').join('') + '</div>',
-      ),
-    );
-  });
+  for (const m of matterFiles) oebps.file(m.href, matterXhtml(m.page));
   chapters.forEach((ch, i) => {
     oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme));
   });
 
   return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
+}
+
+function matterXhtml(p: MatterPage): string {
+  if (p.kind === 'copyright') return simpleXhtml('Copyright', '<div class="copyright"><p>' + escapeXml(p.value) + '</p></div>');
+  if (p.kind === 'dedication') return simpleXhtml('Dedication', '<div class="dedication"><p>' + escapeXml(p.value) + '</p></div>');
+  return simpleXhtml(
+    p.label || 'Note',
+    '<div class="copyright">' + (p.label ? '<h2>' + escapeXml(p.label) + '</h2>' : '') +
+      p.value.split(/\n+/).map((l) => '<p>' + escapeXml(l) + '</p>').join('') + '</div>',
+  );
+}
+
+function renderMatterPdf(
+  doc: jsPDF,
+  p: MatterPage,
+  c: { bodyFont: string; margin: number; textW: number; pageW: number; pageH: number },
+): void {
+  if (p.kind === 'copyright') {
+    doc.setFont(c.bodyFont, 'normal');
+    doc.setFontSize(10);
+    doc.text(doc.splitTextToSize(p.value, c.textW) as string[], c.margin, c.margin);
+    return;
+  }
+  if (p.kind === 'dedication') {
+    doc.setFont(c.bodyFont, 'italic');
+    doc.setFontSize(12);
+    doc.text(p.value, c.pageW / 2, c.pageH * 0.45, { align: 'center', maxWidth: c.textW });
+    return;
+  }
+  let y = c.margin;
+  if (p.label) {
+    doc.setFont(c.bodyFont, 'bold');
+    doc.setFontSize(13);
+    doc.text(p.label, c.pageW / 2, y + 10, { align: 'center' });
+    y += 30;
+  }
+  doc.setFont(c.bodyFont, 'normal');
+  doc.setFontSize(10);
+  doc.text(doc.splitTextToSize(p.value, c.textW) as string[], c.margin, y);
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +372,7 @@ export async function buildPdf(
   trim: TrimSize,
 ): Promise<PdfResult> {
   const state = withEffectiveFrontMatter(rawState);
-  const extras = customPages(state);
+  const matter = orderedMatter(state.frontMatter);
   const theme = activeTheme(state);
   const title = bookTitle(state);
   const author = bookAuthor(state);
@@ -564,36 +579,8 @@ export async function buildPdf(
   finishPage();
   newPage();
 
-  // Copyright page
-  if (state.frontMatter.copyrightText.trim()) {
-    doc.setFont(bodyFont, 'normal');
-    doc.setFontSize(10);
-    const lines = doc.splitTextToSize(state.frontMatter.copyrightText, textW);
-    doc.text(lines as string[], margin, margin);
-    finishPage();
-    newPage();
-  }
-
-  // Dedication
-  if (state.frontMatter.dedication.trim()) {
-    doc.setFont(bodyFont, 'italic');
-    doc.setFontSize(12);
-    doc.text(state.frontMatter.dedication, pageW / 2, pageH * 0.45, { align: 'center', maxWidth: textW });
-    finishPage();
-    newPage();
-  }
-
-  for (const f of extras) {
-    let y = margin;
-    if (f.label) {
-      doc.setFont(bodyFont, 'bold');
-      doc.setFontSize(13);
-      doc.text(f.label, pageW / 2, y + 10, { align: 'center' });
-      y += 30;
-    }
-    doc.setFont(bodyFont, 'normal');
-    doc.setFontSize(10);
-    doc.text(doc.splitTextToSize(f.value, textW) as string[], margin, y);
+  for (const p of matter.front) {
+    renderMatterPdf(doc, p, { bodyFont, margin, textW, pageW, pageH });
     finishPage();
     newPage();
   }
@@ -644,7 +631,7 @@ async function renderFullPdf(
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
-  const extras = customPages(state);
+  const matter = orderedMatter(state.frontMatter);
   const size = TRIM_SIZES[trim];
   const margin = 54;
   const pageW = size.wPt;
@@ -767,33 +754,8 @@ async function renderFullPdf(
   newPage();
   chromeOn = true;
 
-  if (state.frontMatter.copyrightText.trim()) {
-    doc.setFont(bodyFont, 'normal');
-    doc.setFontSize(10);
-    doc.text(doc.splitTextToSize(state.frontMatter.copyrightText, textW) as string[], margin, margin);
-    finishPage();
-    newPage();
-  }
-
-  if (state.frontMatter.dedication.trim()) {
-    doc.setFont(bodyFont, 'italic');
-    doc.setFontSize(12);
-    doc.text(state.frontMatter.dedication, pageW / 2, pageH * 0.45, { align: 'center', maxWidth: textW });
-    finishPage();
-    newPage();
-  }
-
-  for (const f of extras) {
-    let y = margin;
-    if (f.label) {
-      doc.setFont(bodyFont, 'bold');
-      doc.setFontSize(13);
-      doc.text(f.label, pageW / 2, y + 10, { align: 'center' });
-      y += 30;
-    }
-    doc.setFont(bodyFont, 'normal');
-    doc.setFontSize(10);
-    doc.text(doc.splitTextToSize(f.value, textW) as string[], margin, y);
+  for (const p of matter.front) {
+    renderMatterPdf(doc, p, { bodyFont, margin, textW, pageW, pageH });
     finishPage();
     newPage();
   }
@@ -838,6 +800,12 @@ async function renderFullPdf(
     renderBody(ch.content, y + 24);
     finishPage();
     if (ch !== chapters[chapters.length - 1]) newPage();
+  }
+
+  for (const p of matter.back) {
+    newPage();
+    renderMatterPdf(doc, p, { bodyFont, margin, textW, pageW, pageH });
+    finishPage();
   }
 
   const blob = doc.output('blob');

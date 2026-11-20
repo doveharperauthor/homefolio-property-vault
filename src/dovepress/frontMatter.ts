@@ -34,10 +34,48 @@ export function withEffectiveFrontMatter(state: AppState): AppState {
   return { ...state, frontMatter: effectiveFrontMatter(state) };
 }
 
-/** Custom fields with content, plus About the Author, each become their own page. */
-export function customPages(state: AppState): CustomField[] {
-  const fm = state.frontMatter;
-  const pages = (fm.customFields ?? []).filter((f) => f.value.trim());
-  if (fm.aboutAuthor.trim()) pages.push({ id: 'about', label: 'About the Author', value: fm.aboutAuthor });
+export const CHAPTERS_MARKER = '__chapters__';
+
+export interface MatterPage {
+  id: string;
+  label: string;
+  value: string;
+  kind: 'copyright' | 'dedication' | 'custom';
+  placement: 'front' | 'back';
+}
+
+/** Every optional page of the book (built-ins only when filled in), with its default placement. */
+export function matterPages(fm: FrontMatter, includeEmpty = false): MatterPage[] {
+  const pages: MatterPage[] = [];
+  const keep = (v: string) => includeEmpty || v.trim() !== '';
+  if (fm.copyrightText.trim()) pages.push({ id: 'copyright', label: 'Copyright page', value: fm.copyrightText, kind: 'copyright', placement: 'front' });
+  if (fm.dedication.trim()) pages.push({ id: 'dedication', label: 'Dedication', value: fm.dedication, kind: 'dedication', placement: 'front' });
+  for (const f of fm.customFields ?? []) {
+    if (keep(f.value)) pages.push({ id: f.id, label: f.label, value: f.value, kind: 'custom', placement: f.placement ?? 'front' });
+  }
+  if (fm.aboutAuthor.trim()) pages.push({ id: 'about', label: 'About the Author', value: fm.aboutAuthor, kind: 'custom', placement: 'back' });
   return pages;
+}
+
+/** Full order of page ids with CHAPTERS_MARKER; unknown saved ids dropped, new pages slotted by placement. */
+export function resolveOrder(pages: MatterPage[], saved: string[] | undefined): string[] {
+  const ids = new Set(pages.map((p) => p.id));
+  const order = (saved ?? []).filter((id) => id === CHAPTERS_MARKER || ids.has(id));
+  if (!order.includes(CHAPTERS_MARKER)) order.push(CHAPTERS_MARKER);
+  for (const p of pages) {
+    if (order.includes(p.id)) continue;
+    if (p.placement === 'front') order.splice(order.indexOf(CHAPTERS_MARKER), 0, p.id);
+    else order.push(p.id);
+  }
+  return order;
+}
+
+/** Pages split into front and back matter in the author's chosen order. */
+export function orderedMatter(fm: FrontMatter): { front: MatterPage[]; back: MatterPage[] } {
+  const pages = matterPages(fm);
+  const byId = new Map(pages.map((p) => [p.id, p]));
+  const order = resolveOrder(pages, fm.pageOrder);
+  const cut = order.indexOf(CHAPTERS_MARKER);
+  const get = (ids: string[]) => ids.map((id) => byId.get(id)).filter((p): p is MatterPage => !!p);
+  return { front: get(order.slice(0, cut)), back: get(order.slice(cut + 1)) };
 }

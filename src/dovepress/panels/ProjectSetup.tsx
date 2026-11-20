@@ -1,7 +1,7 @@
 import React, { Suspense, useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import type { CustomField, FrontMatter, SharedFrontMatter } from '../types';
-import { EMPTY_SHARED, activeSeries } from '../frontMatter';
+import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, effectiveFrontMatter, matterPages, resolveOrder } from '../frontMatter';
 
 const SeriesPanel = React.lazy(() => import('./SeriesPanel'));
 
@@ -43,20 +43,31 @@ function Field({
   );
 }
 
-function CustomFields({ fields, onChange }: { fields: CustomField[]; onChange: (f: CustomField[]) => void }) {
+function CustomFields({
+  fields: all,
+  onChange,
+  placement,
+}: {
+  fields: CustomField[];
+  onChange: (f: CustomField[]) => void;
+  placement: 'front' | 'back';
+}) {
+  const fields = all.filter((f) => (f.placement ?? 'front') === placement);
   const update = (id: string, patch: Partial<CustomField>) =>
-    onChange(fields.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+    onChange(all.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[16px] font-bold text-black">Custom pages</p>
+      <p className="text-[16px] font-bold text-black">{placement === 'front' ? 'Front matter pages' : 'Back matter pages'}</p>
       {fields.length === 0 && (
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">e.g. Epigraph, Acknowledgements, Also by this author, Content note.</p>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          {placement === 'front' ? 'e.g. Foreword, Epigraph, Content note.' : 'e.g. Epilogue, Acknowledgements, Also by this author, Newsletter.'}
+        </p>
       )}
       {fields.map((f) => (
         <div key={f.id} className="flex flex-col gap-2 border border-black bg-white p-4">
           <input className={input} placeholder="Page name (e.g. Epigraph)" value={f.label} onChange={(e) => update(f.id, { label: e.target.value })} />
           <button
-            onClick={() => onChange(fields.filter((x) => x.id !== f.id))}
+            onClick={() => onChange(all.filter((x) => x.id !== f.id))}
             className={buttonWhite}
             aria-label="Remove page"
           >
@@ -66,12 +77,46 @@ function CustomFields({ fields, onChange }: { fields: CustomField[]; onChange: (
         </div>
       ))}
       <button
-        onClick={() => onChange([...fields, { id: uid(), label: '', value: '' }])}
+        onClick={() => onChange([...all, { id: uid(), label: '', value: '', placement }])}
         className={buttonWhite}
       >
-        Add custom page
+        Add {placement} matter page
       </button>
     </div>
+  );
+}
+
+function PageOrder({ order, labels, onChange }: { order: string[]; labels: Map<string, string>; onChange: (o: string[]) => void }) {
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= order.length) return;
+    const next = [...order];
+    const a = next[i];
+    const b = next[j];
+    if (a === undefined || b === undefined) return;
+    next[i] = b;
+    next[j] = a;
+    onChange(next);
+  };
+  const arrow = 'h-11 w-11 shrink-0 border border-black bg-white text-[18px] font-bold text-black hover:opacity-70 disabled:opacity-30';
+  return (
+    <ol className="flex flex-col gap-2">
+      {order.map((id, i) => {
+        const marker = id === CHAPTERS_MARKER;
+        return (
+          <li key={id} className={'flex items-center gap-2 border border-black p-2 ' + (marker ? 'bg-black text-white' : 'bg-white')}>
+            <span className="w-6 shrink-0 text-center text-[15px] font-bold">{marker ? '' : order.slice(0, i + 1).filter((x) => x !== CHAPTERS_MARKER).length}</span>
+            <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{marker ? 'Your chapters' : labels.get(id) || 'Untitled page'}</span>
+            {!marker && (
+              <>
+                <button className={arrow} aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                <button className={arrow} aria-label="Move down" disabled={i === order.length - 1} onClick={() => move(i, 1)}>↓</button>
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -102,6 +147,9 @@ export default function ProjectSetup() {
     if (patch.title !== undefined && book) dispatch({ type: 'UPDATE_BOOK', payload: { id: book.id, title: patch.title } });
   };
   const shared = series?.frontMatter ?? EMPTY_SHARED;
+  const orderPages = matterPages(effectiveFrontMatter(state), true);
+  const order = resolveOrder(orderPages, fm.pageOrder);
+  const orderLabels = new Map(orderPages.map((p) => [p.id, p.label]));
   const setShared = (patch: Partial<SharedFrontMatter>) =>
     series && dispatch({ type: 'UPDATE_SERIES', payload: { id: series.id, frontMatter: { ...shared, ...patch } } });
 
@@ -234,7 +282,8 @@ export default function ProjectSetup() {
                 <Field label="Pen name" value={shared.penName} onChange={(v) => setShared({ penName: v })} />
                 <Field label="Copyright page" multiline value={shared.copyrightText} onChange={(v) => setShared({ copyrightText: v })} />
                 <Field label="About the author" multiline value={shared.aboutAuthor} onChange={(v) => setShared({ aboutAuthor: v })} />
-                <CustomFields fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} />
+                <CustomFields placement="front" fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} />
+                <CustomFields placement="back" fields={shared.customFields} onChange={(f) => setShared({ customFields: f })} />
                 <button onClick={() => setShowStyling((s) => !s)} className={buttonWhite}>
                   {showStyling ? 'Hide' : 'Show'} series styling & books
                 </button>
@@ -257,7 +306,11 @@ export default function ProjectSetup() {
               <Field label="Dedication" multiline value={fm.dedication} onChange={(v) => setFm({ dedication: v })} />
               <Field label="Copyright page" multiline value={fm.copyrightText} hint={series ? 'Uses series copyright' : undefined} onChange={(v) => setFm({ copyrightText: v })} />
               <Field label="About the author" multiline value={fm.aboutAuthor} hint={series ? 'Uses series version' : undefined} onChange={(v) => setFm({ aboutAuthor: v })} />
-              <CustomFields fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} />
+              <CustomFields placement="front" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} />
+              <CustomFields placement="back" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} />
+            </Card>
+            <Card title="Page order" subtitle="Pages above “Your chapters” print before the story, pages below print after. Use the arrows to move any page, including across.">
+              <PageOrder order={order} labels={orderLabels} onChange={(o) => setFm({ pageOrder: o })} />
             </Card>
             <button
               onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
