@@ -208,6 +208,8 @@ function Card({ title, subtitle, children }: { title: string; subtitle?: string 
   );
 }
 
+import CopyrightWizardModal from '../components/CopyrightWizardModal';
+
 export default function ProjectSetup() {
   const state = useAppState();
   const dispatch = useAppDispatch();
@@ -216,6 +218,7 @@ export default function ProjectSetup() {
   const [step, setStep] = useState<'choose' | 'pickSeries' | 'details'>(book && state.setupDone === false ? 'details' : 'choose');
   const [newSeries, setNewSeries] = useState('');
   const [showStyling, setShowStyling] = useState(false);
+  const [showCopyrightWizard, setShowCopyrightWizard] = useState(false);
 
   const fm = state.frontMatter;
   const setFm = (patch: Partial<FrontMatter>) => {
@@ -412,6 +415,13 @@ export default function ProjectSetup() {
               <Field label="Dedication" multiline value={fm.dedication} onChange={(v) => setFm({ dedication: v })} />
               <Field label="Copyright page" multiline value={fm.copyrightText} hint={series ? 'Uses series copyright' : undefined} onChange={(v) => setFm({ copyrightText: v })} />
               <Field label="About the author" multiline value={fm.aboutAuthor} hint={series ? 'Uses series version' : undefined} onChange={(v) => setFm({ aboutAuthor: v })} />
+              <button
+                type="button"
+                className={buttonWhite}
+                onClick={() => setShowCopyrightWizard(true)}
+              >
+                Create Copyright Page
+              </button>
               <CustomFields placement="front" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, false)} />
               <CustomFields placement="back" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, false)} />
               <select
@@ -456,6 +466,9 @@ export default function ProjectSetup() {
               <PageOrder order={order} labels={orderLabels} onChange={(o) => setFm({ pageOrder: o })} />
             </Card>
             <BackupLibraryControls />
+            {showCopyrightWizard && (
+              <CopyrightWizardModal onClose={() => setShowCopyrightWizard(false)} />
+            )}
             <button
               onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
               className={buttonBlack}
