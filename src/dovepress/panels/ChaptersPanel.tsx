@@ -2,6 +2,8 @@
 import React, { useState, useCallback } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { Chapter } from '../types';
+import { toast } from 'sonner';
+import { cleanTypographicText } from '../typographyCleaner';
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
@@ -116,10 +118,12 @@ interface ChapterRowProps {
   isLast: boolean;
   onMoveUp: (id: string) => void;
   onMoveDown: (id: string) => void;
+  onToggleToc: (id: string, include: boolean) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onMergeWithNext: (id: string) => void;
   onAddBreakAfter: (id: string) => void;
+  onPolishTypography: (id: string) => void;
   onSplitRequest: (chapter: Chapter) => void;
 }
 
@@ -129,10 +133,12 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   isLast,
   onMoveUp,
   onMoveDown,
+  onToggleToc,
   onRename,
   onDelete,
   onMergeWithNext,
   onAddBreakAfter,
+  onPolishTypography,
   onSplitRequest,
 }) => {
   const [editing, setEditing] = useState(false);
@@ -163,6 +169,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   };
 
   const wc = wordCount(chapter.content);
+  const readingMinutes = Math.max(1, Math.ceil(wc / 250));
 
   return (
     <div className="flex flex-col gap-3 border border-black bg-white p-4 text-black">
@@ -191,15 +198,32 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
           </button>
         )}
         <p className="text-[15px] text-[rgba(0,0,0,0.6)]">Words: {wc.toLocaleString()}</p>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          {wc === 0
+            ? 'Less than 1 min read'
+            : readingMinutes === 1
+              ? '1 min read'
+              : `${readingMinutes} min read`}
+        </p>
       </div>
 
       {/* Action buttons */}
       <div className="flex flex-col gap-2">
+        <label className="flex items-center gap-2 text-[15px] text-black">
+          <input
+            type="checkbox"
+            checked={chapter.includeInToc !== false}
+            onChange={(e) => onToggleToc(chapter.id, e.target.checked)}
+            className="h-4 w-4 rounded-none border border-black accent-black"
+          />
+          <span>Include in table of contents</span>
+        </label>
         <button
           disabled={isFirst}
           onClick={() => onMoveUp(chapter.id)}
           className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 disabled:opacity-40 disabled:hover:opacity-40 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
           title="Move up"
+          aria-label={`Move ${chapter.title} up`}
         >
           Up
         </button>
@@ -208,6 +232,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
           onClick={() => onMoveDown(chapter.id)}
           className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 disabled:opacity-40 disabled:hover:opacity-40 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
           title="Move down"
+          aria-label={`Move ${chapter.title} down`}
         >
           Down
         </button>
@@ -239,6 +264,12 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
           className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
         >
           Add break after
+        </button>
+        <button
+          onClick={() => onPolishTypography(chapter.id)}
+          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+        >
+          Polish Chapter Typography
         </button>
         <button
           onClick={handleDeleteClick}
@@ -280,6 +311,13 @@ const ChaptersPanel: React.FC = () => {
       dispatch({ type: 'REORDER_CHAPTERS', payload: { newOrder: swapped.map((c) => c.id) } });
     },
     [chapters, dispatch]
+  );
+
+  const handleToggleToc = useCallback(
+    (id: string, includeInToc: boolean) => {
+      dispatch({ type: 'UPDATE_CHAPTER', payload: { id, includeInToc } });
+    },
+    [dispatch]
   );
 
   const handleRename = useCallback(
@@ -324,6 +362,17 @@ const ChaptersPanel: React.FC = () => {
         order: newOrder,
       };
       dispatch({ type: 'ADD_CHAPTER', payload: newChapter });
+    },
+    [chapters, dispatch]
+  );
+
+  const handlePolishTypography = useCallback(
+    (id: string) => {
+      const chapter = chapters.find((c) => c.id === id);
+      if (!chapter) return;
+      const { text, changes } = cleanTypographicText(chapter.content);
+      dispatch({ type: 'UPDATE_CHAPTER', payload: { id, content: text } });
+      toast.success(`Polished "${chapter.title}": ${changes} substitutions made.`);
     },
     [chapters, dispatch]
   );
@@ -376,10 +425,12 @@ const ChaptersPanel: React.FC = () => {
               isLast={idx === chapters.length - 1}
               onMoveUp={handleMoveUp}
               onMoveDown={handleMoveDown}
+              onToggleToc={handleToggleToc}
               onRename={handleRename}
               onDelete={handleDelete}
               onMergeWithNext={handleMergeWithNext}
               onAddBreakAfter={handleAddBreakAfter}
+              onPolishTypography={handlePolishTypography}
               onSplitRequest={setSplitTarget}
             />
           ))}

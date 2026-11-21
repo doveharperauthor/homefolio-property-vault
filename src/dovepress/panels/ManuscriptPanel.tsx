@@ -4,6 +4,9 @@ import { detectChapters, detectChaptersWithFallback, parseManuscriptFile, decode
 import { ERR_IMPORT_ZERO_CHAPTERS, toAppError, type AppError } from '../errors';
 import { ErrorAlert } from '../components/ErrorDialog';
 import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../sample';
+import { toast } from 'sonner';
+import { cleanTypographicText } from '../typographyCleaner';
+import FindReplaceModal from '../components/FindReplaceModal';
 
 type ChapterList = ReturnType<typeof detectChapters>;
 
@@ -61,6 +64,11 @@ const ManuscriptPanel: React.FC = () => {
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [encoding, setEncoding] = useState<string>('auto');
+  const [autoCleanTypography, setAutoCleanTypography] = useState<boolean>(true);
+  const [previousManuscriptState, setPreviousManuscriptState] = useState<
+    { rawText: string; chapters: ChapterList } | null
+  >(null);
+  const [showFindReplace, setShowFindReplace] = useState(false);
 
   // Every import failure is normalised to a structured AppError (subsystem 'IMPORT').
   const setImportError = useCallback((err: unknown) => {
@@ -131,7 +139,7 @@ const ManuscriptPanel: React.FC = () => {
         await tick();
         lastBufferRef.current = await file.arrayBuffer();
 
-        const parsed = await parseManuscriptFile(file);
+        const parsed = await parseManuscriptFile(file, { autoCleanTypography });
         lastFormatRef.current = parsed.format;
         lastWarningsRef.current = parsed.warnings;
 
@@ -163,7 +171,7 @@ const ManuscriptPanel: React.FC = () => {
         resetInput();
       }
     },
-    [finishImport, resetInput]
+    [autoCleanTypography, finishImport, resetInput]
   );
 
   const handleReplace = useCallback(() => {
@@ -205,7 +213,10 @@ const ManuscriptPanel: React.FC = () => {
     try {
       setLoading('Reading file data...');
       await tick();
-      const markdown = decodeBuffer(buffer, encoding);
+      const decoded = decodeBuffer(buffer, encoding);
+      const markdown = autoCleanTypography
+        ? cleanTypographicText(decoded).text
+        : decoded;
 
       setLoading('Decoding styles and structure...');
       await tick();
@@ -234,7 +245,7 @@ const ManuscriptPanel: React.FC = () => {
       setLoading(null);
       resetInput();
     }
-  }, [encoding, finishImport, resetInput]);
+  }, [autoCleanTypography, encoding, finishImport, resetInput]);
 
   const handleLoadSample = useCallback(() => {
     const chapters = detectChapters(SAMPLE_MANUSCRIPT);
@@ -247,6 +258,45 @@ const ManuscriptPanel: React.FC = () => {
       },
     });
   }, [dispatch]);
+
+  const restoreTypography = useCallback(() => {
+    if (!previousManuscriptState) return;
+    dispatch({ type: 'SET_RAW_TEXT', payload: previousManuscriptState.rawText });
+    dispatch({ type: 'SET_CHAPTERS', payload: previousManuscriptState.chapters });
+    setPreviousManuscriptState(null);
+  }, [dispatch, previousManuscriptState]);
+
+  const handleSmartTypography = useCallback(() => {
+    if (!rawText.trim()) return;
+
+    const previous = { rawText, chapters: state.chapters };
+    setPreviousManuscriptState(previous);
+
+    const cleanedRaw = cleanTypographicText(rawText);
+    let changes = cleanedRaw.changes;
+    const cleanedChapters = state.chapters.map((chapter) => {
+      const cleaned = cleanTypographicText(chapter.content);
+      changes += cleaned.changes;
+      return { ...chapter, content: cleaned.text };
+    });
+
+    dispatch({ type: 'SET_RAW_TEXT', payload: cleanedRaw.text });
+    dispatch({ type: 'SET_CHAPTERS', payload: cleanedChapters });
+
+    toast.success(
+      `Smart typography applied: ${changes} substitutions made across the manuscript.`,
+      {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            dispatch({ type: 'SET_RAW_TEXT', payload: previous.rawText });
+            dispatch({ type: 'SET_CHAPTERS', payload: previous.chapters });
+            setPreviousManuscriptState(null);
+          },
+        },
+      }
+    );
+  }, [dispatch, rawText, state.chapters]);
 
   const count = wordCount(rawText);
 
@@ -287,6 +337,17 @@ const ManuscriptPanel: React.FC = () => {
           id="manuscript-file-upload"
           disabled={!!loading}
         />
+
+        <label className="flex items-start gap-2 text-[15px] text-black">
+          <input
+            type="checkbox"
+            checked={autoCleanTypography}
+            onChange={(e) => setAutoCleanTypography(e.target.checked)}
+            disabled={!!loading}
+            className="mt-1 h-4 w-4 rounded-none border border-black accent-black"
+          />
+          <span>Apply smart typography on import (curly quotes, em dashes, ellipses)</span>
+        </label>
 
         <label
           htmlFor={loading ? undefined : 'manuscript-file-upload'}
@@ -376,9 +437,32 @@ const ManuscriptPanel: React.FC = () => {
           </button>
         )}
 
+        {previousManuscriptState && (
+          <button
+            onClick={restoreTypography}
+            className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          >
+            Undo typography
+          </button>
+        )}
+
         <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
           Formats: .docx, .doc, .rtf, .md, .html, .txt
         </p>
+
+        <button
+          onClick={handleSmartTypography}
+          className="w-full border border-black bg-black text-white text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+        >
+          Format Smart Typography
+        </button>
+
+        <button
+          onClick={() => setShowFindReplace(true)}
+          className="w-full border border-black bg-black text-white text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+        >
+          Find & Replace
+        </button>
 
         <button
           onClick={handleLoadSample}
@@ -402,6 +486,10 @@ const ManuscriptPanel: React.FC = () => {
       <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
         Your manuscript is auto-saved in this browser. No account needed.
       </p>
+
+      {showFindReplace && (
+        <FindReplaceModal onClose={() => setShowFindReplace(false)} />
+      )}
     </div>
   );
 };

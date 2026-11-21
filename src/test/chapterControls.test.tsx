@@ -1,0 +1,453 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import JSZip from 'jszip';
+import React from 'react';
+import { AppProvider } from '../dovepress/store';
+import ChaptersPanel from '../dovepress/panels/ChaptersPanel';
+import ManuscriptPanel from '../dovepress/panels/ManuscriptPanel';
+import { buildEpub, isTocChapter } from '../dovepress/export';
+import { DEFAULT_THEMES } from '../dovepress/themes';
+import type { AppState, Chapter } from '../dovepress/types';
+
+// jsdom's Blob may not implement arrayBuffer(); shim it via FileReader.
+if (!Blob.prototype.arrayBuffer) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (Blob.prototype as any).arrayBuffer = function arrayBuffer(this: Blob) {
+    return new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(this);
+    });
+  };
+}
+
+const STORAGE_KEY = 'dovepress-state';
+const FONTS_DIR = join(process.cwd(), 'public', 'fonts');
+
+type TestChapter = {
+  id: string;
+  title: string;
+  content: string;
+  order: number;
+  includeInToc?: boolean;
+};
+
+const words = (n: number) => Array(n).fill('word').join(' ');
+
+function makeChapters(): TestChapter[] {
+  return [
+    { id: 'c1', title: 'Chapter One', content: '', order: 0 },
+    { id: 'c2', title: 'Chapter Two', content: 'solo', order: 1 },
+    { id: 'c3', title: 'Chapter Three', content: words(500), order: 2 },
+    { id: 'c4', title: 'Chapter Four', content: words(501), order: 3 },
+  ];
+}
+
+function makeState(chapters: TestChapter[]): AppState {
+  return {
+    frontMatter: { title: 'Test Book', author: 'Test Author', penName: '', dedication: '', copyrightText: '', aboutAuthor: '' },
+    chapters,
+    cover: null,
+    series: [],
+    themes: DEFAULT_THEMES,
+    activeThemeId: 'clean',
+    books: [{ id: 'book-1', title: 'Test Book', seriesId: null, seriesPosition: null, themeOverride: null, dropCapsOverride: null, bodyFontOverride: null, headingFontOverride: null, sceneBreakOrnamentOverride: null }],
+    activeBookId: 'book-1',
+    viewMode: 'scroll',
+    deviceMode: 'print',
+    activePanel: 'chapters',
+    rawText: '',
+    isSaving: false,
+    lastSaved: 0,
+  } as AppState;
+}
+
+function seed(chapters: TestChapter[]) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(makeState(chapters)));
+}
+
+function renderPanel() {
+  return render(
+    <AppProvider>
+      <ChaptersPanel />
+    </AppProvider>
+  );
+}
+
+function renderedTitles(): string[] {
+  return screen
+    .getAllByRole('button', { name: /^Chapter (One|Two|Three|Four)$/ })
+    .map((el) => el.textContent ?? '');
+}
+
+beforeEach(() => {
+  seed(makeChapters());
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe('ChaptersPanel — word counts', () => {
+  const cases = [
+    { content: '', count: 0 },
+    { content: 'solo', count: 1 },
+    { content: words(500), count: 500 },
+    { content: 'one\ntwo three\n\nfour', count: 4 },
+  ];
+
+  cases.forEach(({ content, count }) => {
+    it(`shows Words: ${count}`, () => {
+      seed([{ id: 'c1', title: 'Chapter One', content, order: 0 }]);
+      renderPanel();
+      expect(screen.getByText(`Words: ${count}`)).toBeTruthy();
+    });
+  });
+});
+
+describe('ChaptersPanel — reading time', () => {
+  const cases = [
+    { count: 0, label: 'Less than 1 min read' },
+    { count: 1, label: '1 min read' },
+    { count: 250, label: '1 min read' },
+    { count: 251, label: '2 min read' },
+    { count: 500, label: '2 min read' },
+    { count: 501, label: '3 min read' },
+  ];
+
+  cases.forEach(({ count, label }) => {
+    it(`shows "${label}" for ${count} words`, () => {
+      seed([
+        {
+          id: 'c1',
+          title: 'Chapter One',
+          content: count === 0 ? '' : words(count),
+          order: 0,
+        },
+      ]);
+      renderPanel();
+      expect(screen.getByText(label)).toBeTruthy();
+    });
+  });
+});
+
+describe('ChaptersPanel — move controls', () => {
+  it('disables move-up on the first row and move-down on the last row', () => {
+    renderPanel();
+    expect((screen.getByLabelText('Move Chapter One up') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Move Chapter One down') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Move Chapter Four down') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Move Chapter Four up') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Move Chapter Two up') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Move Chapter Two down') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Move Chapter Three up') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Move Chapter Three down') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('moves a chapter up, swapping rendered order', () => {
+    renderPanel();
+    expect(renderedTitles()).toEqual([
+      'Chapter One',
+      'Chapter Two',
+      'Chapter Three',
+      'Chapter Four',
+    ]);
+    fireEvent.click(screen.getByLabelText('Move Chapter Three up'));
+    expect(renderedTitles()).toEqual([
+      'Chapter One',
+      'Chapter Three',
+      'Chapter Two',
+      'Chapter Four',
+    ]);
+  });
+
+  it('moves a chapter down, swapping rendered order', () => {
+    renderPanel();
+    fireEvent.click(screen.getByLabelText('Move Chapter Two down'));
+    expect(renderedTitles()).toEqual([
+      'Chapter One',
+      'Chapter Three',
+      'Chapter Two',
+      'Chapter Four',
+    ]);
+  });
+});
+
+describe('ChaptersPanel — include in table of contents', () => {
+  it('reflects includeInToc (false = unchecked, absent = checked) and toggles both ways', () => {
+    seed([
+      { id: 'c1', title: 'Chapter One', content: 'one', order: 0, includeInToc: false },
+      { id: 'c2', title: 'Chapter Two', content: 'two', order: 1 },
+    ]);
+    renderPanel();
+
+    const boxes = screen.getAllByLabelText('Include in table of contents') as HTMLInputElement[];
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]?.checked).toBe(false);
+    expect(boxes[1]?.checked).toBe(true);
+
+    fireEvent.click(boxes[0]!);
+    expect(
+      (screen.getAllByLabelText('Include in table of contents')[0] as HTMLInputElement).checked
+    ).toBe(true);
+
+    fireEvent.click(screen.getAllByLabelText('Include in table of contents')[1]!);
+    expect(
+      (screen.getAllByLabelText('Include in table of contents')[1] as HTMLInputElement).checked
+    ).toBe(false);
+  });
+});
+
+describe('ChaptersPanel — delete', () => {
+  it('removes the chapter row after confirming', () => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    renderPanel();
+    expect(screen.getByRole('button', { name: 'Chapter Two' })).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]!);
+
+    expect(screen.queryByRole('button', { name: 'Chapter Two' })).toBeNull();
+    expect(renderedTitles()).toEqual(['Chapter One', 'Chapter Three', 'Chapter Four']);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('isTocChapter', () => {
+  const base = { id: 'c1', title: 'Chapter One', content: 'text', order: 0 };
+
+  it('returns false when includeInToc is false', () => {
+    expect(isTocChapter({ ...base, includeInToc: false } as unknown as Chapter)).toBe(false);
+  });
+
+  it('returns true when includeInToc is true', () => {
+    expect(isTocChapter({ ...base, includeInToc: true } as unknown as Chapter)).toBe(true);
+  });
+
+  it('defaults to true when includeInToc is absent', () => {
+    expect(isTocChapter({ ...base } as unknown as Chapter)).toBe(true);
+  });
+});
+
+describe('buildEpub — TOC filtering', () => {
+  it('excludes includeInToc:false chapters from every TOC but keeps their chapter file', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const file = String(url).replace('/fonts/', '');
+        const buf = readFileSync(join(FONTS_DIR, file));
+        return new Response(buf as unknown as BodyInit, { status: 200 });
+      })
+    );
+
+    const chapters: TestChapter[] = [
+      { id: 'c1', title: 'Chapter One', content: 'first chapter body', order: 0 },
+      {
+        id: 'c2',
+        title: 'Chapter Two',
+        content: 'hidden chapter body',
+        order: 1,
+        includeInToc: false,
+      },
+      { id: 'c3', title: 'Chapter Three', content: 'third chapter body', order: 2 },
+    ];
+
+    const blob = await buildEpub(makeState(chapters));
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+
+    const toc = await zip.file('OEBPS/toc.xhtml')?.async('string');
+    const nav = await zip.file('OEBPS/nav.xhtml')?.async('string');
+    const ncx = await zip.file('OEBPS/toc.ncx')?.async('string');
+
+    expect(toc).toBeTruthy();
+    expect(nav).toBeTruthy();
+    expect(ncx).toBeTruthy();
+
+    for (const doc of [toc!, nav!, ncx!]) {
+      expect(doc).toContain('Chapter One');
+      expect(doc).toContain('Chapter Three');
+      expect(doc).not.toContain('Chapter Two');
+    }
+
+    // Positional numbering must not renumber the surviving entry.
+    expect(toc!).toContain('Chapter Three');
+
+    // Excluded chapters still export as chapter files.
+    expect(zip.file('OEBPS/chapter-2.xhtml')).not.toBeNull();
+
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('FindReplaceModal — through ManuscriptPanel', () => {
+  function renderManuscript() {
+    return render(
+      <AppProvider>
+        <ManuscriptPanel />
+      </AppProvider>
+    );
+  }
+
+  const roseChapters = (): TestChapter[] => [
+    { id: 'c1', title: 'Chapter One', content: 'A rose is a rose.', order: 0 },
+    { id: 'c2', title: 'Chapter Two', content: 'No flowers here.', order: 1 },
+    { id: 'c3', title: 'Chapter Three', content: 'rose ROSE Rose', order: 2 },
+  ];
+
+  const EMPTY_HELPER = 'Enter text to search across all chapter bodies.';
+  const NO_MATCHES =
+    'No matches found in chapter content. Check spelling, case sensitivity, or whole-word matching.';
+
+  it('shows the empty-query helper before anything is typed', () => {
+    seed(roseChapters());
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+
+    expect(screen.getByText(EMPTY_HELPER)).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: 'Replace This Match' })).toHaveLength(0);
+  });
+
+  it('groups case-insensitive matches under their chapter headings', () => {
+    seed(roseChapters());
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
+
+    expect(screen.getByText('5 matches')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Replace This Match' })).toHaveLength(5);
+    expect(screen.getAllByText('Chapter One').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Chapter Three').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Chapter Two')).toBeNull();
+    expect(screen.queryByText(/No flowers here/)).toBeNull();
+  });
+
+  it('shows the zero-results text and disables Replace All when nothing matches', () => {
+    seed(roseChapters());
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'tulip' } });
+
+    expect(screen.getByText(NO_MATCHES)).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: 'Replace This Match' })).toHaveLength(0);
+    const replaceAll = screen.getByRole('button', { name: 'Replace All' }) as HTMLButtonElement;
+    expect(replaceAll.disabled).toBe(true);
+  });
+
+  it('Match case narrows the results and unchecking widens them again', () => {
+    seed(roseChapters());
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Rose' } });
+    expect(screen.getByText('5 matches')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('Match case'));
+    expect(screen.getByText('1 match')).toBeTruthy();
+    expect(screen.queryByText('5 matches')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Replace This Match' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByLabelText('Match case'));
+    expect(screen.getByText('5 matches')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Replace This Match' })).toHaveLength(5);
+  });
+
+  it('Whole words only skips substring hits inside larger words', () => {
+    seed([{ id: 'c1', title: 'Chapter One', content: 'a rosebush bloomed', order: 0 }]);
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
+
+    fireEvent.click(screen.getByLabelText('Whole words only'));
+    expect(screen.getByText(NO_MATCHES)).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: 'Replace This Match' })).toHaveLength(0);
+
+    fireEvent.click(screen.getByLabelText('Whole words only'));
+    expect(screen.getByText('1 match')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Replace This Match' })).toHaveLength(1);
+  });
+
+  it('Replace All cancels cleanly, confirms every match, and Undo restores them', () => {
+    seed(roseChapters());
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
+    fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'lily' } });
+    expect(screen.getByText('5 matches')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace All' }));
+    expect(screen.getByText('Replace 5 matches across 2 chapters?')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('5 matches')).toBeTruthy();
+    expect(screen.queryByText(NO_MATCHES)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo Last Replace' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace All' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.getByText(NO_MATCHES)).toBeTruthy();
+    expect(screen.queryByText('5 matches')).toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'Replace This Match' })).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo Last Replace' }));
+    expect(screen.getByText('5 matches')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Replace This Match' })).toHaveLength(5);
+    expect(screen.getAllByText('Chapter One').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Chapter Three').length).toBeGreaterThan(0);
+  });
+
+  it('Replace This Match replaces a single hit and Undo brings it back', () => {
+    seed(roseChapters());
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
+    fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'lily' } });
+    expect(screen.getByText('5 matches')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo Last Replace' })).toBeNull();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Replace This Match' })[0]!);
+    expect(screen.getByText('4 matches')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Replace This Match' })).toHaveLength(4);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo Last Replace' }));
+    expect(screen.getByText('5 matches')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Replace This Match' })).toHaveLength(5);
+  });
+
+  it('closing the modal clears the query so reopening starts fresh', () => {
+    seed(roseChapters());
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
+    expect(screen.getByText('5 matches')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Close'));
+    expect(screen.queryByLabelText('Find')).toBeNull();
+    expect(screen.queryByText('5 matches')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    expect(screen.getByText(EMPTY_HELPER)).toBeTruthy();
+    expect((screen.getByLabelText('Find') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText('5 matches')).toBeNull();
+  });
+
+  it('case-sensitive Replace All confirms with the literal plural wording', () => {
+    seed(roseChapters());
+    renderManuscript();
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Rose' } });
+    fireEvent.click(screen.getByLabelText('Match case'));
+    fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'lily' } });
+    expect(screen.getByText('1 match')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace All' }));
+    expect(screen.getByText('Replace 1 matches across 1 chapters?')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.getByText(NO_MATCHES)).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: 'Replace This Match' })).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Undo Last Replace' })).toBeTruthy();
+  });
+});

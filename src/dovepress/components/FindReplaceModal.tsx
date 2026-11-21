@@ -1,0 +1,275 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { findInChapters, replaceInChapters, type SearchMatch } from '../manuscriptSearch';
+import { useAppState, useAppDispatch } from '../store';
+
+type Chapters = ReturnType<typeof useAppState>['chapters'];
+
+interface FindReplaceModalProps {
+  onClose: () => void;
+}
+
+interface MatchRow {
+  match: SearchMatch;
+  index: number;
+}
+
+const FIELD_CLASS =
+  'w-full border border-black rounded-none bg-white text-black text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black';
+
+const SOLID_BUTTON_CLASS =
+  'border border-black rounded-none bg-black text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black';
+
+const OUTLINE_BUTTON_CLASS =
+  'border border-black rounded-none bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black';
+
+function excerptFor(content: string, start: number, end: number): string {
+  const from = Math.max(0, start - 30);
+  const to = Math.min(content.length, end + 30);
+  const before = from > 0 ? '…' : '';
+  const after = to < content.length ? '…' : '';
+  return before + content.slice(from, to) + after;
+}
+
+const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
+  const state = useAppState();
+  const dispatch = useAppDispatch();
+
+  const [query, setQuery] = useState('');
+  const [replacement, setReplacement] = useState('');
+  const [matchCase, setMatchCase] = useState(false);
+  const [wholeWords, setWholeWords] = useState(false);
+  const [confirmingReplaceAll, setConfirmingReplaceAll] = useState(false);
+  const [lastReplace, setLastReplace] = useState<{ chapters: Chapters; count: number } | null>(
+    null
+  );
+
+  const matches: SearchMatch[] =
+    query === ''
+      ? []
+      : findInChapters(state.chapters, query, {
+          caseSensitive: matchCase,
+          wholeWord: wholeWords,
+        });
+
+  const matchCount = matches.length;
+  const chapterCount = new Set(matches.map((m) => m.chapterId)).size;
+
+  const rows: MatchRow[] = matches.map((match, index) => ({ match, index }));
+  const groups = state.chapters
+    .map((chapter) => ({
+      chapter,
+      rows: rows.filter((row) => row.match.chapterId === chapter.id),
+    }))
+    .filter((group) => group.rows.length > 0);
+
+  const handleReplaceAll = () => {
+    if (matchCount === 0) return;
+
+    const snapshot = state.chapters.map((ch) => ({ ...ch }));
+    const result = replaceInChapters(state.chapters, query, replacement, {
+      caseSensitive: matchCase,
+      wholeWord: wholeWords,
+      replaceAll: true,
+    });
+
+    dispatch({ type: 'SET_CHAPTERS', payload: result.chapters });
+    toast.success(
+      `Replaced ${result.replacements} matches across ${result.affectedChapterIds.length} chapters.`
+    );
+    setConfirmingReplaceAll(false);
+    setLastReplace({ chapters: snapshot, count: result.replacements });
+  };
+
+  const handleReplaceOne = (targetMatch: number) => {
+    const snapshot = state.chapters.map((ch) => ({ ...ch }));
+    const result = replaceInChapters(state.chapters, query, replacement, {
+      caseSensitive: matchCase,
+      wholeWord: wholeWords,
+      replaceAll: false,
+      targetMatch,
+    });
+
+    dispatch({ type: 'SET_CHAPTERS', payload: result.chapters });
+    toast.success('Replaced 1 match across 1 chapter.');
+    setConfirmingReplaceAll(false);
+    setLastReplace({ chapters: snapshot, count: result.replacements });
+  };
+
+  const handleUndo = () => {
+    if (!lastReplace) return;
+    dispatch({ type: 'SET_CHAPTERS', payload: lastReplace.chapters });
+    setLastReplace(null);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Find & Replace"
+        className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white border border-black rounded-none text-black font-sans text-[15px]"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-black p-4">
+          <h2 className="text-[16px] font-bold text-black">Find &amp; Replace</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="border border-black rounded-none bg-white text-black text-[15px] font-bold px-2 py-1 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto flex flex-col gap-3 p-4">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="find-replace-query" className="text-[15px] font-bold text-black">
+              Find
+            </label>
+            <input
+              id="find-replace-query"
+              type="text"
+              value={query}
+              placeholder="Text to find"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setConfirmingReplaceAll(false);
+              }}
+              className={FIELD_CLASS}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="find-replace-replacement" className="text-[15px] font-bold text-black">
+              Replace with
+            </label>
+            <input
+              id="find-replace-replacement"
+              type="text"
+              value={replacement}
+              placeholder="Replacement text"
+              onChange={(e) => setReplacement(e.target.value)}
+              className={FIELD_CLASS}
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-[15px] text-black">
+            <input
+              type="checkbox"
+              checked={matchCase}
+              onChange={(e) => {
+                setMatchCase(e.target.checked);
+                setConfirmingReplaceAll(false);
+              }}
+              className="h-4 w-4 rounded-none border border-black accent-black"
+            />
+            <span>Match case</span>
+          </label>
+
+          <label className="flex items-center gap-2 text-[15px] text-black">
+            <input
+              type="checkbox"
+              checked={wholeWords}
+              onChange={(e) => {
+                setWholeWords(e.target.checked);
+                setConfirmingReplaceAll(false);
+              }}
+              className="h-4 w-4 rounded-none border border-black accent-black"
+            />
+            <span>Whole words only</span>
+          </label>
+
+          {query === '' && (
+            <p className="text-[15px] text-black">
+              Enter text to search across all chapter bodies.
+            </p>
+          )}
+
+          {query !== '' && matchCount === 0 && (
+            <p className="text-[15px] text-black">
+              No matches found in chapter content. Check spelling, case sensitivity, or whole-word
+              matching.
+            </p>
+          )}
+
+          {query !== '' && matchCount > 0 && (
+            <div className="flex flex-col gap-3">
+              <p className="text-[15px] font-bold text-black">
+                {matchCount} match{matchCount === 1 ? '' : 'es'}
+              </p>
+
+              {groups.map((group) => (
+                <div key={group.chapter.id} className="flex flex-col gap-2">
+                  <h3 className="text-[15px] font-bold text-black">{group.chapter.title}</h3>
+                  {group.rows.map((row) => (
+                    <div
+                      key={`${row.match.chapterId}-${row.match.start}-${row.index}`}
+                      className="flex flex-col gap-2 border border-black rounded-none bg-white p-2"
+                    >
+                      <p className="text-[15px] text-black break-words">
+                        {excerptFor(group.chapter.content, row.match.start, row.match.end)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleReplaceOne(row.index)}
+                        className={OUTLINE_BUTTON_CLASS}
+                      >
+                        Replace This Match
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {confirmingReplaceAll && matchCount > 0 && (
+            <div className="flex flex-col gap-2 border border-black rounded-none bg-white p-3">
+              <p className="text-[15px] font-bold text-black">
+                Replace {matchCount} matches across {chapterCount} chapters?
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleReplaceAll}
+                  className={'flex-1 ' + SOLID_BUTTON_CLASS}
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReplaceAll(false)}
+                  className={'flex-1 ' + OUTLINE_BUTTON_CLASS}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2 border-t border-black p-4">
+          <button
+            type="button"
+            onClick={() => setConfirmingReplaceAll(true)}
+            disabled={matchCount === 0}
+            className={SOLID_BUTTON_CLASS}
+          >
+            Replace All
+          </button>
+          {lastReplace !== null && (
+            <button type="button" onClick={handleUndo} className={OUTLINE_BUTTON_CLASS}>
+              Undo Last Replace
+            </button>
+          )}
+          <button type="button" onClick={onClose} className={OUTLINE_BUTTON_CLASS}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default FindReplaceModal;
