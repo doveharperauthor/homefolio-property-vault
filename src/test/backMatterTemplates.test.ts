@@ -89,28 +89,46 @@ describe('pre-built back matter templates', () => {
     expect(page.placement).toBe('back');
     expect(page.id).toBe('also-by-author');
     expect(page.label).toBe('Also by Jane Doe');
-    expect(page.value).toContain('### The Saga');
-    expect(page.value).toContain('- Book One');
-    expect(page.value).toContain('- Book Two');
-    expect(page.value).toContain('### Standalone');
-    expect(page.value).toContain('- Solo');
+    expect(page.value).toBe('### The Saga\n- Book One\n- Book Two\n\n### Standalone\n- Solo');
   });
 
   it('builds a newsletter page with a real markdown link', () => {
     const page = createNewsletterPage('Jane Doe', 'Get a free story.', 'https://example.com/news');
     expect(page.placement).toBe('back');
     expect(page.id).toBe('newsletter-magnet');
-    expect(page.value).toContain('# Free Bonus Story');
-    expect(page.value).toContain('Get a free story.');
-    expect(page.value).toContain('[Tap here to get your free book](https://example.com/news)');
+    const link = '[Tap here to get your free book](https://example.com/news)';
+    const authorLine =
+      "Join Jane Doe's mailing list and the bonus story is yours — new releases, free reads, and nothing else.";
+    expect(page.label).toBe('Free Bonus Story');
+    expect(page.value).toBe(
+      ['# Free Bonus Story', '', 'Get a free story.', '', authorLine, '', link].join('\n'),
+    );
+
+    // Blank hook must fall back to real default copy, keeping author + link intact.
+    const fallback = createNewsletterPage('Jane Doe', '   ', 'https://example.com/news');
+    const lines = fallback.value.split('\n');
+    expect(lines[0]).toBe('# Free Bonus Story');
+    expect(lines[1]).toBe('');
+    expect(lines[2]!.trim()).not.toBe('');
+    expect(lines[2]).not.toBe('Get a free story.');
+    expect(lines.slice(3)).toEqual(['', authorLine, '', link]);
+    expect(fallback.label).toBe(page.label);
   });
 
   it('builds a review request page with the title and a real markdown link', () => {
     const page = createReviewPromptPage('My Novel', 'https://example.com/review');
     expect(page.placement).toBe('back');
     expect(page.id).toBe('review-request');
-    expect(page.value).toContain('My Novel');
-    expect(page.value).toContain('[Leave a review on Amazon](https://example.com/review)');
+    expect(page.label).toBe('A Note from the Author');
+    expect(page.value).toBe(
+      [
+        'Thank you for reading My Novel. If you enjoyed it, a quick review would mean the world to me.',
+        '',
+        'Independent authors live and die by reader reviews. Even a sentence or two helps other readers find this book, and it helps me keep writing the next one.',
+        '',
+        '[Leave a review on Amazon](https://example.com/review)',
+      ].join('\n'),
+    );
   });
 
   it('resolves template ids through matterPages and orderedMatter', () => {
@@ -120,12 +138,18 @@ describe('pre-built back matter templates', () => {
     const fm = makeFrontMatter([also, news, review]);
 
     const pages = matterPages(fm);
-    for (const id of ['also-by-author', 'newsletter-magnet', 'review-request']) {
-      const page = pages.find((p) => p.id === id);
+    for (const tpl of [also, news, review]) {
+      const page = pages.find((p) => p.id === tpl.id);
       expect(page).toBeDefined();
       expect(page!.placement).toBe('back');
-      expect(page!.value.trim()).not.toBe('');
+      expect(page!.label).toBe(tpl.label);
+      expect(page!.value).toBe(tpl.value);
     }
+    expect(pages.filter((p) => p.placement === 'back').map((p) => p.id)).toEqual([
+      'also-by-author',
+      'newsletter-magnet',
+      'review-request',
+    ]);
 
     expect(orderedMatter(fm).back.map((p) => p.id)).toEqual(['also-by-author', 'newsletter-magnet', 'review-request']);
   });
@@ -134,13 +158,42 @@ describe('pre-built back matter templates', () => {
     const news = createNewsletterPage('Jane Doe', 'Get a free story.', 'https://example.com/news');
     const state = makeState(makeFrontMatter([news]));
     const zip = await openZip(await buildEpub(state));
-    const names = Object.keys(zip.files).filter((n) => /matter-[^/]*\.xhtml$/.test(n));
-    expect(names.length).toBeGreaterThan(0);
-    let found = false;
-    for (const name of names) {
-      const text = await zip.file(name)!.async('text');
-      if (text.includes('<a href="https://example.com/news">')) found = true;
+    const opf = await zip.file('OEBPS/content.opf')!.async('text');
+    const hrefById = new Map<string, string>();
+    for (const m of opf.matchAll(/<item\b[^>]*>/g)) {
+      const id = /\bid="([^"]+)"/.exec(m[0])?.[1];
+      const href = /\bhref="([^"]+)"/.exec(m[0])?.[1];
+      if (id && href) hrefById.set(id, href);
     }
-    expect(found).toBe(true);
+    const spineHrefs = [...opf.matchAll(/<itemref\b[^>]*\bidref="([^"]+)"/g)].map(
+      (m) => hrefById.get(m[1]!)!,
+    );
+    const matterHrefs = spineHrefs.filter((h) => /^matter-\d+\.xhtml$/.test(h));
+    expect(matterHrefs.length).toBeGreaterThan(0);
+
+    const docs = await Promise.all(
+      matterHrefs.map(async (href) => ({
+        href,
+        text: await zip.file('OEBPS/' + href)!.async('text'),
+      })),
+    );
+    const heading = '<h2>' + news.label + '</h2>';
+    const matches = docs.filter((d) => d.text.includes(heading));
+    expect(matches).toHaveLength(1);
+    const doc = matches[0]!;
+
+    // Back matter: the newsletter document is the last matter file in the spine.
+    expect(matterHrefs[matterHrefs.length - 1]).toBe(doc.href);
+    expect(doc.text).toContain('<p>Get a free story.</p>');
+    const anchor = '<a href="https://example.com/news">Tap here to get your free book</a>';
+    expect(doc.text).toContain(anchor);
+    expect(doc.text.split(anchor)).toHaveLength(2);
+
+    for (const other of docs) {
+      if (other.href === doc.href) continue;
+      expect(other.text).not.toContain('https://example.com/news');
+      expect(other.text).not.toContain('Get a free story.');
+      expect(other.text).not.toContain(heading);
+    }
   });
 });

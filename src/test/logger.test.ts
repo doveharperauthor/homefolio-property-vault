@@ -3,6 +3,7 @@ import {
   DiagnosticLogger,
   logger,
   MAX_LOG_ENTRIES,
+  type DiagnosticReport,
   type DiagnosticState,
   type LogEntry,
 } from '../dovepress/logger';
@@ -151,12 +152,21 @@ describe('generateDiagnosticReport', () => {
     expect(report.app.name).toBe('DovePress');
     expect(report.app.version).toBe('1.0.0');
     expect(typeof report.app.timestamp).toBe('string');
-    expect(report.environment).toBeTypeOf('object');
-    expect(report.environment).not.toBeNull();
-    expect('userAgent' in report.environment).toBe(true);
-    expect('viewport' in report.environment).toBe(true);
-    expect(report.environment.storageQuotaEstimate === null ||
-      typeof report.environment.storageQuotaEstimate === 'object').toBe(true);
+    const env = report.environment;
+    expect(env.userAgent).toBe(navigator.userAgent);
+    expect(env.userAgent).toContain('jsdom');
+    expect(env.platform).toBe(navigator.platform);
+    expect(env.language).toBe(navigator.language);
+    expect(env.language).toBe('en-US');
+    expect(env.onlineStatus).toBe(true);
+    expect(env.onlineStatus).toBe(navigator.onLine);
+    expect(env.viewport).toEqual({ width: 1024, height: 768 });
+    expect(env.viewport).toEqual({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+    // jsdom has no navigator.storage, so the quota probe can never resolve.
+    expect(env.storageQuotaEstimate).toBeNull();
     expect('manuscriptSummary' in report).toBe(false);
     expect(report.recentLogs).toHaveLength(100);
     expect(report.recentLogs[0]!.message).toBe('log-51');
@@ -223,44 +233,78 @@ describe('downloadDiagnosticReport', () => {
   afterEach(() => {
     urlApi.createObjectURL = originalCreate;
     urlApi.revokeObjectURL = originalRevoke;
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
   it('creates a JSON Blob download with a filesystem-safe filename', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2024-05-06T07:08:09.123Z'));
+    const expectedFilename = 'dovepress-diagnostic-2024-05-06T07-08-09-123Z.json';
+
     logger.info('APP', 'before download');
-    const clickSpy = vi
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => {});
-    const createSpy = vi.spyOn(document, 'createElement');
+
+    // Observe the real click on the real anchor; do not stub click().
+    const clicked: { download: string | null; href: string; inDocument: boolean }[] = [];
+    const onClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLAnchorElement) {
+        clicked.push({
+          download: target.getAttribute('download'),
+          href: target.getAttribute('href') ?? '',
+          inDocument: target.parentNode === document.body,
+        });
+      }
+      event.preventDefault(); // stop jsdom from attempting a real navigation
+    };
+    document.addEventListener('click', onClick, true);
 
     const filename = logger.downloadDiagnosticReport(makeState());
 
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:dovepress-mock');
-    expect(clickSpy).toHaveBeenCalledTimes(1);
+    document.removeEventListener('click', onClick, true);
 
-    const anchor = createSpy.mock.results
-      .map((result) => result.value)
-      .find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement);
-    expect(anchor).toBeDefined();
-    expect(anchor?.getAttribute('download')).toBe(filename);
-    expect(anchor?.getAttribute('href')).toBe('blob:dovepress-mock');
-    expect(anchor?.parentNode).toBeNull();
+    expect(filename).toBe(expectedFilename);
 
-    expect(filename ?? '').toMatch(/^dovepress-diagnostic-.+\.json$/);
-    expect(filename ?? '').not.toContain(':');
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0]).toEqual({
+      download: expectedFilename,
+      href: 'blob:dovepress-mock',
+      inDocument: true,
+    });
+    // the temporary anchor is removed from the document afterwards
+    expect(document.querySelectorAll('a[download]')).toHaveLength(0);
 
-    expect(capturedBlob).not.toBeNull();
+    expect(capturedBlob).toBeInstanceOf(Blob);
+    expect((capturedBlob as unknown as Blob).type).toBe('application/json');
     const text = await blobText(capturedBlob as unknown as Blob);
-    const parsed = JSON.parse(text) as {
-      app: { name: string };
-      manuscriptSummary?: { chapterCount: number; wordCount: number };
-      recentLogs: LogEntry[];
-    };
-    expect(parsed.app.name).toBe('DovePress');
-    expect(parsed.manuscriptSummary?.chapterCount).toBe(2);
-    expect(parsed.manuscriptSummary?.wordCount).toBe(7);
+    const parsed = JSON.parse(text) as DiagnosticReport;
+    expect(parsed.app).toEqual({
+      name: 'DovePress',
+      version: '1.0.0',
+      timestamp: '2024-05-06T07:08:09.123Z',
+    });
+    expect(parsed.manuscriptSummary).toEqual({
+      chapterCount: 2,
+      wordCount: 7,
+      title: 'The Test Book',
+      themeId: 'classic-serif',
+      frontMatterCustomFieldCount: 2,
+      backMatterCustomFieldCount: 1,
+    });
+    expect(parsed.environment.userAgent).toBe(navigator.userAgent);
+    expect(parsed.environment.onlineStatus).toBe(navigator.onLine);
+    expect(parsed.environment.viewport).toEqual({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
     expect(parsed.recentLogs).toHaveLength(1);
-    expect(parsed.recentLogs[0]!.message).toBe('before download');
+    expect(parsed.recentLogs[0]).toEqual({
+      id: expect.stringMatching(/^log-\d+$/),
+      timestamp: Date.parse('2024-05-06T07:08:09.123Z'),
+      isoTime: '2024-05-06T07:08:09.123Z',
+      level: 'INFO',
+      subsystem: 'APP',
+      message: 'before download',
+    });
   });
 });

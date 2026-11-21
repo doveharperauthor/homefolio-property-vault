@@ -104,11 +104,13 @@ describe('DovePress edge cases', () => {
 
   it('falls back to a single Chapter 1 for headingless text, and to nothing for empty text', () => {
     const plain = 'This is a plain paragraph with several words but no headings at all.';
-    const result = detectChaptersWithFallback(plain);
+    const result = detectChaptersWithFallback('\n\n   ' + plain + '   \n\n');
     expect(result.usedFallback).toBe(true);
     expect(result.chapters).toHaveLength(1);
     expect(result.chapters[0]?.id).toBe('ch-1');
     expect(result.chapters[0]?.title).toBe('Chapter 1');
+    expect(result.chapters[0]?.content).toBe(plain);
+    expect(result.chapters[0]?.order).toBe(0);
 
     const empty = detectChaptersWithFallback('');
     expect(empty.chapters).toEqual([]);
@@ -122,12 +124,33 @@ describe('DovePress edge cases', () => {
     expectCode(err, 'ERR_EXPORT_NO_CONTENT');
   });
 
-  it('refuses PDF export when margins consume the page, and EPUB export with no chapters', async () => {
-    // 6x9 page width = 432pt; 432 - (108 + 252) = 72pt of content width.
+  it('refuses PDF export at the margin limit, naming the page width and total margin', async () => {
+    // 6x9 page width = 432pt; guard trips when 432 - (108 + gutter) <= 72.
     const state = setVerifyTheme(makeState(), { gutterMargin: 252 });
     const pdfErr = await captureError(() => buildPdf(state, '6x9'));
     expectCode(pdfErr, 'ERR_EXPORT_MARGIN_OVERFLOW');
+    expect((pdfErr as AppError).message).toContain('432');
+    expect((pdfErr as AppError).message).toContain('360');
+  });
 
+  it('rejects a gutter one point past the limit and names the offending total', async () => {
+    const over = setVerifyTheme(makeState(), { gutterMargin: 253 });
+    const err = await captureError(() => buildPdf(over, '6x9'));
+    expectCode(err, 'ERR_EXPORT_MARGIN_OVERFLOW');
+    expect((err as AppError).message).toContain('432');
+    expect((err as AppError).message).toContain('361');
+  });
+
+  it('exports a real PDF one point below the margin limit', async () => {
+    const under = setVerifyTheme(makeState(), { gutterMargin: 251 });
+    const result = await buildPdf(under, '6x9');
+    expect(result.blob.type).toBe('application/pdf');
+    expect(result.blob.size).toBeGreaterThan(0);
+    expect(result.pageCount).toBeGreaterThan(0);
+    expect(result.fontsEmbedded).toEqual(['Merriweather', 'Playfair Display']);
+  });
+
+  it('refuses EPUB export with no chapters (ERR_EXPORT_NO_CONTENT)', async () => {
     const epubState = makeState();
     epubState.chapters = [];
     const epubErr = await captureError(() => buildEpub(epubState));

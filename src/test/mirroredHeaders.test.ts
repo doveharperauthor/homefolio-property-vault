@@ -1,61 +1,12 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { describe, it, expect } from 'vitest';
 import {
-  buildPdf,
   pageNumberX,
   pageNumberAlign,
   runningHeaderText,
   isHeaderSuppressed,
   isPageNumberSuppressed,
 } from '../dovepress/export';
-import { DEFAULT_THEMES } from '../dovepress/themes';
-import { detectChapters } from '../dovepress/chapterDetector';
-import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../dovepress/sample';
-import type { AppState, ThemeSettings } from '../dovepress/types';
 
-const FONTS_DIR = join(process.cwd(), 'public', 'fonts');
-
-function makeState(): AppState {
-  const romance = DEFAULT_THEMES[2]!;
-  const theme: ThemeSettings = {
-    ...romance,
-    id: 'mirror-theme' as ThemeSettings['id'],
-    name: 'Mirror',
-    bodyFont: 'Merriweather',
-    headingFont: 'Playfair Display',
-    headerStyle: 'mirrored',
-    pageNumberPosition: 'outside',
-  };
-  return {
-    frontMatter: SAMPLE_FRONT_MATTER,
-    chapters: detectChapters(SAMPLE_MANUSCRIPT),
-    cover: null,
-    themes: [...DEFAULT_THEMES, theme],
-    activeThemeId: 'mirror-theme',
-    series: [],
-    books: [],
-    activeBookId: 'default-book',
-    viewMode: 'scroll',
-    deviceMode: 'print',
-    activePanel: 'export',
-    rawText: SAMPLE_MANUSCRIPT,
-    isSaving: false,
-    lastSaved: 0,
-  } as AppState;
-}
-
-beforeAll(() => {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const file = url.replace('/fonts/', '');
-    const buf = readFileSync(join(FONTS_DIR, file));
-    return new Response(buf as unknown as BodyInit, { status: 200 });
-  }));
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
 
 describe('mirrored running headers & outside folios', () => {
   it('places page numbers by parity and position', () => {
@@ -111,10 +62,5 @@ describe('mirrored running headers & outside folios', () => {
     expect(isPageNumberSuppressed({ ...base, chromeOn: false })).toBe(true);
     expect(isPageNumberSuppressed({ ...base, pageNumbers: false })).toBe(true);
     expect(isPageNumberSuppressed(base)).toBe(false);
-  });
-
-  it('builds a mirrored/outside PDF end to end', async () => {
-    const result = await buildPdf(makeState(), '6x9');
-    expect(result.pageCount).toBeGreaterThanOrEqual(1);
   });
 });

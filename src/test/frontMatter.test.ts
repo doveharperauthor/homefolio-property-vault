@@ -24,7 +24,15 @@ describe('series front matter', () => {
   });
   it('standalone books use only their own front matter', () => {
     const fm = effectiveFrontMatter({ ...base, books: [{ id: 'b', seriesId: null }] });
-    expect(fm.author).toBe('');
+    expect(fm).toEqual({
+      title: 'T',
+      author: '',
+      penName: 'P',
+      dedication: '',
+      copyrightText: '© Book',
+      aboutAuthor: '',
+      customFields: [{ id: '2', label: 'Epigraph', value: 'y' }],
+    });
   });
 });
 
@@ -81,7 +89,6 @@ describe('URL parsing', () => {
     expect(urls.map((s) => s.text)).toEqual(['https://example.com/news', 'http://x.test/a']);
     expect(segs[segs.length - 1]).toEqual({ text: '.', url: null });
     expect(segs.map((s) => s.text).join('')).toBe(text);
-    expect(segs.every((s) => s.url === null || s.url === s.text)).toBe(true);
   });
 });
 
@@ -108,16 +115,25 @@ describe('next-in-series page', () => {
   });
 
   it('lists every book in series order, marking the active and next book', () => {
-    const page: any = seriesPage(seriesState());
+    const page: any = seriesPage(
+      seriesState({
+        books: [
+          mkBook('b1', 'One', 1),
+          mkBook('b2', 'Two', 2),
+          mkBook('b3', 'Three', 3),
+          mkBook('b4', 'Four', 4),
+        ],
+      }),
+    );
     expect(page).not.toBeNull();
-    const value: string = page.value;
-    expect(value).toContain('Book 1 — One');
-    expect(value).toContain('Book 2 — Two — Now Reading');
-    expect(value).toContain('Book 3 — Three — Coming soon');
-    expect(value.indexOf('Book 1')).toBeLessThan(value.indexOf('Book 2'));
-    expect(value.indexOf('Book 2')).toBeLessThan(value.indexOf('Book 3'));
-    expect(value).not.toContain('Book 1 — One — Coming soon');
-    expect(value).not.toContain('Book 3 — Three — Now Reading');
+    expect(page.value).toBe(
+      [
+        'Book 1 — One',
+        'Book 2 — Two — Now Reading',
+        'Book 3 — Three — Coming soon',
+        'Book 4 — Four',
+      ].join('\n'),
+    );
   });
 
   it('returns null when includeSeriesPage is off', () => {

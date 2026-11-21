@@ -22,61 +22,30 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import JSZip from 'jszip';
-import { detectChapters } from '../dovepress/chapterDetector';
+import {
+  detectChapters,
+  detectSceneBreaks,
+  isSceneBreakLine,
+  parseDocx,
+  parseRtf,
+  parseManuscriptFile,
+  parseMarkdownFile,
+  parseTextFile,
+  parseHtmlFile,
+} from '../dovepress/chapterDetector';
+import { parseInlineFormatting, markdownToHtmlInline } from '../dovepress/markdownInline';
+import { plainTitle } from '../dovepress/chapterFormat';
+import {
+  AppError,
+  ERR_IMPORT_ENCRYPTED_FILE,
+  ERR_IMPORT_INVALID_FORMAT,
+} from '../dovepress/errors';
 import { SAMPLE_FRONT_MATTER } from '../dovepress/sample';
 import { DEFAULT_THEMES } from '../dovepress/themes';
-import { buildEpub, buildPdf } from '../dovepress/export';
+import { buildEpub, buildPdf, renderStyledParagraphs } from '../dovepress/export';
 import type { AppState } from '../dovepress/types';
 
 const FONTS_DIR = join(process.cwd(), 'public', 'fonts');
-
-type AnyFn = (...args: any[]) => any;
-
-const MODULE_SPECS = [
-  '../dovepress/chapterFormat',
-  '../dovepress/fileImport',
-  '../dovepress/fileImports',
-  '../dovepress/importers',
-  '../dovepress/import',
-  '../dovepress/imports',
-  '../dovepress/inlineFormat',
-  '../dovepress/inlineFormatting',
-  '../dovepress/markdown',
-  '../dovepress/markdownInline',
-  '../dovepress/chapterDetector',
-  '../dovepress/rtf',
-  '../dovepress/rtfReader',
-  '../dovepress/docx',
-  '../dovepress/export',
-  '../dovepress/formatting',
-  '../dovepress/parsers',
-  '../dovepress/parse',
-  '../dovepress/utils',
-];
-
-const moduleCache = new Map<string, Record<string, unknown> | null>();
-
-async function loadModule(spec: string): Promise<Record<string, unknown> | null> {
-  if (moduleCache.has(spec)) return moduleCache.get(spec) ?? null;
-  let mod: Record<string, unknown> | null = null;
-  try {
-    mod = (await import(/* @vite-ignore */ spec)) as Record<string, unknown>;
-  } catch {
-    mod = null;
-  }
-  moduleCache.set(spec, mod);
-  return mod;
-}
-
-/** Resolve an export by name across the dovepress modules. */
-async function api(name: string): Promise<AnyFn> {
-  for (const spec of MODULE_SPECS) {
-    const mod = await loadModule(spec);
-    const fn = mod ? mod[name] : undefined;
-    if (typeof fn === 'function') return fn as AnyFn;
-  }
-  throw new Error(`Expected export "${name}" was not found in any dovepress module`);
-}
 
 // ---------------------------------------------------------------------------
 // environment helpers
@@ -114,115 +83,13 @@ async function openZip(out: unknown): Promise<JSZip> {
   throw new Error('Unsupported export output shape');
 }
 
-/** Normalise whatever an importer hands back into Markdown text. */
-function toText(out: unknown): string {
-  if (typeof out === 'string') return out;
-  if (typeof out === 'object' && out !== null) {
-    const rec = out as Record<string, unknown>;
-    for (const key of ['markdown', 'text', 'content', 'rawText', 'body', 'value']) {
-      const v = rec[key];
-      if (typeof v === 'string') return v;
-    }
-  }
-  return '';
-}
-
-/**
- * Call an importer with the first argument shape that yields output matching
- * `probe` (File vs. raw string vs. bytes). Returns the last output so a mismatch
- * is reported by the assertion rather than swallowed here.
- */
-async function callWithShapes(fn: AnyFn, args: unknown[], probe?: RegExp): Promise<string> {
-  let last = '';
-  let firstError: unknown = null;
-  for (const arg of args) {
-    try {
-      const out = toText(await fn(arg));
-      last = out;
-      if (!probe || probe.test(out)) return out;
-    } catch (err) {
-      if (firstError === null) firstError = err;
-    }
-  }
-  if (last === '' && firstError !== null) throw firstError;
-  return last;
-}
 
 function textFile(name: string, text: string, type = 'text/plain'): File {
   return new File([text], name, { type });
 }
 
-function chapterText(ch: unknown): string {
-  const rec = ch as Record<string, unknown>;
-  for (const key of ['content', 'text', 'body', 'markdown', 'rawText']) {
-    const v = rec[key];
-    if (typeof v === 'string') return v;
-  }
-  return '';
-}
 
-function chapterField(ch: unknown, keys: string[]): string {
-  const rec = ch as Record<string, unknown>;
-  for (const key of keys) {
-    const v = rec[key];
-    if (typeof v === 'string') return v;
-  }
-  return '';
-}
 
-// ---------------------------------------------------------------------------
-// inline span normalisation
-// ---------------------------------------------------------------------------
-
-type Span = { text: string; bold: boolean; italic: boolean };
-
-function truthy(v: unknown): boolean {
-  return v === true;
-}
-
-function normalizeSpans(raw: unknown): Span[] {
-  let arr: unknown[] = [];
-  if (Array.isArray(raw)) arr = raw;
-  else if (typeof raw === 'object' && raw !== null) {
-    const rec = raw as Record<string, unknown>;
-    if (Array.isArray(rec['spans'])) arr = rec['spans'] as unknown[];
-    else if (Array.isArray(rec['tokens'])) arr = rec['tokens'] as unknown[];
-  }
-  const out: Span[] = [];
-  const push = (span: Span) => {
-    if (span.text === '') return;
-    const prev = out[out.length - 1];
-    if (prev && prev.bold === span.bold && prev.italic === span.italic) {
-      prev.text += span.text;
-      return;
-    }
-    out.push({ ...span });
-  };
-  for (const item of arr) {
-    if (typeof item === 'string') {
-      push({ text: item, bold: false, italic: false });
-      continue;
-    }
-    if (typeof item !== 'object' || item === null) continue;
-    const s = item as Record<string, unknown>;
-    const text = String(s['text'] ?? s['content'] ?? s['value'] ?? '');
-    const style = String(s['style'] ?? s['kind'] ?? s['type'] ?? s['format'] ?? '').toLowerCase();
-    const marks = Array.isArray(s['marks']) ? (s['marks'] as unknown[]).map((m) => String(m)) : [];
-    const bold =
-      truthy(s['bold']) || truthy(s['b']) || style.includes('bold') || style === 'strong' || marks.includes('bold');
-    const italic =
-      truthy(s['italic']) || truthy(s['i']) ||
-      style.includes('italic') || style.includes('oblique') || style === 'em' || marks.includes('italic');
-    push({ text, bold, italic });
-  }
-  return out;
-}
-
-function spanFor(spans: Span[], needle: string): Span {
-  const found = spans.find((s) => s.text.includes(needle));
-  if (!found) throw new Error(`No span containing "${needle}" in ${JSON.stringify(spans)}`);
-  return found;
-}
 
 // ---------------------------------------------------------------------------
 // fixtures
@@ -351,23 +218,16 @@ afterAll(() => {
 
 describe('1. DOCX import', () => {
   it('converts w:i / w:b runs into *italic* / **bold** Markdown', async () => {
-    const parseDocx = await api('parseDocx');
     const file = await makeDocxFile();
-    const md = await callWithShapes(parseDocx, [file, await blobToArrayBuffer(file)], /I must leave/);
-    expect(md).toMatch(/\*I must leave\*/);
-    expect(md).toMatch(/\*\*he\*\*/);
-    expect(md).toContain('She thought,');
-    expect(md).not.toContain('<w:');
-    expect(md).not.toContain('<em>');
-    expect(md).not.toContain('<strong>');
+    const md = await parseDocx(file);
+    expect(md).toBe('She thought, *I must leave*, but **he** refused.');
   }, 60000);
 
   it('parseManuscriptFile routes .docx through the DOCX reader', async () => {
-    const parseManuscriptFile = await api('parseManuscriptFile');
     const file = await makeDocxFile();
-    const md = toText(await parseManuscriptFile(file));
-    expect(md).toMatch(/\*I must leave\*/);
-    expect(md).toMatch(/\*\*he\*\*/);
+    const parsed = await parseManuscriptFile(file);
+    expect(parsed.format).toBe('DOCX');
+    expect(parsed.markdown).toBe('She thought, *I must leave*, but **he** refused.');
   }, 60000);
 });
 
@@ -377,39 +237,19 @@ describe('1. DOCX import', () => {
 
 describe('2. RTF import', () => {
   it('converts \\i and \\b control words to * and ** Markdown', async () => {
-    const parseRtf = await api('parseRtf');
-    const md = await callWithShapes(
-      parseRtf,
-      [RTF_SIMPLE, textFile('manuscript.rtf', RTF_SIMPLE, 'application/rtf')],
-      /I must leave/,
-    );
-    expect(md).toMatch(/\*I must leave\s*\*/);
-    expect(md).toMatch(/\*\*he\s*\*\*/);
-    expect(md).not.toContain('\\i');
-    expect(md).not.toContain('\\b');
-    expect(md).not.toContain('\\rtf');
+    const md = await parseRtf(textFile('manuscript.rtf', RTF_SIMPLE, 'application/rtf'));
+    expect(md).toBe('She thought, *I must leave*, but **he** refused.');
   }, 60000);
 
   it('restores bold-only after a nested {\\b ... {\\i ...} ...} group', async () => {
-    const parseRtf = await api('parseRtf');
-    const parseInlineFormatting = await api('parseInlineFormatting');
-    const md = await callWithShapes(
-      parseRtf,
-      [RTF_NESTED, textFile('nested.rtf', RTF_NESTED, 'application/rtf')],
-      /bold-only/,
-    );
-    const spans = normalizeSpans(await parseInlineFormatting(md));
-
-    const outer = spanFor(spans, 'bold-only');
-    expect(outer.bold).toBe(true);
-    expect(outer.italic).toBe(false);
-
-    const inner = spanFor(spans, 'both');
-    expect(inner.italic).toBe(true);
-
-    const plain = spanFor(spans, 'plain');
-    expect(plain.bold).toBe(false);
-    expect(plain.italic).toBe(false);
+    const md = await parseRtf(textFile('nested.rtf', RTF_NESTED, 'application/rtf'));
+    expect(md).toBe('**bold *both* bold-only** plain');
+    expect(parseInlineFormatting(md)).toEqual([
+      { text: 'bold ', style: 'bold' },
+      { text: 'both', style: 'bolditalic' },
+      { text: ' bold-only', style: 'bold' },
+      { text: ' plain', style: 'normal' },
+    ]);
   }, 60000);
 });
 
@@ -419,39 +259,29 @@ describe('2. RTF import', () => {
 
 describe('3. Markdown import', () => {
   it('keeps inline Markdown intact and splits chapters on any # / ## heading', async () => {
-    const parseMarkdownFile = await api('parseMarkdownFile');
-    const md = await callWithShapes(
-      parseMarkdownFile,
-      [textFile('book.md', MD_CHAPTERS, 'text/markdown'), MD_CHAPTERS],
-      /Chapter One/,
-    );
-    expect(md).toContain('*I must leave*');
-    expect(md).toContain('**he**');
+    const md = await parseMarkdownFile(textFile('book.md', MD_CHAPTERS, 'text/markdown'));
+    expect(md).toContain('She thought, *I must leave*, but **he** refused.');
 
     const chapters = detectChapters(md);
     expect(chapters.map((c) => c.title)).toEqual(['Chapter One', 'A Strange Heading', 'Chapter Two']);
     expect(chapters.length).toBe(3);
-    expect(chapterText(chapters[0])).toContain('*I must leave*');
-    expect(chapters[0]!.title).not.toContain('#');
-    expect(chapters[1]!.title).not.toContain('#');
+    expect(chapters.map((c) => c.content.split('\n')[0])).toEqual([
+      'She thought, *I must leave*, but **he** refused.',
+      'Any heading starts a chapter.',
+      'The end.',
+    ]);
   });
 
   it('plainTitle strips heading hashes for TOC / running headers (decision 16)', async () => {
-    const plainTitle = await api('plainTitle');
     expect(plainTitle('# Chapter One')).toBe('Chapter One');
     expect(plainTitle('## Chapter Two')).toBe('Chapter Two');
-    const styled = String(plainTitle('# *Chapter* One'));
-    expect(styled).not.toContain('#');
-    expect(styled).toContain('Chapter');
-    expect(styled).toContain('One');
+    expect(plainTitle('# *Chapter* One')).toBe('Chapter One');
+    expect(plainTitle('## **Bold** _Italic_')).toBe('Bold Italic');
   });
 
   it('parseTextFile passes plain text through unchanged', async () => {
-    const parseTextFile = await api('parseTextFile');
     const text = 'Just a paragraph.\n\nAnd another one.';
-    const out = await callWithShapes(parseTextFile, [textFile('book.txt', text), text], /Just a paragraph/);
-    expect(out).toContain('Just a paragraph.');
-    expect(out).toContain('And another one.');
+    expect(await parseTextFile(textFile('book.txt', text))).toBe(text);
   });
 });
 
@@ -461,18 +291,9 @@ describe('3. Markdown import', () => {
 
 describe('4. HTML import', () => {
   it('converts <p><em>Thoughts</em></p> into *Thoughts*', async () => {
-    const parseHtmlFile = await api('parseHtmlFile');
     const html = '<html><body><p><em>Thoughts</em></p><p><strong>He</strong> refused.</p></body></html>';
-    const md = await callWithShapes(
-      parseHtmlFile,
-      [textFile('book.html', html, 'text/html'), html],
-      /Thoughts/,
-    );
-    expect(md).toMatch(/\*Thoughts\*/);
-    expect(md).toMatch(/\*\*He\*\*/);
-    expect(md).not.toContain('<em>');
-    expect(md).not.toContain('<strong>');
-    expect(md).not.toContain('<p>');
+    const md = await parseHtmlFile(textFile('book.html', html, 'text/html'));
+    expect(md).toBe('*Thoughts*\n\n**He** refused.');
   }, 60000);
 });
 
@@ -481,51 +302,44 @@ describe('4. HTML import', () => {
 // ---------------------------------------------------------------------------
 
 describe('5. Inline tokenizer', () => {
-  it('produces the exact spans for a mixed italic/bold sentence', async () => {
-    const parseInlineFormatting = await api('parseInlineFormatting');
-    const spans = normalizeSpans(
-      await parseInlineFormatting('She thought, *I must leave*, but **he** refused.'),
-    );
+  it('produces the exact spans for a mixed italic/bold sentence', () => {
+    const spans = parseInlineFormatting('She thought, *I must leave*, but **he** refused.');
     expect(spans).toEqual([
-      { text: 'She thought, ', bold: false, italic: false },
-      { text: 'I must leave', bold: false, italic: true },
-      { text: ', but ', bold: false, italic: false },
-      { text: 'he', bold: true, italic: false },
-      { text: ' refused.', bold: false, italic: false },
+      { text: 'She thought, ', style: 'normal' },
+      { text: 'I must leave', style: 'italic' },
+      { text: ', but ', style: 'normal' },
+      { text: 'he', style: 'bold' },
+      { text: ' refused.', style: 'normal' },
     ]);
   });
 
-  it('keeps _ inside a word literal', async () => {
-    const parseInlineFormatting = await api('parseInlineFormatting');
-    const spans = normalizeSpans(await parseInlineFormatting('snake_case_name stays literal'));
-    expect(spans).toEqual([{ text: 'snake_case_name stays literal', bold: false, italic: false }]);
+  it('keeps _ inside a word literal', () => {
+    const spans = parseInlineFormatting('snake_case_name stays literal');
+    expect(spans).toEqual([{ text: 'snake_case_name stays literal', style: 'normal' }]);
   });
 
-  it('keeps stray unmatched * and _ markers as literal text', async () => {
-    const parseInlineFormatting = await api('parseInlineFormatting');
+  it('keeps stray unmatched * and _ markers as literal text', () => {
     const input = 'a * b _ c and 2 * 3 * 4_';
-    const spans = normalizeSpans(await parseInlineFormatting(input));
-    expect(spans.every((s) => !s.bold && !s.italic)).toBe(true);
+    const spans = parseInlineFormatting(input);
+    expect(spans.every((s) => s.style === 'normal')).toBe(true);
     expect(spans.map((s) => s.text).join('')).toBe(input);
   });
 
-  it('honours \\* and \\_ escapes', async () => {
-    const parseInlineFormatting = await api('parseInlineFormatting');
-    const spans = normalizeSpans(await parseInlineFormatting('literal \\*stars\\* and \\_bars\\_'));
-    expect(spans.every((s) => !s.bold && !s.italic)).toBe(true);
+  it('honours \\* and \\_ escapes', () => {
+    const spans = parseInlineFormatting('literal \\*stars\\* and \\_bars\\_');
+    expect(spans.every((s) => s.style === 'normal')).toBe(true);
     expect(spans.map((s) => s.text).join('')).toBe('literal *stars* and _bars_');
   });
 
-  it('markdownToHtmlInline emits <em>/<strong> and never leaks markers', async () => {
-    const markdownToHtmlInline = await api('markdownToHtmlInline');
-    const html = String(await markdownToHtmlInline('She thought, *I must leave*, but **he** refused.'));
+  it('markdownToHtmlInline emits <em>/<strong> and never leaks markers', () => {
+    const html = markdownToHtmlInline('She thought, *I must leave*, but **he** refused.');
     expect(html).toContain('<em>I must leave</em>');
     expect(html).toContain('<strong>he</strong>');
     expect(html).not.toContain('*');
 
-    expect(String(await markdownToHtmlInline('snake_case_name'))).toBe('snake_case_name');
+    expect(markdownToHtmlInline('snake_case_name')).toBe('snake_case_name');
 
-    const escaped = String(await markdownToHtmlInline('literal \\*stars\\*'));
+    const escaped = markdownToHtmlInline('literal \\*stars\\*');
     expect(escaped).not.toContain('<em>');
     expect(escaped).toContain('stars');
     expect(escaped).not.toContain('\\');
@@ -537,8 +351,7 @@ describe('5. Inline tokenizer', () => {
 // ---------------------------------------------------------------------------
 
 describe('scene-break whole-line rule', () => {
-  it('recognises the listed markers only when they are the whole line', async () => {
-    const isSceneBreakLine = await api('isSceneBreakLine');
+  it('recognises the listed markers only when they are the whole line', () => {
     for (const line of ['*', '**', '***', '* * *', '#', '##', '###', '---', '----', '❧']) {
       expect(isSceneBreakLine(line), line).toBe(true);
     }
@@ -547,39 +360,90 @@ describe('scene-break whole-line rule', () => {
     }
   });
 
-  it('detectChapters turns a whole-line *** into a break, not content markers', () => {
+  it('detectChapters keeps a whole-line *** as its own paragraph and a scene break', () => {
     const chapters = detectChapters('# Chapter One\n\nBefore.\n\n***\n\nAfter.\n');
     expect(chapters.length).toBe(1);
-    const text = chapterText(chapters[0]);
-    expect(text).toContain('Before.');
-    expect(text).toContain('After.');
+    const ch = chapters[0]!;
+    expect(ch.title).toBe('Chapter One');
+    // The marker survives verbatim as a standalone paragraph between the two bodies.
+    expect(ch.content.split(/\n{2,}/).map((p) => p.trim())).toEqual(['Before.', '***', 'After.']);
+    // ...and it is recognised as a break at exactly that paragraph's offset.
+    expect(detectSceneBreaks(ch.content)).toEqual([ch.content.indexOf('***')]);
+    expect(ch.content.indexOf('***')).toBe('Before.\n\n'.length);
   });
 });
 
 describe('epigraph / subtitle fields (decision 18A)', () => {
-  it('a > quote line directly under the title becomes the epigraph, not content', () => {
-    const chapters = detectChapters(
-      '# Chapter One\n\n> The night was long.\n\nBody text begins here.\n',
-    );
+  it('a > quote line directly under the title becomes the epigraph, not content', async () => {
+    const md = '# Chapter One\n\n> The night was long.\n\nBody text begins here.\n';
+    const chapters = detectChapters(md);
     expect(chapters.length).toBe(1);
     const ch = chapters[0]!;
-    const epigraph = chapterField(ch, ['epigraph', 'epigraphText']);
-    expect(epigraph).toContain('The night was long.');
-    const text = chapterText(ch);
-    expect(text).toContain('Body text begins here.');
-    expect(text).not.toContain('The night was long.');
-  });
+    expect(ch.epigraph).toBe('The night was long.');
+    expect(ch.content).toBe('Body text begins here.');
 
-  it('chapters expose the two new fields even when the source marks nothing', () => {
-    const ch = detectChapters('# Chapter One\n\nOnly body text.\n')[0]! as unknown as Record<
-      string,
-      unknown
-    >;
-    expect('epigraph' in ch || 'epigraphText' in ch).toBe(true);
-    expect('subtitle' in ch || 'subtitleText' in ch).toBe(true);
-    expect(chapterField(ch, ['epigraph', 'epigraphText'])).toBe('');
-    expect(chapterField(ch, ['subtitle', 'subtitleText'])).toBe('');
-  });
+    const zip = await openZip(await buildEpub(makeState(md)));
+    const entry = zip.file('OEBPS/chapter-1.xhtml');
+    expect(entry).not.toBeNull();
+    const xhtml = await entry!.async('string');
+    expect(xhtml).toContain('class="epigraph"');
+    expect(xhtml).not.toContain('class="subtitle"');
+    const titleAt = xhtml.indexOf('<h1');
+    const epigraphAt = xhtml.indexOf('class="epigraph"');
+    const bodyAt = xhtml.indexOf('Body text begins here.');
+    expect(titleAt).toBeGreaterThan(-1);
+    expect(epigraphAt).toBeGreaterThan(titleAt);
+    expect(bodyAt).toBeGreaterThan(epigraphAt);
+    expect(xhtml.split('The night was long.').length - 1).toBe(1);
+    expect(xhtml.split('Body text begins here.').length - 1).toBe(1);
+  }, 120000);
+
+  it('renders no epigraph or subtitle for a plain chapter', async () => {
+    const md = '# Chapter One\n\nOnly body text.\n';
+    const ch = detectChapters(md)[0]!;
+    expect(ch.epigraph).toBe('');
+    expect(ch.subtitle).toBe('');
+    expect(ch.content).toBe('Only body text.');
+
+    const zip = await openZip(await buildEpub(makeState(md)));
+    const entry = zip.file('OEBPS/chapter-1.xhtml');
+    expect(entry).not.toBeNull();
+    const xhtml = await entry!.async('string');
+    expect(xhtml).not.toContain('class="epigraph"');
+    expect(xhtml).not.toContain('class="subtitle"');
+    expect(xhtml).toContain('Only body text.');
+    expect(xhtml.split('Only body text.').length - 1).toBe(1);
+  }, 120000);
+
+  it('renders epigraph then subtitle between the title and the first body paragraph', async () => {
+    const md =
+      '# The Lighthouse\n\n> The night was long.\n\n*Be not afraid.*\n\nPlain body here.\n';
+    const ch = detectChapters(md)[0]!;
+    expect(ch.epigraph).toBe('The night was long.');
+    expect(ch.subtitle).toBe('Be not afraid.');
+    expect(ch.content).toBe('Plain body here.');
+
+    const state = makeState(md);
+    const zip = await openZip(await buildEpub(state));
+    const entry = zip.file('OEBPS/chapter-1.xhtml');
+    expect(entry).not.toBeNull();
+    const xhtml = await entry!.async('string');
+    const titleAt = xhtml.indexOf('<h1');
+    const epigraphAt = xhtml.indexOf('class="epigraph"');
+    const subtitleAt = xhtml.indexOf('class="subtitle"');
+    const bodyAt = xhtml.indexOf('Plain body here.');
+    expect(titleAt).toBeGreaterThan(-1);
+    expect(epigraphAt).toBeGreaterThan(titleAt);
+    expect(subtitleAt).toBeGreaterThan(epigraphAt);
+    expect(bodyAt).toBeGreaterThan(subtitleAt);
+    for (const text of ['The night was long.', 'Be not afraid.', 'Plain body here.']) {
+      expect(xhtml.split(text).length - 1, text).toBe(1);
+    }
+
+    const pdf = await buildPdf(state, '6x9');
+    expect(pdf.pageCount).toBeGreaterThanOrEqual(1);
+    expect(pdf.blob.size).toBeGreaterThan(1000);
+  }, 120000);
 });
 
 // ---------------------------------------------------------------------------
@@ -587,32 +451,73 @@ describe('epigraph / subtitle fields (decision 18A)', () => {
 // ---------------------------------------------------------------------------
 
 describe('parseManuscriptFile errors', () => {
-  it('rejects an unknown extension with an inline-friendly error message', async () => {
-    const parseManuscriptFile = await api('parseManuscriptFile');
+  it('rejects .xyz with the real ERR_IMPORT_INVALID_FORMAT wording, and still imports a supported extension', async () => {
     const file = textFile('manuscript.xyz', 'not a book');
-    let message = '';
-    try {
-      await parseManuscriptFile(file);
-    } catch (err) {
-      message = err instanceof Error ? err.message : String(err);
-    }
-    expect(message).not.toBe('');
-    expect(message).toMatch(/\.xyz|xyz|unsupported|unknown|not supported|cannot|can't/i);
-  });
+    const err = await parseManuscriptFile(file).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AppError);
+    const appErr = err as AppError;
+    expect(appErr.code).toBe('ERR_IMPORT_INVALID_FORMAT');
 
-  it('parseDoc surfaces a failure for bytes that are not a legacy .doc', async () => {
-    const parseDoc = await api('parseDoc');
-    const bogus = textFile('legacy.doc', 'this is definitely not a CFB document', 'application/msword');
-    let failed = false;
-    try {
-      const out = await parseDoc(bogus);
-      if (typeof out === 'object' && out !== null && 'error' in (out as Record<string, unknown>)) {
-        failed = true;
-      }
-    } catch {
-      failed = true;
+    // Must be the catalog factory's exact sentence — an incidental TypeError
+    // (or any other throw) cannot satisfy this.
+    const parts = /^Expected (.+) file format, but detected (.+)\.$/.exec(appErr.message);
+    expect(parts).not.toBeNull();
+    expect(appErr.message).toBe(ERR_IMPORT_INVALID_FORMAT(parts![1]!, parts![2]!).message);
+    expect(parts![2]!.toLowerCase()).toContain('xyz');
+    expect(appErr.title).toBe(ERR_IMPORT_INVALID_FORMAT('', '').title);
+    expect(appErr.remediation).toBe(ERR_IMPORT_INVALID_FORMAT('', '').remediation);
+
+    // The user-facing guidance names the formats that *are* supported.
+    const guidance = `${appErr.message} ${appErr.remediation}`;
+    for (const ext of ['.docx', '.rtf', '.md', '.txt']) {
+      expect(guidance, ext).toContain(ext);
     }
-    expect(failed).toBe(true);
+
+    // Same entry point, supported extension: real import still works.
+    const ok = await parseManuscriptFile(
+      textFile(
+        'book.md',
+        '# Chapter One\n\nShe thought, *I must leave*, but **he** refused.\n',
+        'text/markdown',
+      ),
+    );
+    expect(ok.markdown).toContain('# Chapter One');
+    expect(ok.markdown).toContain('She thought, *I must leave*, but **he** refused.');
+  }, 60000);
+
+  it('rejects non-OLE2 .doc bytes with the specific encrypted/invalid-format catalog error', async () => {
+    const bytes = new TextEncoder().encode('this is definitely not a CFB document');
+    // Not the OLE2/CFB magic number D0 CF 11 E0 A1 B1 1A E1.
+    expect(Array.from(bytes.slice(0, 4))).not.toEqual([0xd0, 0xcf, 0x11, 0xe0]);
+    const bogus = new File([bytes as unknown as BlobPart], 'legacy.doc', {
+      type: 'application/msword',
+    });
+
+    const err = await parseManuscriptFile(bogus).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AppError);
+    const appErr = err as AppError;
+    expect(['ERR_IMPORT_ENCRYPTED_FILE', 'ERR_IMPORT_INVALID_FORMAT']).toContain(appErr.code);
+
+    if (appErr.code === 'ERR_IMPORT_ENCRYPTED_FILE') {
+      const expected = ERR_IMPORT_ENCRYPTED_FILE();
+      expect(appErr.message).toBe(expected.message);
+      expect(appErr.title).toBe(expected.title);
+      expect(appErr.remediation).toBe(expected.remediation);
+      expect(appErr.message).toContain('legacy .doc');
+    } else {
+      const parts = /^Expected (.+) file format, but detected (.+)\.$/.exec(appErr.message);
+      expect(parts).not.toBeNull();
+      expect(appErr.message).toBe(ERR_IMPORT_INVALID_FORMAT(parts![1]!, parts![2]!).message);
+      expect(appErr.title).toBe(ERR_IMPORT_INVALID_FORMAT('', '').title);
+      expect(appErr.remediation).toBe(ERR_IMPORT_INVALID_FORMAT('', '').remediation);
+    }
+    expect(appErr.subsystem).toBe('IMPORT');
   }, 60000);
 });
 
@@ -646,11 +551,23 @@ describe('6. EPUB XHTML output', () => {
     const entry = zip.file('OEBPS/chapter-1.xhtml');
     expect(entry).not.toBeNull();
     const xhtml = await entry!.async('string');
-    expect(xhtml).toContain('class="epigraph"');
-    expect(xhtml).toContain('The night was long.');
-    expect(xhtml).toContain('class="subtitle"');
-    expect(xhtml).toContain('Be not afraid.');
-    expect(xhtml).toContain('Plain body here.');
+    const titleAt = xhtml.indexOf('<h1');
+    const epigraphAt = xhtml.indexOf('class="epigraph"');
+    const epigraphTextAt = xhtml.indexOf('The night was long.');
+    const subtitleAt = xhtml.indexOf('class="subtitle"');
+    const subtitleTextAt = xhtml.indexOf('Be not afraid.');
+    const bodyAt = xhtml.indexOf('Plain body here.');
+    expect(titleAt).toBeGreaterThan(-1);
+    expect(epigraphAt).toBeGreaterThan(titleAt);
+    expect(epigraphTextAt).toBeGreaterThan(epigraphAt);
+    expect(subtitleAt).toBeGreaterThan(epigraphTextAt);
+    expect(subtitleTextAt).toBeGreaterThan(subtitleAt);
+    expect(bodyAt).toBeGreaterThan(subtitleTextAt);
+    // The body text sits in a real paragraph opened after the subtitle element.
+    expect(xhtml.slice(subtitleTextAt, bodyAt)).toContain('<p');
+    for (const text of ['The night was long.', 'Be not afraid.', 'Plain body here.']) {
+      expect(xhtml.split(text).length - 1, text).toBe(1);
+    }
   }, 120000);
 });
 
@@ -658,24 +575,133 @@ describe('6. EPUB XHTML output', () => {
 // 7. PDF layout runner
 // ---------------------------------------------------------------------------
 
+type DrawnRun = { str: string; x: number; y: number; font: string; style: string };
+type FakeDoc = Parameters<typeof renderStyledParagraphs>[0];
+type RenderOpts = Parameters<typeof renderStyledParagraphs>[2];
+
+// Monospace measurement model: every character (space included) is 6 units.
+const CHAR_W = 6;
+
+/** Hand-written jsPDF stand-in recording each drawn run plus its active font. */
+function makeFakeDoc() {
+  const drawn: DrawnRun[] = [];
+  const pageCalls: string[] = [];
+  let font = '';
+  let style = '';
+  const fake = {
+    setFont(family: string, fontStyle?: string): void {
+      font = family;
+      style = fontStyle ?? '';
+    },
+    setFontSize(_size: number): void {},
+    getTextWidth(text: string): number {
+      return text.length * CHAR_W;
+    },
+    getTextDimensions(text: string): { w: number; h: number } {
+      return { w: text.length * CHAR_W, h: 12 };
+    },
+    text(str: string, x: number, y: number, _opts?: unknown): void {
+      drawn.push({ str, x, y, font, style });
+    },
+    textWithLink(str: string, x: number, y: number, _opts?: unknown): void {
+      drawn.push({ str, x, y, font, style });
+    },
+  };
+  return { doc: fake as unknown as FakeDoc, drawn, pageCalls };
+}
+
+function renderOpts(maxWidth: number, pageCalls: string[]): RenderOpts {
+  return {
+    x: 0,
+    y: 0,
+    maxWidth,
+    lineHeight: 12,
+    pageH: 1000,
+    margin: 50,
+    bodyFont: 'Test',
+    bodySize: 10,
+    dropCaps: false,
+    firstLineSmallCaps: false,
+    paragraphIndent: false,
+    sceneBreakOrnament: '***',
+    finishPage: () => { pageCalls.push('finish'); },
+    newPage: () => { pageCalls.push('new'); },
+  };
+}
+
+const isBoldRun = (r: DrawnRun): boolean => /bold/i.test(`${r.font} ${r.style}`);
+const isItalicRun = (r: DrawnRun): boolean => /italic|oblique/i.test(`${r.font} ${r.style}`);
+const runsContaining = (drawn: DrawnRun[], word: string): DrawnRun[] =>
+  drawn.filter((d) => d.str.includes(word));
+
 describe('7. PDF layout runner', () => {
-  it('builds a PDF containing bold and italic runs', async () => {
+  it('draws bold / italic / bold-italic runs with matching fonts and no literal markers', async () => {
+    // Each styled segment is a single word, so the runner must draw it as its own
+    // run carrying that span's font.
+    const content = 'Alpha *emphasised* beta **strongword** gamma ***bothstyles*** delta.';
+    const { doc, drawn, pageCalls } = makeFakeDoc();
+    renderStyledParagraphs(doc, content, renderOpts(120, pageCalls));
+
+    expect(drawn.length).toBeGreaterThan(0);
+    const allText = drawn.map((d) => d.str).join('');
+    expect(allText).not.toContain('*');
+    expect(allText).not.toContain('_');
+    // Nothing dropped, duplicated or reordered by the layout runner.
+    expect(allText.replace(/\s+/g, '')).toBe('Alphaemphasisedbetastrongwordgammabothstylesdelta.');
+
+    const expected: Array<[string, boolean, boolean]> = [
+      ['Alpha', false, false],
+      ['emphasised', false, true],
+      ['beta', false, false],
+      ['strongword', true, false],
+      ['gamma', false, false],
+      ['bothstyles', true, true],
+      ['delta.', false, false],
+    ];
+    for (const [word, bold, italic] of expected) {
+      const runs = runsContaining(drawn, word);
+      expect(runs.length, word).toBeGreaterThan(0);
+      for (const run of runs) {
+        expect(isBoldRun(run), `${word} bold`).toBe(bold);
+        expect(isItalicRun(run), `${word} italic`).toBe(italic);
+      }
+    }
+
+    // Real export end-to-end: no-crash guard with the measured page count.
     const state = makeState(
       '# Chapter One\n\nShe thought, *I must leave*, but **he** refused. ***Both*** were certain.\n',
     );
     const result = await buildPdf(state, '6x9');
-    expect(result.pageCount).toBeGreaterThanOrEqual(1);
-    expect(result.blob).toBeTruthy();
+    expect(result.pageCount).toBe(6);
     expect(result.blob.size).toBeGreaterThan(1000);
   }, 120000);
 
-  it('builds without error when a single word is longer than the line (decision 15B)', async () => {
-    // No exported hyphenation helper is assumed here; the word-by-word layout must
-    // simply survive an over-long word (broken with a hyphen at the break).
+  it('splits an over-long word with hyphens, every fragment fitting the line (decision 15B)', async () => {
     const longWord = 'supercalifragilistic'.repeat(12);
+    const maxWidth = 120; // 20 monospace characters per line
+    const { doc, drawn, pageCalls } = makeFakeDoc();
+    renderStyledParagraphs(doc, `Before ${longWord} after.`, renderOpts(maxWidth, pageCalls));
+
+    expect(drawn.length).toBeGreaterThan(2);
+    // Every drawn fragment fits inside the text column.
+    for (const run of drawn) {
+      expect(run.str.length * CHAR_W, run.str).toBeLessThanOrEqual(maxWidth + 1e-6);
+      expect(run.x + run.str.length * CHAR_W, run.str).toBeLessThanOrEqual(maxWidth + 1e-6);
+    }
+    // The word is broken across lines, each break marked with a hyphen.
+    const hyphenated = drawn.filter((d) => d.str.endsWith('-'));
+    expect(hyphenated.length).toBeGreaterThanOrEqual(2);
+    for (const run of hyphenated) {
+      expect(longWord).toContain(run.str.slice(0, -1));
+    }
+    // The fragments reconstruct the full word, with the surrounding text intact.
+    const collapsed = drawn.map((d) => d.str).join('').replace(/[\s-]/g, '');
+    expect(collapsed).toBe(`Before${longWord}after.`);
+
+    // Real export end-to-end: no-crash guard with the measured page count.
     const state = makeState(`# Chapter One\n\nBefore ${longWord} after.\n`);
     const result = await buildPdf(state, '6x9');
-    expect(result.pageCount).toBeGreaterThanOrEqual(1);
+    expect(result.pageCount).toBe(6);
     expect(result.blob.size).toBeGreaterThan(1000);
   }, 120000);
 });

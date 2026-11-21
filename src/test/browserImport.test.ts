@@ -1,26 +1,61 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { Buffer } from 'buffer';
+import { join } from 'node:path';
 import { parseDocFile } from '../dovepress/parsers/docParser';
 
+// Node has no FileReader; mirror the browser API so real app code runs unmodified.
+class NodeFileReader {
+  result: string | ArrayBuffer | null = null;
+  error: Error | null = null;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+
+  private async run(read: () => Promise<string | ArrayBuffer>) {
+    try {
+      this.result = await read();
+      this.onload?.();
+    } catch (err) {
+      this.error = err as Error;
+      this.onerror?.();
+    }
+  }
+
+  readAsArrayBuffer(blob: Blob) {
+    void this.run(() => blob.arrayBuffer());
+  }
+
+  readAsText(blob: Blob) {
+    void this.run(() => blob.text());
+  }
+}
+
+if (typeof (globalThis as { FileReader?: unknown }).FileReader === 'undefined') {
+  (globalThis as { FileReader?: unknown }).FileReader = NodeFileReader;
+}
+
+const FIXTURE_TEXT =
+  'The Lighthouse\n\nShe thought, I must leave, but he refused.\n\nSecond paragraph here.';
+
+function realDocFile(): File {
+  const b64 = readFileSync(
+    join(process.cwd(), 'src', 'test', 'fixtures', 'minimal.doc.b64'),
+    'utf-8',
+  ).trim();
+  return new File([Buffer.from(b64, 'base64')], 'minimal.doc', {
+    type: 'application/msword',
+  });
+}
+
 describe('browser legacy Word import', () => {
-  it('initializes the OLE header with a browser-provided Buffer', () => {
-    const source = readFileSync('node_modules/word-extractor/lib/ole-header.js', 'utf8');
-    // A browser has no Node Buffer; emulate the bundler-injected local import.
-    const compiled = 'const Buffer = browserBuffer;\n' + source;
-    const sandbox = { browserBuffer: Buffer, module: { exports: {} } };
-    vm.runInNewContext(compiled, sandbox);
-    const Header = sandbox.module.exports as new () => { load(buffer: Buffer): boolean };
-    const header = new Header();
-    expect(header.load(Buffer.alloc(512))).toBe(false);
-    const valid = Buffer.alloc(512);
-    Buffer.from('D0CF11E0A1B11AE1', 'hex').copy(valid);
-    expect(header.load(valid)).toBe(true);
+  it('extracts the full text of a real legacy .doc through the app parser', async () => {
+    await expect(parseDocFile(realDocFile())).resolves.toBe(FIXTURE_TEXT);
   });
 
   it('rejects a corrupt DOC with an actionable error instead of a startup crash', async () => {
-    const file = { arrayBuffer: async () => new ArrayBuffer(512) } as File;
+    const file = new File([new Uint8Array(512)], 'corrupt.doc', {
+      type: 'application/msword',
+    });
     await expect(parseDocFile(file)).rejects.toThrow('Unsupported or encrypted legacy .doc file');
   });
 });

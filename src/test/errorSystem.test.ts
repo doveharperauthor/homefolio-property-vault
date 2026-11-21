@@ -12,6 +12,9 @@ import {
   ERR_BACKUP_CORRUPT,
   toAppError,
 } from '../dovepress/errors';
+import { buildPdf } from '../dovepress/export';
+import { DEFAULT_THEMES } from '../dovepress/themes';
+import type { AppState } from '../dovepress/types';
 
 describe('AppError shape', () => {
   it('is an Error subclass named AppError with the message set', () => {
@@ -178,12 +181,9 @@ describe('error catalog', () => {
     });
   }
 
-  it('keeps the legacy .doc substring required by browserImport tests', () => {
-    expect(ERR_IMPORT_ENCRYPTED_FILE().message).toContain(
-      'Unsupported or encrypted legacy .doc file',
-    );
-    expect(ERR_IMPORT_ENCRYPTED_FILE().message.startsWith('Unsupported or encrypted legacy .doc file')).toBe(
-      true,
+  it('states the exact encrypted legacy .doc root cause', () => {
+    expect(ERR_IMPORT_ENCRYPTED_FILE().message).toBe(
+      'Unsupported or encrypted legacy .doc file. The file uses encryption or password protection that prevents client-side extraction.',
     );
   });
 
@@ -203,10 +203,38 @@ describe('error catalog', () => {
     expect(ERR_IMPORT_ZERO_CHAPTERS(0).message).toContain('0 words');
   });
 
-  it('interpolates margin overflow numbers', () => {
-    const msg = ERR_EXPORT_MARGIN_OVERFLOW(432, 460).message;
-    expect(msg).toContain('460');
-    expect(msg).toContain('432');
+  it('interpolates margin overflow numbers', async () => {
+    const state = {
+      activeBookId: 'book-1',
+      books: [],
+      series: [],
+      chapters: [
+        { id: 'ch-1', order: 1, title: 'Chapter One', content: 'Real body text.' },
+      ],
+      themes: [{ ...DEFAULT_THEMES[0], id: 'theme-1', gutterMargin: 352 }],
+      activeThemeId: 'theme-1',
+      frontMatter: {
+        title: 'Margin Overflow',
+        author: 'A. Writer',
+        penName: '',
+        dedication: '',
+        copyright: '',
+        customFields: [],
+      },
+      cover: null,
+    } as unknown as AppState;
+
+    // Real buildPdf guard: 6x9 page is 432pt wide; 54pt base margin per side
+    // plus a 352pt gutter totals 460pt, so the export must refuse to lay out.
+    const err = await buildPdf(state, '6x9').then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('ERR_EXPORT_MARGIN_OVERFLOW');
+    expect((err as AppError).message).toBe(
+      'Combined horizontal margins (460pt) equal or exceed page width (432pt).',
+    );
   });
 
   it('interpolates font family, style and path', () => {

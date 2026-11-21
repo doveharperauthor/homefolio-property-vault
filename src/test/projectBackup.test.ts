@@ -4,6 +4,7 @@ import {
   parseProjectBackup,
   serializeProjectBackup,
 } from '../dovepress/backup';
+import { slugify } from '../dovepress/export';
 import { appReducer } from '../dovepress/store';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 import { SAMPLE_FRONT_MATTER } from '../dovepress/sample';
@@ -48,23 +49,26 @@ function blobToText(blob: Blob): Promise<string> {
   });
 }
 
-/** Capture anchors created by downloadBlob and neutralise their click(). */
-function captureAnchors(): HTMLAnchorElement[] {
-  const anchors: HTMLAnchorElement[] = [];
-  const realCreateElement = document.createElement.bind(document);
-  vi.spyOn(document, 'createElement').mockImplementation(((
-    tagName: string,
-    options?: ElementCreationOptions,
-  ) => {
-    const el = realCreateElement(tagName, options);
-    if (tagName.toLowerCase() === 'a') {
-      const anchor = el as HTMLAnchorElement;
-      anchor.click = () => {};
-      anchors.push(anchor);
+/** jsdom lacks object URLs: stub ONLY these two methods, leaving the URL global intact. */
+function stubObjectURL() {
+  for (const key of ['createObjectURL', 'revokeObjectURL'] as const) {
+    if (!(key in URL)) {
+      Object.defineProperty(URL, key, {
+        configurable: true,
+        writable: true,
+        value: () => '',
+      });
     }
-    return el;
-  }) as unknown as typeof document.createElement);
-  return anchors;
+  }
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  return createObjectURL;
+}
+
+/** Passthrough spy: real elements are created; only anchor navigation is neutralised. */
+function spyCreateElement() {
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  return vi.spyOn(document, 'createElement');
 }
 
 afterEach(() => {
@@ -75,16 +79,14 @@ afterEach(() => {
 describe('project backup', () => {
   it('exportProjectBackup generates a valid schema with formatVersion: 1', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
-    const createObjectURL = vi.fn((_blob: Blob) => 'blob:fake');
-    const revokeObjectURL = vi.fn(() => undefined);
-    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
-    const anchors = captureAnchors();
+    const createObjectURL = stubObjectURL();
+    const createElement = spyCreateElement();
 
     const state = makeState();
     exportProjectBackup(state);
 
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    const blob = createObjectURL.mock.calls[0]![0];
+    const blob = createObjectURL.mock.calls[0]![0] as Blob;
+    expect(blob.type).toBe('application/json');
     const text = await blobToText(blob);
     const parsed = JSON.parse(text) as {
       formatVersion: number;
@@ -95,12 +97,17 @@ describe('project backup', () => {
 
     expect(parsed.formatVersion).toBe(1);
     expect(parsed.appName).toBe('DovePress');
-    expect(typeof parsed.exportedAt).toBe('number');
+    expect(parsed.exportedAt).toBe(1700000000000);
     expect(parsed.state.frontMatter.title).toBe(state.frontMatter.title);
-    expect(text).toBe(serializeProjectBackup(state));
+    expect(parseProjectBackup(text)).toEqual(state);
 
-    const anchor = anchors[0]!;
-    expect(anchor.download.endsWith('.dovepress')).toBe(true);
+    const anchors = createElement.mock.results
+      .map((result) => result.value as unknown)
+      .filter((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement);
+    expect(anchors).toHaveLength(1);
+    const expectedSlug = slugify(state.frontMatter.title || 'dovepress-library');
+    expect(anchors[0]!.download).toBe(`${expectedSlug}-1700000000000.dovepress`);
+    expect(anchors[0]!.href).toBe('blob:fake');
   });
 
   it('parseProjectBackup accepts a valid backup string and returns an intact AppState', () => {
@@ -136,6 +143,7 @@ describe('project backup', () => {
   });
 
   it('store reducer RESTORE_BACKUP replaces state accurately', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
     const current = makeState();
     const otherTheme = DEFAULT_THEMES.find((theme) => theme.id !== 'clean')!;
     const payload: AppState = {
@@ -152,6 +160,7 @@ describe('project backup', () => {
     expect(result.frontMatter.title).toBe(payload.frontMatter.title);
     expect(result.activeThemeId).toBe(payload.activeThemeId);
     expect(result.setupDone).toBe(true);
-    expect(result.lastSaved).toBeGreaterThan(0);
+    expect(result.lastSaved).toBe(1700000000000);
+    expect(result).toEqual({ ...payload, setupDone: true, lastSaved: 1700000000000 });
   });
 });
