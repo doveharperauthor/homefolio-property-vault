@@ -84,6 +84,8 @@ export interface ThemeSettings {
   runningHeader: boolean;
   runningFooter: boolean;
   pageNumbers: boolean;
+  headerStyle: 'mirrored' | 'centered' | 'title-only' | 'none';
+  pageNumberPosition: 'outside' | 'centered' | 'bottom-right';
   firstLineSmallCaps: boolean;
   textColor: string;
   backgroundColor: string;

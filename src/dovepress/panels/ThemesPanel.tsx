@@ -453,6 +453,45 @@ export default function ThemesPanel() {
               onChange={(v) => update({ pageNumbers: v })}
             />
 
+            {/* Header style */}
+            <Row label="Header style">
+              <select
+                value={activeTheme.headerStyle ?? 'mirrored'}
+                onChange={(e) =>
+                  update({
+                    headerStyle: e.target.value as NonNullable<
+                      ThemeSettings['headerStyle']
+                    >,
+                  })
+                }
+                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+              >
+                <option value="mirrored">Mirrored (Author / Title)</option>
+                <option value="centered">Centered Title</option>
+                <option value="title-only">Title only</option>
+                <option value="none">None</option>
+              </select>
+            </Row>
+
+            {/* Page number position */}
+            <Row label="Page number position">
+              <select
+                value={activeTheme.pageNumberPosition ?? 'outside'}
+                onChange={(e) =>
+                  update({
+                    pageNumberPosition: e.target.value as NonNullable<
+                      ThemeSettings['pageNumberPosition']
+                    >,
+                  })
+                }
+                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+              >
+                <option value="outside">Outside Margins</option>
+                <option value="centered">Centered</option>
+                <option value="bottom-right">Bottom Right</option>
+              </select>
+            </Row>
+
             {/* First-line small caps */}
             <Toggle
               label="First-line small caps"

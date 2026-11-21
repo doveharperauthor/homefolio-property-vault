@@ -440,6 +440,7 @@ export interface StyledParagraphOptions {
   firstLineSmallCaps: boolean;
   paragraphIndent: boolean;
   sceneBreakOrnament: string;
+  justify?: boolean;    // full justification of non-final lines (default true)
   finishPage: () => void;
   newPage: () => void;
 }
@@ -467,6 +468,7 @@ export function renderStyledParagraphs(
     doc.setFontSize(bodySize);
     return doc.getTextWidth(text);
   };
+  const naturalSpaceWidth = widthOf('normal', ' ');
   const breakPage = () => { opts.finishPage(); opts.newPage(); y = opts.margin; };
 
   let firstPara = true;
@@ -598,16 +600,45 @@ export function renderStyledParagraphs(
     if (cur.length > 0 || lines.length === 0) flush();
 
     // Draw: uniform lineH, one font per run, links via textWithLink.
+    // Non-final lines are fully justified by widening space tokens only, so
+    // wrapping (done at natural width) can never reflow.
     let capDone = false;
-    for (const line of lines) {
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+      const line = lines[lineIndex];
+      if (!line) continue;
       if (y + lh > pageH - margin) { breakPage(); capDone = true; }
       let cx = x + line.indent + (capDone ? 0 : line.capOff);
+      const isBodyLine = opts.justify !== false && lineIndex < lines.length - 1;
+      let spaceCount = 0;
+      let naturalTokensWidth = 0;
+      for (const t of line.tokens) {
+        if (t.text.trim() === '') spaceCount++;
+        naturalTokensWidth += widthOf(t.style, display(t.text, lineIndex));
+      }
+      let spaceDelta = 0;
+      if (isBodyLine && spaceCount > 0) {
+        const targetWidth = maxWidth - line.indent - (capDone ? 0 : line.capOff);
+        const extraSpace = targetWidth - naturalTokensWidth;
+        if (extraSpace > 0) spaceDelta = Math.min(extraSpace / spaceCount, naturalSpaceWidth * 2.5);
+      }
       let i = 0;
       while (i < line.tokens.length) {
         const t = line.tokens[i];
         if (!t) break;
         doc.setFont(bodyFont, t.style);
         doc.setFontSize(bodySize);
+        if (spaceDelta > 0) {
+          // Token by token: spaces stretch, words keep their natural width.
+          if (t.text.trim() === '') {
+            cx += naturalSpaceWidth + spaceDelta;
+          } else {
+            if (t.url) doc.textWithLink(t.text, cx, y, { url: t.url });
+            else doc.text(t.text, cx, y);
+            cx += doc.getTextWidth(t.text);
+          }
+          i++;
+          continue;
+        }
         let chunk = t.text;
         let j = i + 1;
         while (j < line.tokens.length) {
@@ -829,10 +860,82 @@ export function normalizeTheme(theme: ThemeSettings): ThemeSettings {
     rectoChapterStarts: theme.rectoChapterStarts ?? false,
     includeVisualToc: theme.includeVisualToc ?? true,
     chapterNumberFormat: theme.chapterNumberFormat ?? 'words-title',
+    headerStyle: theme.headerStyle ?? 'mirrored',
+    pageNumberPosition: theme.pageNumberPosition ?? 'outside',
   };
 }
 
 export interface PageMargins { left: number; right: number; textWidth: number }
+
+/** X coordinate for the folio, per Chicago-style outside placement. */
+export function pageNumberX(
+  pageNum: number,
+  position: ThemeSettings['pageNumberPosition'],
+  pageW: number,
+  lm: number,
+  rm: number,
+): number {
+  if (position === 'centered') return lm + (pageW - lm - rm) / 2;
+  if (position === 'bottom-right') return pageW - rm;
+  return pageNum % 2 === 0 ? lm : pageW - rm;
+}
+
+/** Text alignment matching pageNumberX. */
+export function pageNumberAlign(
+  pageNum: number,
+  position: ThemeSettings['pageNumberPosition'],
+): 'left' | 'center' | 'right' {
+  if (position === 'centered') return 'center';
+  if (position === 'bottom-right') return 'right';
+  return pageNum % 2 === 0 ? 'left' : 'right';
+}
+
+/** Running header text: verso = author, recto = chapter (or book) title. */
+export function runningHeaderText(
+  pageNum: number,
+  headerStyle: ThemeSettings['headerStyle'],
+  author: string,
+  chapterTitle: string | null,
+  title: string,
+): string | null {
+  if (headerStyle === 'none') return null;
+  if (headerStyle === 'mirrored') {
+    return (pageNum % 2 === 0 ? author : (chapterTitle ?? title)).toUpperCase();
+  }
+  return title.toUpperCase();
+}
+
+/** Headers are dropped on chapter openers, front matter, and blanks. */
+export function isHeaderSuppressed(args: {
+  chromeOn: boolean;
+  runningHeader: boolean;
+  headerStyle: ThemeSettings['headerStyle'];
+  isChapterFirstPage: boolean;
+  isFrontMatterPage: boolean;
+  isBlankPage: boolean;
+}): boolean {
+  if (!args.chromeOn) return true;
+  if (!args.runningHeader) return true;
+  if (args.headerStyle === 'none') return true;
+  if (args.isChapterFirstPage) return true;
+  if (args.isFrontMatterPage) return true;
+  if (args.isBlankPage) return true;
+  return false;
+}
+
+/** Folios are dropped on the copyright page and on blanks. */
+export function isPageNumberSuppressed(args: {
+  chromeOn: boolean;
+  pageNumbers: boolean;
+  isCopyrightPage: boolean;
+  isBlankPage: boolean;
+}): boolean {
+  if (!args.chromeOn) return true;
+  if (!args.pageNumbers) return true;
+  if (args.isCopyrightPage) return true;
+  if (args.isBlankPage) return true;
+  return false;
+}
 
 /** Mirrored margins: recto (odd) pages get the gutter on the left. */
 export function marginsForPage(
@@ -1031,6 +1134,7 @@ export async function buildPdf(
   const rm = () => marginsForPage(pageNum, pageW, baseMargin, gutter).right;
   const tw = () => marginsForPage(pageNum, pageW, baseMargin, gutter).textWidth;
   let chromeOn = true;
+  let currentChapterTitle: string | null = null;
   const chapterStartPages = new Map<string, number>();
 
   function newPage() {
@@ -1039,6 +1143,7 @@ export async function buildPdf(
   }
 
   function footer() {
+    if (!chromeOn) return;
     if (!theme.pageNumbers && !theme.runningFooter) return;
     const y = pageH - 28;
     doc.setFont(bodyFont, 'normal');
@@ -1047,19 +1152,48 @@ export async function buildPdf(
     if (theme.runningFooter) {
       doc.text(author, lm(), y);
     }
-    if (theme.pageNumbers) {
-      doc.text(String(pageNum), pageW - rm(), y, { align: 'right' });
+    const position = theme.pageNumberPosition ?? 'outside';
+    const numberSuppressed = isPageNumberSuppressed({
+      chromeOn,
+      pageNumbers: theme.pageNumbers,
+      isCopyrightPage: pageMap.get('matter:copyright') === pageNum,
+      isBlankPage: false,
+    });
+    if (theme.pageNumbers && !numberSuppressed) {
+      doc.text(String(pageNum), pageNumberX(pageNum, position, pageW, lm(), rm()), y, {
+        align: pageNumberAlign(pageNum, position),
+      });
     }
     doc.setTextColor(0);
   }
 
   function header() {
-    if (!chromeOn) return;
-    if (!theme.runningHeader) return;
+    let isChapterFirstPage = false;
+    let isFrontMatterPage = false;
+    for (const [key, page] of pageMap) {
+      if (page !== pageNum) continue;
+      if (key.startsWith('chapter:')) {
+        isChapterFirstPage = true;
+      } else if (key.startsWith('matter:')) {
+        const id = key.slice('matter:'.length);
+        if (matter.front.some((p) => p.id === id)) isFrontMatterPage = true;
+      }
+    }
+    const headerStyle = theme.headerStyle ?? 'mirrored';
+    if (isHeaderSuppressed({
+      chromeOn,
+      runningHeader: theme.runningHeader,
+      headerStyle,
+      isChapterFirstPage,
+      isFrontMatterPage,
+      isBlankPage: false,
+    })) return;
+    const text = runningHeaderText(pageNum, headerStyle, author, currentChapterTitle, title);
+    if (text === null) return;
     doc.setFont(headFont, 'normal');
     doc.setFontSize(8);
     doc.setTextColor(120);
-    doc.text(title.toUpperCase(), lm() + tw() / 2, 30, { align: 'center' });
+    doc.text(text, lm() + tw() / 2, 30, { align: 'center' });
     doc.setTextColor(0);
   }
 
@@ -1078,13 +1212,14 @@ export async function buildPdf(
       bodyFont, bodySize, dropCaps: theme.dropCaps,
       firstLineSmallCaps: theme.firstLineSmallCaps,
       paragraphIndent: theme.paragraphIndent,
-      sceneBreakOrnament: theme.sceneBreakOrnament, finishPage, newPage,
+      sceneBreakOrnament: theme.sceneBreakOrnament, justify: true, finishPage, newPage,
     });
     return y;
   }
 
   function renderChapter(chapter: Chapter, chapterIndex: number) {
     chapterStartPages.set(chapter.id, pageNum);
+    currentChapterTitle = plainTitle(chapter.title);
     // Chapter heading
     const headingSize = theme.headingFontSize * 0.75;
     const alignLeft = theme.chapterHeadingStyle === 'left';
@@ -1192,6 +1327,7 @@ export async function buildPdf(
   }
 
   // Back matter — mirrors renderFullPdf so the recorded pages match.
+  currentChapterTitle = null;
   const series = seriesPage(state);
   const backPages = series ? [...matter.back, series] : matter.back;
   for (const p of backPages) {
@@ -1242,6 +1378,7 @@ async function renderFullPdf(
   const rm = () => marginsForPage(pageNum, pageW, baseMargin, gutter).right;
   const tw = () => marginsForPage(pageNum, pageW, baseMargin, gutter).textWidth;
   let chromeOn = true; // running header/footer off on cover + title pages
+  let currentChapterTitle: string | null = null;
 
   function newPage() {
     doc.addPage([size.wPt, size.hPt]);
@@ -1255,16 +1392,47 @@ async function renderFullPdf(
     doc.setFontSize(8);
     doc.setTextColor(120);
     if (theme.runningFooter) doc.text(author, lm(), y);
-    if (theme.pageNumbers) doc.text(String(pageNum), pageW - rm(), y, { align: 'right' });
+    const position = theme.pageNumberPosition ?? 'outside';
+    const numberSuppressed = isPageNumberSuppressed({
+      chromeOn,
+      pageNumbers: theme.pageNumbers,
+      isCopyrightPage: pageMap.get('matter:copyright') === pageNum,
+      isBlankPage: false,
+    });
+    if (theme.pageNumbers && !numberSuppressed) {
+      doc.text(String(pageNum), pageNumberX(pageNum, position, pageW, lm(), rm()), y, {
+        align: pageNumberAlign(pageNum, position),
+      });
+    }
     doc.setTextColor(0);
   }
   function header() {
-    if (!chromeOn) return;
-    if (!theme.runningHeader) return;
+    let isChapterFirstPage = false;
+    let isFrontMatterPage = false;
+    for (const [key, page] of pageMap) {
+      if (page !== pageNum) continue;
+      if (key.startsWith('chapter:')) {
+        isChapterFirstPage = true;
+      } else if (key.startsWith('matter:')) {
+        const id = key.slice('matter:'.length);
+        if (matter.front.some((p) => p.id === id)) isFrontMatterPage = true;
+      }
+    }
+    const headerStyle = theme.headerStyle ?? 'mirrored';
+    if (isHeaderSuppressed({
+      chromeOn,
+      runningHeader: theme.runningHeader,
+      headerStyle,
+      isChapterFirstPage,
+      isFrontMatterPage,
+      isBlankPage: false,
+    })) return;
+    const text = runningHeaderText(pageNum, headerStyle, author, currentChapterTitle, title);
+    if (text === null) return;
     doc.setFont(headFont, 'normal');
     doc.setFontSize(8);
     doc.setTextColor(120);
-    doc.text(title.toUpperCase(), lm() + tw() / 2, 30, { align: 'center' });
+    doc.text(text, lm() + tw() / 2, 30, { align: 'center' });
     doc.setTextColor(0);
   }
   function finishPage() {
@@ -1279,7 +1447,7 @@ async function renderFullPdf(
       bodyFont, bodySize, dropCaps: theme.dropCaps,
       firstLineSmallCaps: theme.firstLineSmallCaps,
       paragraphIndent: theme.paragraphIndent,
-      sceneBreakOrnament: theme.sceneBreakOrnament, finishPage, newPage,
+      sceneBreakOrnament: theme.sceneBreakOrnament, justify: true, finishPage, newPage,
     });
     return y;
   }
@@ -1375,6 +1543,7 @@ async function renderFullPdf(
     if (!ch) continue;
     // Recto chapter starts: insert an unnumbered blank verso if needed.
     if (needsRectoBlank(pageNum, theme.rectoChapterStarts ?? false)) newPage();
+    currentChapterTitle = plainTitle(ch.title);
     const headingSize = theme.headingFontSize * 0.75;
     const alignLeft = theme.chapterHeadingStyle === 'left';
     const headX = alignLeft ? lm() : pageW / 2;
@@ -1409,6 +1578,7 @@ async function renderFullPdf(
     if (i !== chapters.length - 1) newPage();
   }
 
+  currentChapterTitle = null;
   const series = seriesPage(state);
   const backPages = series ? [...matter.back, series] : matter.back;
   for (const p of backPages) {
