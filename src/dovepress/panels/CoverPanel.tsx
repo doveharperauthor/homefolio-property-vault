@@ -43,7 +43,7 @@ export default function CoverPanel() {
   }
 
   return (
-    <div className="w-full max-w-[480px] mx-auto p-4 flex flex-col gap-4 bg-white text-black">
+    <div className="w-full max-w-[480px] min-h-full mx-auto p-4 pb-24 flex flex-col gap-4 bg-white text-black">
       <h2 className="text-[18px] font-bold text-black">Cover Image</h2>
 
       {/* Hidden file input */}

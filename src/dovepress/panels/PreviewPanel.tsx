@@ -305,7 +305,9 @@ export default function PreviewPanel() {
 
   const viewMode = state.viewMode;
   const deviceMode = state.deviceMode;
-  const dims = DEVICE_DIMS[deviceMode];
+  // Persisted/restored states may carry an unknown device mode (older versions,
+  // corrupt storage, bad backups); fall back to phone dims instead of crashing.
+  const dims = DEVICE_DIMS[deviceMode] ?? DEVICE_DIMS.phone;
 
   const activeTheme: ThemeSettings | undefined = state.themes.find(
     (t) => t.id === state.activeThemeId,
@@ -372,7 +374,7 @@ export default function PreviewPanel() {
     overflowY: 'auto',
     boxSizing: 'border-box',
     position: 'relative',
-    border: '1px solid #000000',
+    border: '2px solid #000000',
     borderRadius: 0,
   };
 
@@ -387,16 +389,16 @@ export default function PreviewPanel() {
   }
 
   const toggleBase =
-    'w-full border border-black p-4 text-left text-[15px] font-bold hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+    'w-full border border-black px-3 py-2 text-left text-xs font-bold hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
 
   return (
-    <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black">
+    <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-4 p-4 pb-28 text-[15px] text-black">
       <h2 className="text-[28px] font-bold">Preview</h2>
 
       {/* View mode */}
       <section className="flex flex-col gap-3 border border-black bg-white p-4">
         <h3 className="text-[18px] font-bold">View</h3>
-        <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 gap-2">
           {(['spread', 'scroll'] as ViewMode[]).map((mode) => (
             <button
               key={mode}
@@ -414,7 +416,7 @@ export default function PreviewPanel() {
       {/* Device selector */}
       <section className="flex flex-col gap-3 border border-black bg-white p-4">
         <h3 className="text-[18px] font-bold">Device</h3>
-        <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {(Object.keys(DEVICE_LABELS) as DeviceMode[]).map((mode) => (
             <button
               key={mode}
@@ -434,7 +436,7 @@ export default function PreviewPanel() {
       </section>
 
       {/* Preview area — horizontally scrollable on small screens */}
-      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+      <section className="sticky top-0 z-10 flex flex-col gap-3 border border-black bg-white p-4">
         <h3 className="text-[18px] font-bold">Page</h3>
         <div className="flex flex-wrap items-center gap-2 mb-2">
           <select
@@ -472,7 +474,7 @@ export default function PreviewPanel() {
             Next
           </button>
         </div>
-        <div className="overflow-x-auto">
+        <div className="w-full overflow-x-auto pb-4">
           <div
             style={{
               display: 'flex',

@@ -301,7 +301,7 @@ const ManuscriptPanel: React.FC = () => {
   const count = wordCount(rawText);
 
   return (
-    <div className="relative flex flex-col h-full w-full max-w-[480px] mx-auto p-4 gap-4 bg-white text-black">
+    <div className="relative flex flex-col min-h-full w-full max-w-[480px] mx-auto p-4 pb-24 gap-4 bg-white text-black">
       {loading && (
         <div className="absolute inset-0 z-10 flex items-center justify-center border border-black bg-white p-4">
           <p
@@ -475,7 +475,7 @@ const ManuscriptPanel: React.FC = () => {
       <div className="flex flex-col gap-3 flex-1 border border-black bg-white p-4">
         <h3 className="text-[16px] font-bold text-black">Manuscript text</h3>
         <textarea
-          className="flex-1 w-full min-h-[400px] p-4 border border-black rounded-none resize-none bg-white text-black text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="flex-1 w-full min-h-[400px] p-4 border border-black rounded-none resize-y bg-white text-black text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
           placeholder="Paste your manuscript here..."
           value={rawText}
           onChange={handleTextChange}

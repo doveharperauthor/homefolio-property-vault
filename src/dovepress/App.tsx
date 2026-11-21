@@ -80,9 +80,9 @@ function AppContent(): React.ReactElement {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-white text-black">
+    <div className="flex min-h-[100dvh] h-[100dvh] overflow-hidden flex-col bg-white text-black">
       {/* Phone-first single column, max 480px centered on desktop */}
-      <div className="mx-auto flex h-full w-full max-w-[480px] flex-col bg-white">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[480px] flex-col bg-white">
         {/* Top navigation bar */}
         <header className="sticky top-0 z-30 border-b border-black bg-white">
           <div className="flex items-center justify-between gap-2 px-4 py-3">
@@ -124,7 +124,7 @@ function AppContent(): React.ReactElement {
         </header>
 
         {/* Main content */}
-        <main className="flex-1 overflow-hidden bg-white">
+        <main className="flex-1 min-h-0 overflow-y-auto bg-white overscroll-contain">
           <Suspense fallback={<PanelFallback />}>
             {activePanel === 'manuscript' && <ManuscriptPanel />}
             {activePanel === 'chapters' && <ChaptersPanel />}

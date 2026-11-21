@@ -184,7 +184,7 @@ export default function OutputPanel() {
     focus;
 
   return (
-    <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black">
+    <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-6 p-4 pb-24 text-[15px] text-black">
       <section className="flex flex-col gap-2">
         <h2 className="text-[28px] font-bold">Export</h2>
         <div className="flex flex-col gap-1">
