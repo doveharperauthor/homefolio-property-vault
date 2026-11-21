@@ -144,4 +144,5 @@ export interface AppState {
   lastSaved: number; // timestamp
   storageError?: AppError | null;
   setupDone?: boolean; // false = show the Standalone/Series setup screen
+  customFontsVersion?: number; // bumped to re-render readers of the custom-font registry (absent in older saved states)
 }

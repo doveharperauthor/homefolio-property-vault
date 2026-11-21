@@ -49,7 +49,29 @@ export type AppAction =
   | { type: 'SET_SETUP_DONE'; payload: boolean }
   | { type: 'SET_STORAGE_ERROR'; payload: AppError | null }
   | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> }
-  | { type: 'RESTORE_BACKUP'; payload: AppState };
+  | { type: 'RESTORE_BACKUP'; payload: AppState }
+  | { type: 'REFRESH_CUSTOM_FONTS' };
+
+// ---------------------------------------------------------------------------
+// Custom font helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Deleting an imported font family must not leave themes pointing at a face
+ * that no longer exists: reset the affected slots to the built-in default.
+ */
+export function themesWithoutCustomFont(themes: ThemeSettings[], family: string): ThemeSettings[] {
+  return themes.map((theme) => {
+    const body = theme.bodyFont === family;
+    const heading = theme.headingFont === family;
+    if (!body && !heading) return theme;
+    return {
+      ...theme,
+      bodyFont: body ? 'Crimson Text' : theme.bodyFont,
+      headingFont: heading ? 'Crimson Text' : theme.headingFont,
+    };
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Default / initial state
@@ -58,6 +80,7 @@ export type AppAction =
 const DEFAULT_BOOK_ID = 'default-book';
 
 const DEFAULT_STATE: AppState = {
+  customFontsVersion: 0,
   frontMatter: {
     title: 'My Novel',
     author: '',
@@ -229,6 +252,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         books: state.books.map((book) => book.themeOverride === action.payload.id ? { ...book, themeOverride: null } : book),
       };
     }
+
+    case 'REFRESH_CUSTOM_FONTS':
+      return { ...state, customFontsVersion: (state.customFontsVersion ?? 0) + 1 };
 
     case 'SET_VIEW_MODE':
       return { ...state, viewMode: action.payload.mode };

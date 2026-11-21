@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { FontManager } from '../components/FontManager';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Pencil, Trash2 } from 'lucide-react';
@@ -29,7 +30,7 @@ const THEME_DESCRIPTIONS: Record<string, string> = {
 };
 
 function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
-  useEffect(() => { loadFont(theme.bodyFont); loadFont(theme.headingFont); }, [theme.bodyFont, theme.headingFont]);
+  useEffect(() => { void loadFont(theme.bodyFont); void loadFont(theme.headingFont); }, [theme.bodyFont, theme.headingFont]);
   const description =
     THEME_DESCRIPTIONS[theme.id] ?? 'A custom typographic theme.';
 
@@ -206,6 +207,8 @@ export default function ThemesPanel() {
             ))}
         </div>
       </section>
+
+      <FontManager />
 
       {/* ------------------------------------------------------------------ */}
       {/* 2. Custom theme builder */}

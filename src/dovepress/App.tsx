@@ -139,12 +139,18 @@ function AppContent(): React.ReactElement {
   )
 }
 
+import { loadAllCustomFontsIntoBrowser } from './customFontCatalog'
+
 function BoundaryWithState({ children }: { children: React.ReactNode }): React.ReactElement {
   const state = useAppState()
   return <DoveErrorBoundary state={state}>{children}</DoveErrorBoundary>
 }
 
 export default function App(): React.ReactElement {
+  useEffect(() => {
+    loadAllCustomFontsIntoBrowser().catch((err) => logger.warn('FONTS', 'Custom fonts could not be loaded on startup', { error: err instanceof Error ? err.message : String(err) }))
+  }, [])
+
   useEffect(() => {
     if (handlersInstalled) return
     handlersInstalled = true

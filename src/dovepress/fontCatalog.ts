@@ -219,8 +219,40 @@ export const FONT_FILES: Record<string, { normal: string; bold?: string; italic?
 export const ALL_FONTS = Object.keys(FONT_FILES);
 
 import { logger } from './logger';
+import {
+  getCustomFontDetails,
+  getCustomFontFamilies,
+  registerCustomFontInBrowser,
+} from './customFontCatalog';
+import { loadCustomFontsByFamily } from './customFontStorage';
 
-export function loadFont(font: string): void {
+export function getAllAvailableFonts(): string[] {
+  const custom = getCustomFontFamilies();
+  const seen = new Set<string>(custom);
+  return [...custom, ...ALL_FONTS.filter((font) => !seen.has(font))];
+}
+
+export async function loadFont(font: string): Promise<void> {
+  // Custom fonts live in IndexedDB, not in the in-memory registry: a family
+  // saved but never bootstrapped (registry empty) must still load. One
+  // indexed lookup decides — the registry alone cannot answer this.
+  const records = await loadCustomFontsByFamily(font);
+  if (records.length > 0) {
+    for (const record of records) {
+      const style = record.style;
+      const variant = style.includes('bold') && style.includes('italic')
+        ? 'bolditalic'
+        : style.includes('bold')
+          ? 'bold'
+          : style.includes('italic')
+            ? 'italic'
+            : 'normal';
+      const details = getCustomFontDetails(font);
+      if (details?.variants[variant]) continue;
+      await registerCustomFontInBrowser(record);
+    }
+    return;
+  }
   if (typeof document === "undefined" || !FONT_FILES[font]) return;
   if (document.fonts.check(`16px "${font}"`) && loaded.has(font)) return;
   if (loaded.has(font)) return;
