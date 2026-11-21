@@ -1,8 +1,12 @@
-import React, { Suspense, useCallback } from 'react'
+import React, { Suspense, useCallback, useEffect } from 'react'
 import { Toaster } from 'sonner'
 import { AppProvider, useAppState, useAppDispatch } from './store'
 import type { ActivePanel } from './types'
 import { activeSeries } from './frontMatter'
+import DoveErrorBoundary from './components/DoveErrorBoundary'
+import { logger } from './logger'
+
+let handlersInstalled = false
 
 // Lazy-loaded panels
 const ManuscriptPanel = React.lazy(() => import('./panels/ManuscriptPanel'))
@@ -135,11 +139,42 @@ function AppContent(): React.ReactElement {
   )
 }
 
+function BoundaryWithState({ children }: { children: React.ReactNode }): React.ReactElement {
+  const state = useAppState()
+  return <DoveErrorBoundary state={state}>{children}</DoveErrorBoundary>
+}
+
 export default function App(): React.ReactElement {
+  useEffect(() => {
+    if (handlersInstalled) return
+    handlersInstalled = true
+
+    const handler = (event: PromiseRejectionEvent): void => {
+      try {
+        const reason: unknown = event.reason
+        const text =
+          reason instanceof Error
+            ? `${reason.name}: ${reason.message}`
+            : String(reason)
+        logger.error('APP', 'Unhandled Promise Rejection', { reason: text })
+      } catch {
+        // The global handler must never throw and never renders UI.
+      }
+    }
+
+    window.addEventListener('unhandledrejection', handler)
+    return () => {
+      window.removeEventListener('unhandledrejection', handler)
+      handlersInstalled = false
+    }
+  }, [])
+
   return (
     <AppProvider>
-      <AppContent />
-      <Toaster />
+      <BoundaryWithState>
+        <AppContent />
+        <Toaster />
+      </BoundaryWithState>
     </AppProvider>
   )
 }

@@ -15,13 +15,16 @@ import { activeSeries } from '../frontMatter';
 import { exportProjectBackup } from '../backup';
 import { runPreflightInspection, type PreflightReport } from '../preflight';
 import type { ThemeSettings } from '../types';
+import { ERR_BACKUP_CORRUPT, toAppError, type AppError } from '../errors';
+import { ErrorAlert, ErrorDialog } from '../components/ErrorDialog';
+import { logger, type LogSubsystem } from '../logger';
 
 export default function OutputPanel() {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const [trim, setTrim] = useState<TrimSize>('6x9');
   const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
   const [exported, setExported] = useState(false);
   const [preflight, setPreflight] = useState<PreflightReport | null>(null);
@@ -55,14 +58,18 @@ export default function OutputPanel() {
       setStatus('Series exported — ' + seriesBooks.length + ' books.');
       setExported(true);
     } catch (e) {
-      setError((e as Error).message || 'Series export failed.');
+      setError(toAppError(e, 'APP'));
       setStatus(null);
     } finally {
       setBusy(false);
     }
   }
 
-  async function run(fn: () => Promise<void>, label: string) {
+  async function run(
+    fn: () => Promise<void>,
+    label: string,
+    subsystem: LogSubsystem = 'APP',
+  ) {
     setBusy(true);
     setError(null);
     setStatus(label + '…');
@@ -70,7 +77,7 @@ export default function OutputPanel() {
       await fn();
       setStatus(label + ' done.');
     } catch (e) {
-      setError((e as Error).message || 'Export failed.');
+      setError(toAppError(e, subsystem));
       setStatus(null);
     } finally {
       setBusy(false);
@@ -82,7 +89,7 @@ export default function OutputPanel() {
       const blob = await buildEpub(state);
       downloadBlob(blob, fileBase + '.epub');
       setExported(true);
-    }, 'Building EPUB');
+    }, 'Building EPUB', 'EPUB');
   }
 
   async function handlePdf() {
@@ -98,7 +105,7 @@ export default function OutputPanel() {
       } else {
         setStatus('PDF done — ' + result.pageCount + ' pages, fonts embedded.');
       }
-    }, 'Building PDF');
+    }, 'Building PDF', 'PDF');
   }
 
   async function handlePreflight() {
@@ -110,7 +117,7 @@ export default function OutputPanel() {
       setPreflight(report);
       setPreflightOpen(report.status !== 'pass');
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(toAppError(err, 'PDF'));
     } finally {
       setPreflightBusy(false);
     }
@@ -120,7 +127,7 @@ export default function OutputPanel() {
     await run(async () => {
       const blob = await buildProjectZip(state);
       downloadBlob(blob, fileBase + '-dovepress-project.zip');
-    }, 'Saving project backup');
+    }, 'Saving project backup', 'BACKUP');
   }
 
   async function handleProjectImport(e: React.ChangeEvent<HTMLInputElement>) {
@@ -131,7 +138,7 @@ export default function OutputPanel() {
     try {
       const zip = await JSZip.loadAsync(file);
       const jsonFile = zip.file('dovepress-project.json');
-      if (!jsonFile) throw new Error('That zip is not a DovePress project backup.');
+      if (!jsonFile) throw ERR_BACKUP_CORRUPT('That zip is not a DovePress project backup.');
       const parsed = JSON.parse(await jsonFile.async('text')) as Record<string, unknown>;
       const savedChapters = parsed['chapters'];
       if (Array.isArray(savedChapters)) {
@@ -160,7 +167,7 @@ export default function OutputPanel() {
       }
       setStatus('Project restored from backup.');
     } catch (err) {
-      setError((err as Error).message || 'Could not restore that backup.');
+      setError(toAppError(err, 'BACKUP'));
     } finally {
       setBusy(false);
       e.target.value = '';
@@ -231,6 +238,14 @@ export default function OutputPanel() {
                 onClick={() => void handlePreflight()}
               >
                 Run preflight check
+              </button>
+              <button
+                type="button"
+                className={buttonWhite}
+                disabled={busy || preflightBusy}
+                onClick={() => logger.downloadDiagnosticReport(state)}
+              >
+                Download Diagnostic Log
               </button>
               {preflight.status !== 'pass' && (
                 <button
@@ -362,7 +377,22 @@ export default function OutputPanel() {
           </p>
         )}
         {status && <p className="text-[15px] font-bold">{status}</p>}
-        {error && <p className="text-[15px] font-bold">{error}</p>}
+        {error && (
+          <ErrorAlert
+            error={error}
+            onDownloadDiagnostics={() => logger.downloadDiagnosticReport(state)}
+          />
+        )}
+        {state.storageError && (
+          <ErrorDialog
+            error={state.storageError}
+            primaryAction={{
+              label: 'Download Emergency Backup (.dovepress)',
+              onClick: () => exportProjectBackup(state),
+            }}
+            onClose={() => dispatch({ type: 'SET_STORAGE_ERROR', payload: null })}
+          />
+        )}
       </section>
 
       {exported && (

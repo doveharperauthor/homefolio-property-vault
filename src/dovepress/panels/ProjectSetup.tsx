@@ -9,11 +9,13 @@ import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, createAlsoByAuthorPage, cr
  * Single-file .dovepress backup controls (separate from the .zip project backup).
  * Restore errors live in local state only — never in AppState.
  */
+import { ERR_BACKUP_CORRUPT, toAppError, type AppError } from '../errors';
+import { ErrorDialog } from '../components/ErrorDialog';
 export function BackupLibraryControls() {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<AppError | null>(null);
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
@@ -28,8 +30,11 @@ export function BackupLibraryControls() {
       dispatch({ type: 'RESTORE_BACKUP', payload: restored });
       toast.success('Library successfully restored.');
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setRestoreError(message);
+      setRestoreError(
+        err instanceof SyntaxError
+          ? ERR_BACKUP_CORRUPT('File is not valid JSON: ' + err.message)
+          : toAppError(err, 'BACKUP'),
+      );
     } finally {
       inputEl.value = '';
     }
@@ -59,19 +64,7 @@ export function BackupLibraryControls() {
         onChange={handleRestoreFile}
       />
       {restoreError !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-4">
-          <div className="flex w-full max-w-[480px] flex-col gap-3 border border-black bg-white p-4">
-            <h3 className="text-[18px] font-bold text-black">Restore failed</h3>
-            <p className="text-[15px] text-black">{`Could not restore backup: ${restoreError}`}</p>
-            <button
-              type="button"
-              className={buttonWhite}
-              onClick={() => setRestoreError(null)}
-            >
-              Close
-            </button>
-          </div>
-        </div>
+        <ErrorDialog error={restoreError} onClose={() => setRestoreError(null)} />
       )}
     </div>
   );
