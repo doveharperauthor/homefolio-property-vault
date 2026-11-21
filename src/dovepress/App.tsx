@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback } from 'react'
+import { Toaster } from 'sonner'
 import { AppProvider, useAppState, useAppDispatch } from './store'
 import type { ActivePanel } from './types'
 import { activeSeries } from './frontMatter'
@@ -138,6 +139,7 @@ export default function App(): React.ReactElement {
   return (
     <AppProvider>
       <AppContent />
+      <Toaster />
     </AppProvider>
   )
 }

@@ -12,6 +12,8 @@ import {
   type TrimSize,
 } from '../export';
 import { activeSeries } from '../frontMatter';
+import { exportProjectBackup } from '../backup';
+import { runPreflightInspection, type PreflightReport } from '../preflight';
 import type { ThemeSettings } from '../types';
 
 export default function OutputPanel() {
@@ -22,6 +24,9 @@ export default function OutputPanel() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [exported, setExported] = useState(false);
+  const [preflight, setPreflight] = useState<PreflightReport | null>(null);
+  const [preflightBusy, setPreflightBusy] = useState(false);
+  const [preflightOpen, setPreflightOpen] = useState(false);
 
   const title = state.frontMatter.title?.trim() || 'Untitled';
   const fileBase = slugify(title);
@@ -85,6 +90,7 @@ export default function OutputPanel() {
       const result = await buildPdf(state, trim);
       downloadBlob(result.blob, fileBase + '.pdf');
       setExported(true);
+      setPreflight(runPreflightInspection(state, result.pageCount));
       if (result.warnings.length) {
         setStatus(
           'PDF done (' + result.pageCount + ' pages). Note: ' + result.warnings.join(' '),
@@ -93,6 +99,21 @@ export default function OutputPanel() {
         setStatus('PDF done — ' + result.pageCount + ' pages, fonts embedded.');
       }
     }, 'Building PDF');
+  }
+
+  async function handlePreflight() {
+    setPreflightBusy(true);
+    setError(null);
+    try {
+      const result = await buildPdf(state, trim);
+      const report = runPreflightInspection(state, result.pageCount);
+      setPreflight(report);
+      setPreflightOpen(report.status !== 'pass');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPreflightBusy(false);
+    }
   }
 
   async function handleProjectExport() {
@@ -165,6 +186,75 @@ export default function OutputPanel() {
           <p>Theme: {theme?.name ?? 'Unknown'}</p>
           <p>Cover: {state.cover ? 'uploaded' : 'none yet'}</p>
         </div>
+      </section>
+
+      <section className="flex flex-col gap-2 border border-black bg-white p-4">
+        <h2 className="text-[20px] font-bold">Preflight Inspection</h2>
+        {preflight === null ? (
+          <div className="flex flex-col gap-2">
+            <p>
+              Checks your book against KDP and IngramSpark print rules. Runs the print PDF once to
+              count pages.
+            </p>
+            <button
+              type="button"
+              className={buttonBlack}
+              disabled={busy || preflightBusy || chapters.length === 0}
+              onClick={() => void handlePreflight()}
+            >
+              Run preflight check
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {preflight.status === 'pass' ? (
+              <p className="rounded-none bg-green-700 px-2 py-1 font-bold text-white">
+                ✓ Preflight Passed: Ready for KDP &amp; IngramSpark
+              </p>
+            ) : preflight.status === 'warning' ? (
+              <p className="rounded-none bg-amber-600 px-2 py-1 font-bold text-white">
+                ! Preflight Warnings (
+                {preflight.issues.filter((issue) => issue.severity === 'warning').length})
+              </p>
+            ) : (
+              <p className="rounded-none bg-red-700 px-2 py-1 font-bold text-white">
+                ✕ Preflight Errors (
+                {preflight.issues.filter((issue) => issue.severity === 'error').length}) — Print
+                Rejection Likely
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={buttonBlack}
+                disabled={busy || preflightBusy || chapters.length === 0}
+                onClick={() => void handlePreflight()}
+              >
+                Run preflight check
+              </button>
+              {preflight.status !== 'pass' && (
+                <button
+                  type="button"
+                  className={buttonBlack}
+                  onClick={() => setPreflightOpen((open) => !open)}
+                >
+                  {preflightOpen ? 'Hide details' : 'Show details'}
+                </button>
+              )}
+            </div>
+            {preflight.status !== 'pass' && preflightOpen && (
+              <ul className="flex flex-col gap-2">
+                {preflight.issues.map((issue) => (
+                  <li key={issue.id} className="flex flex-col gap-1 border border-black p-2">
+                    <p className="font-bold">{issue.title}</p>
+                    <p>{issue.description}</p>
+                    <p>{issue.recommendation}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="flex flex-col gap-4 border border-black bg-white p-4">
@@ -310,6 +400,19 @@ export default function OutputPanel() {
             Restore from backup
             <input type="file" accept=".zip" className="hidden" onChange={handleProjectImport} />
           </label>
+        </div>
+        <div className="flex flex-col gap-2 border border-black bg-white p-4">
+          <h4 className="text-[16px] font-bold">Project Backup</h4>
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+            One .dovepress file holding your whole library — keep it somewhere safe.
+          </p>
+          <button
+            type="button"
+            onClick={() => exportProjectBackup(state)}
+            className={buttonWhite}
+          >
+            Export .dovepress File
+          </button>
         </div>
       </section>
     </div>

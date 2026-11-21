@@ -45,7 +45,8 @@ export type AppAction =
   | { type: 'ADD_BOOK'; payload: BookSettings }
   | { type: 'UPDATE_BOOK'; payload: Partial<BookSettings> & { id: string } }
   | { type: 'SET_SETUP_DONE'; payload: boolean }
-  | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> };
+  | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> }
+  | { type: 'RESTORE_BACKUP'; payload: AppState };
 
 // ---------------------------------------------------------------------------
 // Default / initial state
@@ -236,6 +237,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'LOAD_SAMPLE':
       return { ...state, ...action.payload };
+
+    case 'RESTORE_BACKUP':
+      return { ...action.payload, setupDone: true, lastSaved: Date.now() };
 
     default:
       return state;
