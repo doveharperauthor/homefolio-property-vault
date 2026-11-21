@@ -120,6 +120,16 @@ interface CoverParts {
   base64: string;
 }
 
+import { logger } from './logger';
+import {
+  ERR_EXPORT_NO_CONTENT,
+  ERR_EXPORT_MARGIN_OVERFLOW,
+  ERR_EXPORT_FONT_UNAVAILABLE,
+  ERR_EXPORT_NO_THEME,
+  ERR_EXPORT_EPUB_FOLDER,
+  ERR_EXPORT_SERIES,
+} from './errors';
+
 function parseCover(dataUrl: string): CoverParts | null {
   const m = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(dataUrl);
   if (!m?.[1] || !m[2]) return null;
@@ -135,7 +145,7 @@ function base64ToUint8(base64: string): Uint8Array {
 
 function activeTheme(state: AppState): ThemeSettings {
   return (
-    state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0] ?? DEFAULT_THEMES[0] ?? (() => { throw new Error('No theme available'); })()
+    state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0] ?? DEFAULT_THEMES[0] ?? (() => { throw ERR_EXPORT_NO_THEME(); })()
   );
 }
 
@@ -263,7 +273,21 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
-  const cover = state.cover ? parseCover(state.cover.dataUrl) : null;
+  // Empty book: no chapters AND no author-written custom matter pages.
+  // Built-in front-matter text (dedication/copyright/about) alone does
+  // not count — but a custom page (e.g. a newsletter back-matter page)
+  // is real content and must still export.
+  const hasCustomContent = (state.frontMatter.customFields ?? []).some((f) => f.value.trim() !== '');
+  if (chapters.length === 0 && !hasCustomContent) throw ERR_EXPORT_NO_CONTENT();
+  let cover = state.cover ? parseCover(state.cover.dataUrl) : null;
+  if (cover) {
+    try {
+      base64ToUint8(cover.base64); // validate: atob throws on malformed Base64
+    } catch (err) {
+      logger.warn('EPUB', 'Cover image could not be decoded; exporting without a cover', { error: err instanceof Error ? err.message : String(err) });
+      cover = null;
+    }
+  }
   const uuid = 'urn:uuid:' + crypto.randomUUID();
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 
@@ -365,17 +389,17 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     '\n</navMap></ncx>';
 
   const oebps = zip.folder('OEBPS');
-  if (!oebps) throw new Error('Could not create EPUB folder');
+  if (!oebps) throw ERR_EXPORT_EPUB_FOLDER();
   oebps.file('content.opf', opf);
   oebps.file('nav.xhtml', nav);
   oebps.file('toc.ncx', ncx);
   const fontCss: string[] = [];
   for (const family of new Set([theme.bodyFont, theme.headingFont])) {
     const files = FONT_FILES[family];
-    if (!files) throw new Error(`Font “${family}” is unavailable. Choose a font from the selector.`);
+    if (!files) throw ERR_EXPORT_FONT_UNAVAILABLE(family, 'normal', '/fonts/' + family);
     for (const [style, file] of Object.entries(files)) {
       const response = await fetch('/fonts/' + file);
-      if (!response.ok) throw new Error(`Could not load ${family}. Please try again.`);
+      if (!response.ok) throw ERR_EXPORT_FONT_UNAVAILABLE(family, style, '/fonts/' + file);
       oebps.file('fonts/' + file, await response.arrayBuffer());
       fontCss.push(`@font-face { font-family: "${family}"; src: url("fonts/${file}"); font-weight: ${style === 'bold' ? 700 : 400}; font-style: ${style === 'italic' ? 'italic' : 'normal'}; }`);
       manifest.push(`<item id="font-${file.replace(/\./g, '-')}" href="fonts/${file}" media-type="font/ttf"/>`);
@@ -1018,7 +1042,7 @@ interface PdfFontSpec {
 function pdfFontSpecs(theme: ThemeSettings): PdfFontSpec[] {
   return [...new Set([theme.bodyFont, theme.headingFont])].flatMap(family => {
     const files = FONT_FILES[family];
-    if (!files) throw new Error(`Font “${family}” is unavailable. Choose a font from the selector.`);
+    if (!files) throw ERR_EXPORT_FONT_UNAVAILABLE(family, 'normal', '/fonts/' + family);
     return [
       { file: files.normal, family, style: 'normal' as const },
       { file: files.bold ?? files.normal, family, style: 'bold' as const },
@@ -1056,9 +1080,9 @@ export async function buildBatchSeriesZip(
   onProgress?: (done: number, total: number) => void,
 ): Promise<Blob> {
   const series = activeSeries(state);
-  if (!series) throw new Error('This project is not in a series yet.');
+  if (!series) throw ERR_EXPORT_SERIES('This project is not in a series yet.');
   const books = sortSeriesBooks(state.books.filter((b) => b.seriesId === series.id));
-  if (books.length < 2) throw new Error('A series export needs at least 2 books.');
+  if (books.length < 2) throw ERR_EXPORT_SERIES('A series export needs at least 2 books.');
   const safe = (s: string) => s.replace(/[\\/:*?"<>|]/g, '-').trim() || 'book';
   const zip = new JSZip();
   let n = 0;
@@ -1097,6 +1121,14 @@ export async function buildPdf(
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
   const size = TRIM_SIZES[trim];
+  // Same empty-book rule as buildEpub: no chapters AND no author-written
+  // custom matter pages (see buildEpub).
+  const hasCustomContent = (state.frontMatter.customFields ?? []).some((f) => f.value.trim() !== '');
+  if (chapters.length === 0 && !hasCustomContent) throw ERR_EXPORT_NO_CONTENT();
+  // 54pt base margin per side plus the inner gutter must leave a usable text block.
+  const guardGutter = theme.gutterMargin ?? 0;
+  const guardTotalMargin = 54 * 2 + guardGutter;
+  if (size.wPt - guardTotalMargin <= 72) throw ERR_EXPORT_MARGIN_OVERFLOW(size.wPt, guardTotalMargin);
   const warnings: string[] = [];
   const fontsEmbedded: string[] = [];
 
@@ -1112,11 +1144,11 @@ export async function buildPdf(
   for (const spec of specs) {
     if (!fontBuffers.has(spec.file)) {
       const response = await fetch('/fonts/' + spec.file);
-      if (!response.ok) throw new Error(`Could not load ${spec.family}. Please try again.`);
+      if (!response.ok) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);
       fontBuffers.set(spec.file, arrayBufferToBase64(await response.arrayBuffer()));
     }
     const data = fontBuffers.get(spec.file);
-    if (!data) throw new Error(`Missing font ${spec.family}`);
+    if (!data) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);
     doc.addFileToVFS(spec.file, data);
     doc.addFont(spec.file, spec.family, spec.style);
     fontsEmbedded.push(spec.family);
@@ -1341,7 +1373,7 @@ export async function buildPdf(
   const doc2 = new jsPDF({ unit: 'pt', format: [size.wPt, size.hPt], orientation: 'portrait', compress: true });
   for (const spec of specs) {
     const data = fontBuffers.get(spec.file);
-    if (!data) throw new Error(`Missing font ${spec.family}`);
+    if (!data) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);
     doc2.addFileToVFS(spec.file, data);
     doc2.addFont(spec.file, spec.family, spec.style);
   }

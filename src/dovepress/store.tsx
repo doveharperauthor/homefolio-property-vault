@@ -18,6 +18,8 @@ import {
   ThemeId,
 } from './types';
 import { DEFAULT_THEMES } from './themes';
+import { logger } from './logger';
+import { AppError, ERR_STORAGE_QUOTA_EXCEEDED } from './errors';
 
 // ---------------------------------------------------------------------------
 // Action types
@@ -45,6 +47,7 @@ export type AppAction =
   | { type: 'ADD_BOOK'; payload: BookSettings }
   | { type: 'UPDATE_BOOK'; payload: Partial<BookSettings> & { id: string } }
   | { type: 'SET_SETUP_DONE'; payload: boolean }
+  | { type: 'SET_STORAGE_ERROR'; payload: AppError | null }
   | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> }
   | { type: 'RESTORE_BACKUP'; payload: AppState };
 
@@ -88,6 +91,7 @@ const DEFAULT_STATE: AppState = {
   rawText: '',
   isSaving: false,
   lastSaved: 0,
+  storageError: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -97,8 +101,8 @@ const DEFAULT_STATE: AppState = {
 const STORAGE_KEY = 'dovepress-state';
 
 function loadFromStorage(): AppState {
+  const raw = localStorage.getItem(STORAGE_KEY);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
       // Ensure DEFAULT_THEMES are always present (merge in any missing built-ins)
@@ -111,17 +115,42 @@ function loadFromStorage(): AppState {
         themes: [...missingBuiltIns, ...parsed.themes.filter((t) => !builtInIds.has(t.id) || storedIds.has(t.id))],
       };
     }
-  } catch {
-    // Corrupted storage — fall through to defaults
+  } catch (err) {
+    if (raw !== null) {
+      try {
+        localStorage.setItem(`DOVEPRESS_CORRUPTED_BACKUP_${Date.now()}`, raw);
+      } catch {
+        // Backup write failed (quota / unavailable) — ignore, keep original blob
+      }
+    }
+    logger.error('STORAGE', 'Saved manuscript data was corrupted and could not be parsed', {
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
   return DEFAULT_STATE;
 }
 
-function saveToStorage(state: AppState): void {
+function saveToStorage(state: AppState): AppError | null {
+  const { storageError: _omit, ...persisted } = state;
+  void _omit;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Storage quota exceeded or unavailable — silently ignore
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+    return null;
+  } catch (err) {
+    const code = (err as unknown as { code?: number }).code;
+    const isQuota =
+      err instanceof Error &&
+      (err.name === 'QuotaExceededError' || code === 22 || code === 1014);
+    if (isQuota) {
+      logger.error('STORAGE', 'Local storage quota exceeded while saving manuscript', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return ERR_STORAGE_QUOTA_EXCEEDED();
+    }
+    logger.error('STORAGE', 'Failed to save manuscript to local storage', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
   }
 }
 
@@ -235,6 +264,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'SET_SETUP_DONE':
       return { ...state, setupDone: action.payload };
 
+    case 'SET_STORAGE_ERROR':
+      return { ...state, storageError: action.payload };
+
     case 'LOAD_SAMPLE':
       return { ...state, ...action.payload };
 
@@ -282,7 +314,12 @@ export function AppProvider({ children }: AppProviderProps) {
 
   // Auto-save on every state change
   useEffect(() => {
-    saveToStorage({ ...state, lastSaved: Date.now() });
+    const error = saveToStorage({ ...state, lastSaved: Date.now() });
+    if (error && state.storageError?.code !== error.code) {
+      dispatch({ type: 'SET_STORAGE_ERROR', payload: error });
+    } else if (!error && state.storageError) {
+      dispatch({ type: 'SET_STORAGE_ERROR', payload: null });
+    }
   }, [state]);
 
   return (

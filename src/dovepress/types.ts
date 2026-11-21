@@ -123,6 +123,8 @@ export interface BookSettings {
   sceneBreakOrnamentOverride: string | null;
 }
 
+import type { AppError } from './errors';
+
 export interface AppState {
   frontMatter: FrontMatter;
   chapters: Chapter[];
@@ -138,5 +140,6 @@ export interface AppState {
   rawText: string;
   isSaving: boolean;
   lastSaved: number; // timestamp
+  storageError?: AppError | null;
   setupDone?: boolean; // false = show the Standalone/Series setup screen
 }

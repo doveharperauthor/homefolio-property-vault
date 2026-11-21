@@ -1,6 +1,5 @@
 import { Buffer } from 'buffer';
-
-const ERR = 'Unsupported or encrypted legacy .doc file. Please re-save as .docx.';
+import { ERR_IMPORT_ENCRYPTED_FILE } from '../errors';
 
 // word-extractor is text-only: no bold/italic runs available, so plain text only.
 export async function parseDocFile(file: File): Promise<string> {
@@ -20,7 +19,7 @@ export async function parseDocFile(file: File): Promise<string> {
     body = doc.getBody();
     footnotes = doc.getFootnotes();
   } catch {
-    throw new Error(ERR);
+    throw ERR_IMPORT_ENCRYPTED_FILE();
   }
 
   let text = body;

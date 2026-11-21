@@ -218,6 +218,8 @@ export const FONT_FILES: Record<string, { normal: string; bold?: string; italic?
 
 export const ALL_FONTS = Object.keys(FONT_FILES);
 
+import { logger } from './logger';
+
 export function loadFont(font: string): void {
   if (typeof document === "undefined" || !FONT_FILES[font]) return;
   if (document.fonts.check(`16px "${font}"`) && loaded.has(font)) return;
@@ -226,9 +228,18 @@ export function loadFont(font: string): void {
   const files = FONT_FILES[font];
   if (!files) return;
   for (const [style, file] of Object.entries(files)) {
+    const checkWeight = style === "bold" ? "700" : "400";
+    const checkStyle = style === "italic" ? "italic" : "normal";
     const face = new FontFace(font, `url(/fonts/${file})`, { weight: style === "bold" ? "700" : "400", style: style === "italic" ? "italic" : "normal" });
     document.fonts.add(face);
-    void face.load().catch(() => loaded.delete(font));
+    void face.load().then(() => {
+      if (!document.fonts.check(`${checkStyle} ${checkWeight} 16px "${font}"`)) {
+        logger.warn('FONTS', 'Font face loaded but not available', { family: font, file, url: '/fonts/' + file });
+      }
+    }).catch((err: unknown) => {
+      logger.warn('FONTS', 'Font face failed to load', { family: font, file, url: '/fonts/' + file, error: err instanceof Error ? err.message : String(err) });
+      loaded.delete(font);
+    });
   }
 }
 

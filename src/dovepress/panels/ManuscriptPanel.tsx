@@ -1,6 +1,8 @@
 import React, { useRef, useCallback, useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
-import { detectChapters, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
+import { detectChapters, detectChaptersWithFallback, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
+import { ERR_IMPORT_ZERO_CHAPTERS, toAppError, type AppError } from '../errors';
+import { ErrorAlert } from '../components/ErrorDialog';
 import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../sample';
 
 type ChapterList = ReturnType<typeof detectChapters>;
@@ -53,12 +55,17 @@ const ManuscriptPanel: React.FC = () => {
   const snapshotRef = useRef<{ rawText: string; chapters: ChapterList } | null>(null);
 
   const [loading, setLoading] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [importError, setImportErrorState] = useState<AppError | null>(null);
   const [importFormat, setImportFormat] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingImport | null>(null);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [encoding, setEncoding] = useState<string>('auto');
+
+  // Every import failure is normalised to a structured AppError (subsystem 'IMPORT').
+  const setImportError = useCallback((err: unknown) => {
+    setImportErrorState(err === null ? null : toAppError(err, 'IMPORT'));
+  }, []);
 
   const rawText: string = state.rawText ?? '';
 
@@ -133,7 +140,12 @@ const ManuscriptPanel: React.FC = () => {
 
         setLoading('Preserving formatting and detecting chapters...');
         await tick();
-        const chapters = detectChapters(parsed.markdown);
+        const { chapters, usedFallback } = detectChaptersWithFallback(parsed.markdown);
+        let warnings = parsed.warnings;
+        if (usedFallback && wordCount(parsed.markdown) > 0) {
+          const zero = ERR_IMPORT_ZERO_CHAPTERS(wordCount(parsed.markdown));
+          warnings = [...parsed.warnings, zero.message + ' ' + zero.remediation];
+        }
 
         setLoading('Finalizing manuscript...');
         await tick();
@@ -141,7 +153,7 @@ const ManuscriptPanel: React.FC = () => {
         finishImport({
           markdown: parsed.markdown,
           format: parsed.format,
-          warnings: parsed.warnings,
+          warnings,
           chapters,
         });
       } catch (err) {
@@ -200,7 +212,12 @@ const ManuscriptPanel: React.FC = () => {
 
       setLoading('Preserving formatting and detecting chapters...');
       await tick();
-      const chapters = detectChapters(markdown);
+      const { chapters, usedFallback } = detectChaptersWithFallback(markdown);
+      let warnings = lastWarningsRef.current;
+      if (usedFallback && wordCount(markdown) > 0) {
+        const zero = ERR_IMPORT_ZERO_CHAPTERS(wordCount(markdown));
+        warnings = [...lastWarningsRef.current, zero.message + ' ' + zero.remediation];
+      }
 
       setLoading('Finalizing manuscript...');
       await tick();
@@ -208,7 +225,7 @@ const ManuscriptPanel: React.FC = () => {
       finishImport({
         markdown,
         format: lastFormatRef.current,
-        warnings: lastWarningsRef.current,
+        warnings,
         chapters,
       });
     } catch (err) {
@@ -283,9 +300,7 @@ const ManuscriptPanel: React.FC = () => {
         </label>
 
         {importError && (
-          <p className="text-[15px] text-red-600" role="alert">
-            {importError}
-          </p>
+          <ErrorAlert error={importError} />
         )}
 
         {pending && (
