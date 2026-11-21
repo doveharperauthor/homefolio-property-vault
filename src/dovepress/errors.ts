@@ -52,6 +52,22 @@ export function ERR_STORAGE_QUOTA_EXCEEDED(): AppError {
   );
 }
 
+/**
+ * IndexedDB font-binary storage is full. Separate from
+ * ERR_STORAGE_QUOTA_EXCEEDED (localStorage manuscript saves): different
+ * store, different cause, different remediation.
+ */
+export function ERR_FONT_STORAGE_LIMIT(): AppError {
+  return new AppError(
+    'STORAGE_ERROR',
+    'Browser Storage Limit Reached',
+    "DovePress could not store this font file because the browser's IndexedDB storage quota for this site has been reached.",
+    'Free browser storage for this site (clear site data for DovePress or close other storage-heavy tabs), or remove unused custom fonts in the Fonts panel, then add this font file again.',
+    'STORAGE',
+    'recoverable',
+  );
+}
+
 export function ERR_IMPORT_EMPTY_FILE(): AppError {
   return new AppError(
     'ERR_IMPORT_EMPTY_FILE',
@@ -143,6 +159,24 @@ export function ERR_EXPORT_SERIES(message: string): AppError {
   );
 }
 
+/** jsPDF cannot embed WOFF/WOFF2 outlines — the print PDF needs TTF or OTF bytes. */
+export function ERR_EXPORT_FONT_WOFF_PDF(family: string, format: string): AppError {
+  return new AppError(
+    'EXPORT_FONT_UNAVAILABLE',
+    'PDF Requires TTF or OTF Font Format',
+    'Print PDF export cannot embed the custom font "' +
+      family +
+      '" because it is stored as ' +
+      format.toUpperCase() +
+      '. The print PDF engine can only embed TTF or OTF font files, not WOFF/WOFF2.',
+    'Import the .ttf or .otf version of "' +
+      family +
+      '" in the Fonts panel, select it in your theme, then export the PDF again.',
+    'PDF',
+    'recoverable',
+  );
+}
+
 export function ERR_EXPORT_MARGIN_OVERFLOW(pageWidth: number, totalMargin: number): AppError {
   return new AppError(
     'ERR_EXPORT_MARGIN_OVERFLOW',
@@ -160,6 +194,18 @@ export function ERR_EXPORT_FONT_UNAVAILABLE(family: string, style: string, path:
     'Font unavailable',
     `Font "${family}" (${style}) could not be loaded from ${path}. The export cannot embed this font.`,
     'Check that the font files are present in /public/fonts, or choose a different font in the theme settings.',
+    'FONTS',
+    'recoverable',
+  );
+}
+
+/** The font header could not be parsed: bad magic bytes, truncation or corruption. */
+export function ERR_FONT_PARSE_ERROR(fileName: string, reason: string): AppError {
+  return new AppError(
+    'PARSE_ERROR',
+    'Unsupported or Corrupt Font Format',
+    `DovePress could not read the font header of "${fileName}" because ${reason}.`,
+    'Add an unmodified .ttf, .otf, .woff or .woff2 font file. Re-download or re-export the font from its original source, then add the fresh file in the Fonts panel.',
     'FONTS',
     'recoverable',
   );
