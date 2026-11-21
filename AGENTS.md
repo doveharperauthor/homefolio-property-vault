@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## DovePress
+- Legacy DOC import uses the lazy in-memory Word OLE reader with browser Buffer/stream polyfills; never import the filesystem/ZIP-based word-extractor entry point into the app, because Node globals and filesystem APIs are unavailable in browsers.
 - The app lives in src/dovepress/ and renders client-only from src/routes/index.tsx (ClientOnly + lazy): it relies on localStorage, file parsing and in-browser PDF/EPUB export, with no server or accounts by design.
 - Some imported files carry @ts-nocheck because they predate the template's strict index-access flags; remove it when touching a file and fixing its guards.
 - PDF export fetches /fonts/*.ttf at runtime, so those fonts stay as real files in public/fonts.

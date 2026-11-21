@@ -1,4 +1,3 @@
-// @ts-nocheck -- imported DovePress code; type-clean under its original tsconfig, not the template strict flags.
 import { Chapter } from './types';
 import mammoth from 'mammoth';
 import { Buffer } from 'buffer';
@@ -75,7 +74,7 @@ function extractFrontMatter(lines: string[]): {
     rest.push(line);
   }
 
-  return { epigraph, subtitle, rest };
+  return { ...(epigraph === undefined ? {} : { epigraph }), ...(subtitle === undefined ? {} : { subtitle }), rest };
 }
 
 export function detectChapters(text: string): Chapter[] {
@@ -111,7 +110,7 @@ export function detectChapters(text: string): Chapter[] {
   }
 
   // Fallback: no headings found
-  if (segments.length === 0 || (segments.length === 1 && segments[0].heading === '')) {
+  if (segments.length === 0 || (segments.length === 1 && segments[0]?.heading === '')) {
     return [
       {
         id: makeId(),

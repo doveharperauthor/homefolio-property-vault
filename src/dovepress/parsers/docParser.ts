@@ -1,4 +1,3 @@
-import WordExtractor from 'word-extractor';
 import { Buffer } from 'buffer';
 
 const ERR = 'Unsupported or encrypted legacy .doc file. Please re-save as .docx.';
@@ -8,8 +7,16 @@ export async function parseDocFile(file: File): Promise<string> {
   let body: string;
   let footnotes: string;
   try {
-    const extractor = new WordExtractor();
-    const doc = await extractor.extract(Buffer.from(await file.arrayBuffer()));
+    // Use the in-memory OLE reader, not the Node filesystem/ZIP entry point.
+    // Load only for .doc imports so a legacy-reader failure cannot blank the app.
+    const [{ default: WordOleExtractor }, { default: BufferReader }] = await Promise.all([
+      import('word-extractor/lib/word-ole-extractor.js'),
+      import('word-extractor/lib/buffer-reader.js'),
+    ]);
+    const extractor = new WordOleExtractor();
+    const reader = new BufferReader(Buffer.from(await file.arrayBuffer()));
+    await reader.open();
+    const doc = await extractor.extract(reader).finally(() => reader.close());
     body = doc.getBody();
     footnotes = doc.getFootnotes();
   } catch {

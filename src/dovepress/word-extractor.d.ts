@@ -14,3 +14,22 @@ declare module 'word-extractor' {
   }
   export default WordExtractor;
 }
+
+declare module 'word-extractor/lib/buffer-reader.js' {
+  import type { Buffer } from 'buffer';
+  export default class BufferReader {
+    constructor(buffer: Buffer);
+    open(): Promise<void>;
+    close(): Promise<void>;
+  }
+}
+
+declare module 'word-extractor/lib/word-ole-extractor.js' {
+  import type BufferReader from 'word-extractor/lib/buffer-reader.js';
+  export default class WordOleExtractor {
+    extract(reader: BufferReader): Promise<{
+      getBody(): string;
+      getFootnotes(): string;
+    }>;
+  }
+}
