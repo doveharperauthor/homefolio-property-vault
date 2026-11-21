@@ -54,6 +54,8 @@ export interface Chapter {
   epigraph?: string;
   /** Chapter subtitle, only when the source marks it (Word Subtitle style). */
   subtitle?: string;
+  /** Include this chapter in tables of contents; absent or true means included. */
+  includeInToc?: boolean;
 }
 
 export interface CoverImage {

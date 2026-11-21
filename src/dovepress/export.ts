@@ -180,6 +180,11 @@ function sortedChapters(state: AppState): Chapter[] {
   return [...state.chapters].sort((a, b) => a.order - b.order);
 }
 
+/** A chapter belongs in a table of contents unless explicitly excluded. */
+export function isTocChapter(chapter: Chapter): boolean {
+  return chapter.includeInToc !== false;
+}
+
 // ---------------------------------------------------------------------------
 // EPUB 3
 // ---------------------------------------------------------------------------
@@ -339,6 +344,7 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
       visualTocEntries.push({ href: m.href, label: plainTitle(m.page.label) });
     }
     chapters.forEach((ch, i) => {
+      if (!isTocChapter(ch)) return;
       visualTocEntries.push({
         href: 'chapter-' + (i + 1) + '.xhtml',
         label: plainTitle(
@@ -376,9 +382,10 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     '</metadata>\n<manifest>\n' + manifest.join('\n') + '\n</manifest>\n<spine toc="ncx">\n' + spine.join('\n') + '\n</spine>\n</package>';
 
   const navPoints = chapters
-    .map(
-      (ch, i) =>
-        '<li><a href="chapter-' + (i + 1) + '.xhtml">' + escapeXml(plainTitle(ch.title)) + '</a></li>',
+    .flatMap((ch, i) =>
+      isTocChapter(ch)
+        ? ['<li><a href="chapter-' + (i + 1) + '.xhtml">' + escapeXml(plainTitle(ch.title)) + '</a></li>']
+        : [],
     )
     .join('\n');
   const nav =
@@ -387,11 +394,14 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     '\n</ol></nav></body></html>';
 
   const ncxPoints = chapters
-    .map(
-      (ch, i) =>
-        '<navPoint id="np' + (i + 1) + '" playOrder="' + (i + 1) + '"><navLabel><text>' +
-        escapeXml(plainTitle(ch.title)) +
-        '</text></navLabel><content src="chapter-' + (i + 1) + '.xhtml"/></navPoint>',
+    .flatMap((ch, i) =>
+      isTocChapter(ch)
+        ? [
+            '<navPoint id="np' + (i + 1) + '" playOrder="' + (i + 1) + '"><navLabel><text>' +
+            escapeXml(plainTitle(ch.title)) +
+            '</text></navLabel><content src="chapter-' + (i + 1) + '.xhtml"/></navPoint>',
+          ]
+        : [],
     )
     .join('\n');
   const ncx =
@@ -1356,7 +1366,12 @@ export async function buildPdf(
   // Without this, the TOC flips a chapter from an even to an odd start
   // page and every TOC number after it lands one page late.
   if (theme.includeVisualToc ?? true) {
-    const tocPages = visualTocPageCount(readingSequence(state).length, pageH, margin);
+    const tocPages = visualTocPageCount(
+      readingSequence(state).filter((item) => item.kind !== 'chapter' || isTocChapter(item.chapter))
+        .length,
+      pageH,
+      margin,
+    );
     for (let k = 0; k < tocPages; k++) newPage();
   }
 
@@ -1549,6 +1564,7 @@ async function renderFullPdf(
           theme.chapterNumberFormat ?? 'words-title',
         ).join(' — ');
         chapterIndex++;
+        if (!isTocChapter(ch)) continue;
         entries.push({ label, page: pageMap.get('chapter:' + ch.id) ?? 1 });
       } else if ('page' in item && item.page) {
         const mp = item.page;
