@@ -353,7 +353,7 @@ export interface ParsedManuscript {
   warnings: string[];
 }
 
-export async function parseManuscriptFile(file: File): Promise<ParsedManuscript> {
+async function parseManuscriptFileRaw(file: File): Promise<ParsedManuscript> {
   const lower = file.name.toLowerCase();
   const dot = lower.lastIndexOf('.');
   const ext = dot >= 0 ? lower.slice(dot) : '';
@@ -429,6 +429,22 @@ export async function parseManuscriptFile(file: File): Promise<ParsedManuscript>
     return { markdown: await parseTextFile(file), format: 'TXT', warnings };
   }
   throw ERR_IMPORT_INVALID_FORMAT(SUPPORTED_IMPORT_EXTENSIONS, 'unknown');
+}
+
+import { cleanTypographicText } from './typographyCleaner';
+
+// Single choke point: every format path (extension and MIME fallback alike)
+// passes through here, so typography cleaning is applied exactly once.
+export async function parseManuscriptFile(
+  file: File,
+  options?: { autoCleanTypography?: boolean }
+): Promise<ParsedManuscript> {
+  const parsed = await parseManuscriptFileRaw(file);
+  if (!options?.autoCleanTypography) {
+    return parsed;
+  }
+  const cleaned = cleanTypographicText(parsed.markdown);
+  return { ...parsed, markdown: cleaned.text };
 }
 
 // ---------------------------------------------------------------------------
