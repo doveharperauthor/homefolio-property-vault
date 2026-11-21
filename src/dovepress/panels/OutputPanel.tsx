@@ -388,7 +388,7 @@ export default function OutputPanel() {
             error={state.storageError}
             primaryAction={{
               label: 'Download Emergency Backup (.dovepress)',
-              onClick: () => exportProjectBackup(state),
+              onClick: () => { void exportProjectBackup(state); },
             }}
             onClose={() => dispatch({ type: 'SET_STORAGE_ERROR', payload: null })}
           />
@@ -438,7 +438,7 @@ export default function OutputPanel() {
           </p>
           <button
             type="button"
-            onClick={() => exportProjectBackup(state)}
+            onClick={() => { void exportProjectBackup(state); }}
             className={buttonWhite}
           >
             Export .dovepress File

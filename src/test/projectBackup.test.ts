@@ -83,7 +83,7 @@ describe('project backup', () => {
     const createElement = spyCreateElement();
 
     const state = makeState();
-    exportProjectBackup(state);
+    await exportProjectBackup(state);
 
     const blob = createObjectURL.mock.calls[0]![0] as Blob;
     expect(blob.type).toBe('application/json');

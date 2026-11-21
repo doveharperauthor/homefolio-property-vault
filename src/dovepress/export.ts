@@ -420,6 +420,19 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   oebps.file('toc.ncx', ncx);
   const fontCss: string[] = [];
   for (const family of new Set([theme.bodyFont, theme.headingFont])) {
+    if (isCustomFont(family)) {
+      // Imported families live in IndexedDB, not in /fonts/ — bundle the stored bytes.
+      const records = await loadCustomFontsByFamily(family);
+      if (records.length === 0) throw ERR_EXPORT_FONT_UNAVAILABLE(family, 'normal', 'IndexedDB');
+      for (const record of records) {
+        oebps.file('fonts/' + record.fileName, record.data);
+        const weight = record.style === 'bold' || record.style === 'bolditalic' ? 700 : 400;
+        const faceStyle = record.style === 'italic' || record.style === 'bolditalic' ? 'italic' : 'normal';
+        fontCss.push(`@font-face { font-family: "${family}"; src: url("fonts/${record.fileName}"); font-weight: ${weight}; font-style: ${faceStyle}; }`);
+        manifest.push(`<item id="font-${record.fileName.replace(/\./g, '-')}" href="fonts/${record.fileName}" media-type="${epubFontMime(record.format)}"/>`);
+      }
+      continue;
+    }
     const files = FONT_FILES[family];
     if (!files) throw ERR_EXPORT_FONT_UNAVAILABLE(family, 'normal', '/fonts/' + family);
     for (const [style, file] of Object.entries(files)) {
@@ -1062,10 +1075,44 @@ interface PdfFontSpec {
   file: string;
   family: string;
   style: 'normal' | 'bold' | 'italic' | 'bolditalic';
+  /** Stored custom-font record id (family + '__' + style). Absent for built-ins. */
+  customId?: string;
+}
+
+import { getCustomFontDetails, isCustomFont } from './customFontCatalog';
+import { loadCustomFontData, loadCustomFontsByFamily } from './customFontStorage';
+import { ERR_EXPORT_FONT_WOFF_PDF } from './errors';
+import type { FontFormat } from './parsers/fontParser';
+
+/** EPUB manifest media type for an imported font format (built-ins stay font/ttf). */
+function epubFontMime(format: FontFormat): string {
+  if (format === 'otf') return 'font/otf';
+  if (format === 'woff') return 'font/woff';
+  if (format === 'woff2') return 'font/woff2';
+  return 'font/ttf';
 }
 
 function pdfFontSpecs(theme: ThemeSettings): PdfFontSpec[] {
   return [...new Set([theme.bodyFont, theme.headingFont])].flatMap(family => {
+    if (isCustomFont(family)) {
+      const info = getCustomFontDetails(family);
+      if (!info) throw ERR_EXPORT_FONT_UNAVAILABLE(family, 'normal', 'IndexedDB');
+      // jsPDF embeds TTF/OTF outlines only — fail before any font loading happens.
+      if (info.format === 'woff' || info.format === 'woff2') {
+        throw ERR_EXPORT_FONT_WOFF_PDF(family, info.format);
+      }
+      const normal = info.variants.normal;
+      if (!normal) throw ERR_EXPORT_FONT_UNAVAILABLE(family, 'normal', 'IndexedDB');
+      const bold = info.variants.bold;
+      const italic = info.variants.italic;
+      return [
+        { file: normal.fileName, family, style: 'normal' as const, customId: family + '__normal' },
+        { file: (bold ?? normal).fileName, family, style: 'bold' as const, customId: family + (bold ? '__bold' : '__normal') },
+        { file: (italic ?? normal).fileName, family, style: 'italic' as const, customId: family + (italic ? '__italic' : '__normal') },
+        // Same rule as built-ins: no real bold-italic face — reuse the italic face.
+        { file: (italic ?? normal).fileName, family, style: 'bolditalic' as const, customId: family + (italic ? '__italic' : '__normal') },
+      ];
+    }
     const files = FONT_FILES[family];
     if (!files) throw ERR_EXPORT_FONT_UNAVAILABLE(family, 'normal', '/fonts/' + family);
     return [
@@ -1085,7 +1132,7 @@ export interface PdfResult {
   warnings: string[];
 }
 
-function arrayBufferToBase64(buf: ArrayBuffer): string {
+export function arrayBufferToBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let bin = '';
   const chunk = 0x8000;
@@ -1168,9 +1215,16 @@ export async function buildPdf(
   const fontBuffers = new Map<string, string>();
   for (const spec of specs) {
     if (!fontBuffers.has(spec.file)) {
-      const response = await fetch('/fonts/' + spec.file);
-      if (!response.ok) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);
-      fontBuffers.set(spec.file, arrayBufferToBase64(await response.arrayBuffer()));
+      if (spec.customId) {
+        // Imported face: read the stored bytes instead of fetching /fonts/.
+        const buf = await loadCustomFontData(spec.customId);
+        if (!buf) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, 'IndexedDB');
+        fontBuffers.set(spec.file, arrayBufferToBase64(buf));
+      } else {
+        const response = await fetch('/fonts/' + spec.file);
+        if (!response.ok) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);
+        fontBuffers.set(spec.file, arrayBufferToBase64(await response.arrayBuffer()));
+      }
     }
     const data = fontBuffers.get(spec.file);
     if (!data) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);

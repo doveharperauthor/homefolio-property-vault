@@ -1,5 +1,6 @@
 import type { AppState } from './types';
 import { effectiveFrontMatter } from './frontMatter';
+import { getCustomFontDetails, isCustomFont } from './customFontCatalog';
 
 export type PreflightStatus = 'pass' | 'warning' | 'error';
 
@@ -88,6 +89,24 @@ export function runPreflightInspection(
       description: 'One or more chapter titles contain literal hash symbols.',
       recommendation: "Remove leading '#' characters from chapter titles.",
     });
+  }
+
+  // Rule 5 — imported WOFF/WOFF2 faces cannot be embedded in the print PDF.
+  if (theme) {
+    const offending = [...new Set([theme.bodyFont, theme.headingFont])].filter((font) => {
+      if (!isCustomFont(font)) return false;
+      const format = getCustomFontDetails(font)?.format;
+      return format === 'woff' || format === 'woff2';
+    });
+    for (const font of offending) {
+      issues.push({
+        id: offending.length > 1 ? 'custom-font-woff-pdf-' + font : 'custom-font-woff-pdf',
+        severity: 'warning',
+        title: 'Custom Font Not Print-Ready',
+        description: `Print PDF requires TTF or OTF font. Please import the .ttf version of ${font} for print readiness.`,
+        recommendation: `Import the .ttf or .otf version of ${font} in the Fonts panel, then select it in the theme.`,
+      });
+    }
   }
 
   const status: PreflightStatus = issues.some((issue) => issue.severity === 'error')

@@ -1,7 +1,9 @@
 import React, { Suspense, useRef, useState } from 'react';
+import { FontManager } from '../components/FontManager';
 import { toast } from 'sonner';
 import { useAppState, useAppDispatch } from '../store';
-import { exportProjectBackup, parseProjectBackup } from '../backup';
+import { exportProjectBackup, parseProjectBackup, parseProjectBackupFile, restoreCustomFontsFromBackup } from '../backup';
+import { logger } from '../logger';
 import type { CustomField, FrontMatter, SharedFrontMatter } from '../types';
 import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, createAlsoByAuthorPage, createNewsletterPage, createReviewPromptPage, effectiveFrontMatter, matterPages, resolveOrder } from '../frontMatter';
 
@@ -28,6 +30,21 @@ export function BackupLibraryControls() {
       const text = await file.text();
       const restored = parseProjectBackup(text);
       dispatch({ type: 'RESTORE_BACKUP', payload: restored });
+      // Font faces are a bonus: a font failure must not undo a good library restore.
+      try {
+        const envelope = parseProjectBackupFile(text);
+        if (envelope.customFonts?.length) {
+          await restoreCustomFontsFromBackup(envelope.customFonts);
+          dispatch({ type: 'REFRESH_CUSTOM_FONTS' });
+        }
+      } catch (fontErr) {
+        logger.warn(
+          'BACKUP',
+          'Library restored, but its custom fonts could not be re-imported: ' +
+            (fontErr instanceof Error ? fontErr.message : String(fontErr)) +
+            '. Re-import those fonts in the Fonts panel.',
+        );
+      }
       toast.success('Library successfully restored.');
     } catch (err) {
       setRestoreError(
@@ -45,7 +62,7 @@ export function BackupLibraryControls() {
       <button
         type="button"
         className={buttonWhite}
-        onClick={() => exportProjectBackup(state)}
+        onClick={() => { void exportProjectBackup(state); }}
       >
         Backup Library (.dovepress)
       </button>
@@ -217,6 +234,7 @@ export default function ProjectSetup() {
   const series = activeSeries(state);
   const [step, setStep] = useState<'choose' | 'pickSeries' | 'details'>(book && state.setupDone === false ? 'details' : 'choose');
   const [newSeries, setNewSeries] = useState('');
+  const [showFonts, setShowFonts] = useState(false);
   const [showStyling, setShowStyling] = useState(false);
   const [showCopyrightWizard, setShowCopyrightWizard] = useState(false);
 
@@ -464,6 +482,10 @@ export default function ProjectSetup() {
             </Card>
             <Card title="Page order" subtitle="Pages above “Your chapters” print before the story, pages below print after. Use the arrows to move any page, including across.">
               <PageOrder order={order} labels={orderLabels} onChange={(o) => setFm({ pageOrder: o })} />
+            </Card>
+            <Card title="Fonts" subtitle="Import .ttf, .otf, .woff or .woff2 font files. They are stored in this browser and become selectable for the body and heading fonts.">
+              <button type="button" aria-expanded={showFonts} onClick={() => setShowFonts((v) => !v)} className="rounded-none border border-black bg-black px-4 py-2 text-[15px] font-bold text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2">Manage fonts</button>
+              {showFonts && <div className="mt-4"><FontManager /></div>}
             </Card>
             <BackupLibraryControls />
             {showCopyrightWizard && (
