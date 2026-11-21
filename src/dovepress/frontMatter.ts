@@ -47,13 +47,13 @@ export interface MatterPage {
 /** Every optional page of the book (built-ins only when filled in), with its default placement. */
 export function matterPages(fm: FrontMatter, includeEmpty = false): MatterPage[] {
   const pages: MatterPage[] = [];
-  const keep = (v: string) => includeEmpty || v.trim() !== '';
-  if (fm.copyrightText.trim()) pages.push({ id: 'copyright', label: 'Copyright page', value: fm.copyrightText, kind: 'copyright', placement: 'front' });
-  if (fm.dedication.trim()) pages.push({ id: 'dedication', label: 'Dedication', value: fm.dedication, kind: 'dedication', placement: 'front' });
+  const keep = (v: string | undefined) => includeEmpty || (v ?? '').trim() !== '';
+  if ((fm.copyrightText ?? '').trim()) pages.push({ id: 'copyright', label: 'Copyright page', value: fm.copyrightText, kind: 'copyright', placement: 'front' });
+  if ((fm.dedication ?? '').trim()) pages.push({ id: 'dedication', label: 'Dedication', value: fm.dedication, kind: 'dedication', placement: 'front' });
   for (const f of fm.customFields ?? []) {
     if (keep(f.value)) pages.push({ id: f.id, label: f.label, value: f.value, kind: 'custom', placement: f.placement ?? 'front' });
   }
-  if (fm.aboutAuthor.trim()) pages.push({ id: 'about', label: 'About the Author', value: fm.aboutAuthor, kind: 'custom', placement: 'back' });
+  if ((fm.aboutAuthor ?? '').trim()) pages.push({ id: 'about', label: 'About the Author', value: fm.aboutAuthor, kind: 'custom', placement: 'back' });
   return pages;
 }
 

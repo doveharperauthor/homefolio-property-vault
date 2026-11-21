@@ -92,8 +92,8 @@ export function linkifyHtml(text: string): string {
     .join('');
 }
 
-/** Inline Markdown for matter text, with bare-URL linkification preserved. */
-function matterInlineHtml(text: string): string {
+/** Non-link matter text: bare-URL linkification + inline Markdown (unchanged path). */
+function matterPlainInlineHtml(text: string): string {
   return splitUrlSegments(text)
     .map((s) =>
       s.url
@@ -101,6 +101,21 @@ function matterInlineHtml(text: string): string {
         : markdownToHtmlInline(s.text),
     )
     .join('');
+}
+
+/** Inline Markdown for matter text; markdown links win over bare-URL splitting. */
+function matterInlineHtml(text: string): string {
+  const re = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  const out: string[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    out.push(matterPlainInlineHtml(text.slice(last, m.index)));
+    out.push('<a href="' + escapeXml(m[2]!) + '">' + markdownToHtmlInline(m[1]!) + '</a>');
+    last = m.index + m[0].length;
+  }
+  out.push(matterPlainInlineHtml(text.slice(last)));
+  return out.join('');
 }
 
 export function splitParagraphs(content: string): string[] {
