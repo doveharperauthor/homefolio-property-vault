@@ -138,6 +138,72 @@ export function seriesPage(state: AppState): MatterPage | null {
   };
 }
 
+/** Pre-built back matter: "Also by" list grouped by series, standalones last. */
+export function createAlsoByAuthorPage(author: string, books: { title: string; series?: string }[]): CustomField {
+  const groups = new Map<string, string[]>();
+  for (const b of books) {
+    const title = b.title.trim();
+    if (!title) continue;
+    const series = b.series?.trim();
+    const key = series ? series : 'Standalone';
+    const list = groups.get(key) ?? [];
+    list.push(title);
+    groups.set(key, list);
+  }
+  const keys = [...groups.keys()].filter((k) => k !== 'Standalone');
+  if (groups.has('Standalone')) keys.push('Standalone');
+  const lines: string[] = [];
+  for (const key of keys) {
+    lines.push(`### ${key}`);
+    for (const title of groups.get(key) ?? []) lines.push(`- ${title}`);
+    lines.push('');
+  }
+  return {
+    id: 'also-by-author',
+    label: 'Also by ' + author,
+    placement: 'back',
+    value: lines.join('\n').trim(),
+  };
+}
+
+/** Pre-built back matter: reader magnet / newsletter signup page. */
+export function createNewsletterPage(author: string, hookText: string, ctaUrl: string): CustomField {
+  const hook = hookText.trim() || 'Sign up for the newsletter to get a free bonus story.';
+  const value = [
+    '# Free Bonus Story',
+    '',
+    hook,
+    '',
+    `Join ${author}'s mailing list and the bonus story is yours — new releases, free reads, and nothing else.`,
+    '',
+    `[Tap here to get your free book](${ctaUrl})`,
+  ].join('\n');
+  return {
+    id: 'newsletter-magnet',
+    label: 'Free Bonus Story',
+    placement: 'back',
+    value,
+  };
+}
+
+/** Pre-built back matter: a short, polite ask for a review. */
+export function createReviewPromptPage(bookTitle: string, reviewUrl: string): CustomField {
+  const title = bookTitle.trim() || 'this book';
+  const value = [
+    `Thank you for reading ${title}. If you enjoyed it, a quick review would mean the world to me.`,
+    '',
+    'Independent authors live and die by reader reviews. Even a sentence or two helps other readers find this book, and it helps me keep writing the next one.',
+    '',
+    `[Leave a review on Amazon](${reviewUrl})`,
+  ].join('\n');
+  return {
+    id: 'review-request',
+    label: 'A Note from the Author',
+    placement: 'back',
+    value,
+  };
+}
+
 export type ReadingItem =
   | { kind: 'title' }
   | { kind: 'matter'; page: MatterPage }

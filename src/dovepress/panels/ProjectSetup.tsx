@@ -1,7 +1,81 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useAppState, useAppDispatch } from '../store';
+import { exportProjectBackup, parseProjectBackup } from '../backup';
 import type { CustomField, FrontMatter, SharedFrontMatter } from '../types';
-import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, effectiveFrontMatter, matterPages, resolveOrder } from '../frontMatter';
+import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, createAlsoByAuthorPage, createNewsletterPage, createReviewPromptPage, effectiveFrontMatter, matterPages, resolveOrder } from '../frontMatter';
+
+/**
+ * Single-file .dovepress backup controls (separate from the .zip project backup).
+ * Restore errors live in local state only — never in AppState.
+ */
+export function BackupLibraryControls() {
+  const state = useAppState();
+  const dispatch = useAppDispatch();
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    if (!file) {
+      inputEl.value = '';
+      return;
+    }
+    try {
+      const text = await file.text();
+      const restored = parseProjectBackup(text);
+      dispatch({ type: 'RESTORE_BACKUP', payload: restored });
+      toast.success('Library successfully restored.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setRestoreError(message);
+    } finally {
+      inputEl.value = '';
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        className={buttonWhite}
+        onClick={() => exportProjectBackup(state)}
+      >
+        Backup Library (.dovepress)
+      </button>
+      <button
+        type="button"
+        className={buttonWhite}
+        onClick={() => fileRef.current?.click()}
+      >
+        Restore from Backup
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".dovepress,.json"
+        className="hidden"
+        onChange={handleRestoreFile}
+      />
+      {restoreError !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.5)] p-4">
+          <div className="flex w-full max-w-[480px] flex-col gap-3 border border-black bg-white p-4">
+            <h3 className="text-[18px] font-bold text-black">Restore failed</h3>
+            <p className="text-[15px] text-black">{`Could not restore backup: ${restoreError}`}</p>
+            <button
+              type="button"
+              className={buttonWhite}
+              onClick={() => setRestoreError(null)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const SeriesPanel = React.lazy(() => import('./SeriesPanel'));
 
@@ -347,10 +421,48 @@ export default function ProjectSetup() {
               <Field label="About the author" multiline value={fm.aboutAuthor} hint={series ? 'Uses series version' : undefined} onChange={(v) => setFm({ aboutAuthor: v })} />
               <CustomFields placement="front" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, false)} />
               <CustomFields placement="back" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, false)} />
+              <select
+                className={input}
+                value=""
+                onChange={(e) => {
+                  const select = e.currentTarget;
+                  const kind = select.value;
+                  if (!kind) return;
+                  const eff = effectiveFrontMatter(state);
+                  const author = eff.penName.trim() || eff.author.trim() || 'The Author';
+                  const activeBook = state.books.find((b) => b.id === state.activeBookId);
+                  const currentTitle = activeBook?.title.trim() || 'Untitled';
+                  let field: CustomField;
+                  if (kind === 'newsletter') {
+                    // Placeholder hook + URL: the author edits these in the page editor.
+                    field = createNewsletterPage(author, 'Sign up for the newsletter to get a free bonus story.', 'https://example.com/newsletter');
+                  } else if (kind === 'review') {
+                    // Placeholder URL: the author edits this in the page editor.
+                    field = createReviewPromptPage(currentTitle, 'https://example.com/review');
+                  } else {
+                    const alsoBy = state.books.map((b) => {
+                      const seriesName = b.seriesId ? state.series.find((s) => s.id === b.seriesId)?.name : undefined;
+                      return seriesName ? { title: b.title, series: seriesName } : { title: b.title };
+                    });
+                    field = createAlsoByAuthorPage(author, alsoBy);
+                  }
+                  const existing = fm.customFields ?? [];
+                  if (existing.some((f) => f.id === field.id)) field = { ...field, id: field.id + '-' + Date.now() };
+                  const nextOrder = [...resolveOrder(matterPages(effectiveFrontMatter(state), true), fm.pageOrder), field.id];
+                  setFm({ customFields: [...existing, field], pageOrder: nextOrder });
+                  select.value = '';
+                }}
+              >
+                <option value="" disabled>+ Add Pre-Built Back Matter</option>
+                <option value="newsletter">Reader Magnet / Newsletter Signup</option>
+                <option value="review">Review Request Note</option>
+                <option value="also-by">Also by the Author List</option>
+              </select>
             </Card>
             <Card title="Page order" subtitle="Pages above “Your chapters” print before the story, pages below print after. Use the arrows to move any page, including across.">
               <PageOrder order={order} labels={orderLabels} onChange={(o) => setFm({ pageOrder: o })} />
             </Card>
+            <BackupLibraryControls />
             <button
               onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
               className={buttonBlack}
