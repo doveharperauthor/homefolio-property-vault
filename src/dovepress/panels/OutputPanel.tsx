@@ -184,17 +184,34 @@ export default function OutputPanel() {
   return (
     <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-6 p-4 pb-24 text-[15px] text-black dark:text-white">
       <section className="flex flex-col gap-2">
-        <h2 className="text-[28px] font-bold">Export</h2>
-        <div className="flex flex-col gap-1">
-          <p>Title: {title}</p>
-          <p>Chapters: {chapters.length}</p>
-          <p>Theme: {theme?.name ?? 'Unknown'}</p>
-          <p>Cover: {state.cover ? 'uploaded' : 'none yet'}</p>
+        <h2 className="text-[22px] font-black tracking-tight leading-none uppercase text-black dark:text-white">
+          Export
+        </h2>
+        <div className="flex flex-col gap-1 text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+          <p>
+            Title: <span className="font-medium text-black dark:text-white">{title}</span>
+          </p>
+          <p>
+            Chapters:{' '}
+            <span className="font-medium text-black dark:text-white">{chapters.length}</span>
+          </p>
+          <p>
+            Theme:{' '}
+            <span className="font-medium text-black dark:text-white">
+              {theme?.name ?? 'Unknown'}
+            </span>
+          </p>
+          <p>
+            Cover:{' '}
+            <span className="font-medium text-black dark:text-white">
+              {state.cover ? 'uploaded' : 'none yet'}
+            </span>
+          </p>
         </div>
       </section>
 
       <section className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
-        <h2 className="text-[20px] font-bold">Preflight Inspection</h2>
+        <h2 className="text-[16px] font-bold text-black dark:text-white">Preflight Inspection</h2>
         {preflight === null ? (
           <div className="flex flex-col gap-2">
             <p>
@@ -272,29 +289,37 @@ export default function OutputPanel() {
 
       <section className="flex flex-col gap-4 border border-black dark:border-white bg-white dark:bg-black p-4">
         <div className="flex flex-col gap-2">
-          <label className="block text-[16px] font-bold">PDF page size</label>
-          <div className="flex flex-col gap-2">
-            {(Object.keys(TRIM_SIZES) as TrimSize[]).map((key) => (
+          <label className="block text-[16px] font-bold text-black dark:text-white">
+            PDF page size
+          </label>
+          <div className="grid grid-cols-3 border border-black dark:border-white">
+            {(Object.keys(TRIM_SIZES) as TrimSize[]).map((key, index) => (
               <button
                 key={key}
+                type="button"
                 onClick={() => setTrim(key)}
-                className={`w-full border border-black dark:border-white p-4 text-left text-[15px] font-bold hover:opacity-70 ${focus} ${
+                aria-pressed={trim === key}
+                aria-label={TRIM_SIZES[key].label}
+                className={`flex flex-col items-center justify-center gap-0.5 px-1 py-3 text-center hover:opacity-70 ${focus} ${
+                  index > 0 ? 'border-l border-black dark:border-white' : ''
+                } ${
                   trim === key
-                    ? 'bg-black dark:bg-white text-white dark:text-black'
-                    : 'bg-white dark:bg-black text-black dark:text-white'
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'bg-white text-black dark:bg-black dark:text-white'
                 }`}
               >
-                {TRIM_SIZES[key].label}
+                <span className="text-[13px] font-bold">{key}</span>
+                <span className="text-[11px] opacity-70 font-mono">{TRIM_SIZES[key].label}</span>
               </button>
             ))}
           </div>
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+          <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             Ebook PDF · No bleed or crop marks · Selected fonts embedded in PDF and EPUB.
           </p>
         </div>
 
         <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
-          <p className="text-[16px] font-bold">
+          <p className="text-[16px] font-bold text-black dark:text-white">
             Print options (saved with this theme)
           </p>
           <label className="flex flex-col gap-2 text-[15px]">
@@ -397,7 +422,7 @@ export default function OutputPanel() {
 
       {exported && (
         <section className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
-          <h3 className="text-[18px] font-bold">Next — sell it</h3>
+          <h3 className="text-[16px] font-bold text-black dark:text-white">Next — sell it</h3>
           <ol className="flex list-decimal flex-col gap-1 pl-5 text-[15px]">
             <li>Upload both files (EPUB + PDF) to one Payhip product and set the price.</li>
             <li>Make a Stripe Payment Link with Managed Payments turned on for that link.</li>
@@ -411,8 +436,10 @@ export default function OutputPanel() {
       )}
 
       <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
-        <h3 className="text-[18px] font-bold">Project backup (optional)</h3>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+        <h3 className="text-[16px] font-bold text-black dark:text-white">
+          Project backup (optional)
+        </h3>
+        <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           Your work auto-saves in this browser — you never need to save to keep it.
           This is only a backup, for example to move to another computer.
         </p>
@@ -432,8 +459,8 @@ export default function OutputPanel() {
           </label>
         </div>
         <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
-          <h4 className="text-[16px] font-bold">Project Backup</h4>
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+          <h4 className="text-[16px] font-bold text-black dark:text-white">Project Backup</h4>
+          <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             One .dovepress file holding your whole library — keep it somewhere safe.
           </p>
           <button

@@ -86,7 +86,7 @@ function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
       {/* Card footer — app chrome */}
       <div className="border-t border-black dark:border-white bg-white dark:bg-black px-4 py-3">
         <p className="text-[16px] font-bold text-black dark:text-white">{theme.name}</p>
-        <p className="mt-1 text-[15px] leading-snug text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+        <p className="mt-1 text-[13px] leading-snug text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           {description}
         </p>
       </div>
@@ -109,7 +109,7 @@ function Toggle({
 }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-4">
-      <span className="text-[15px] font-bold text-black dark:text-white">{label}</span>
+      <span className="text-[14px] font-bold text-black dark:text-white">{label}</span>
       <Switch
         aria-label={label}
         checked={checked}
@@ -133,7 +133,7 @@ function Row({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <label className="text-[15px] font-bold text-black dark:text-white">{label}</label>
+      <label className="text-[14px] font-bold text-black dark:text-white">{label}</label>
       {children}
     </div>
   );
@@ -148,6 +148,7 @@ export default function ThemesPanel() {
   const dispatch = useAppDispatch();
 
   const [expanded, setExpanded] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [customName, setCustomName] = useState('');
 
@@ -193,7 +194,7 @@ export default function ThemesPanel() {
       {/* 1. Theme selector */}
       {/* ------------------------------------------------------------------ */}
       <section>
-        <h2 className="mb-4 text-[18px] font-bold text-black dark:text-white">
+        <h2 className="mb-4 text-[22px] font-black tracking-tight leading-none uppercase text-black dark:text-white">
           Choose a theme
         </h2>
         <div className="flex flex-col gap-4">
@@ -213,14 +214,14 @@ export default function ThemesPanel() {
       {/* ------------------------------------------------------------------ */}
       {/* 2. Custom theme builder */}
       {/* ------------------------------------------------------------------ */}
-      <div className="flex flex-col gap-6"><section className="min-w-0 border border-black dark:border-white bg-white dark:bg-black">
+      <div className="flex flex-col gap-6"><section className="min-w-0">
         {/* Collapsible header */}
         <Button
           type="button"
           variant="secondary"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="flex h-auto w-full items-center justify-between gap-3 rounded-none border-0 bg-white dark:bg-black px-4 py-4 text-left text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
+          className="flex h-auto w-full items-center justify-between gap-3 rounded-none border-0 bg-white dark:bg-black px-0 py-3 text-left text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
         >
           <span className="text-[16px] font-bold text-black dark:text-white">
             Customise this theme
@@ -241,7 +242,8 @@ export default function ThemesPanel() {
         </Button>
 
         {expanded && (
-          <div className="space-y-5 border-t border-black dark:border-white bg-white dark:bg-black px-4 py-4">
+          <div className="space-y-5 border-t border-black dark:border-white bg-white dark:bg-black py-4">
+            <span className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">// 01 · TYPOGRAPHY</span>
             {/* Body font */}
             <FontPicker
               label="Body font"
@@ -299,7 +301,7 @@ export default function ThemesPanel() {
                 }
                 className="w-full accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
-              <div className="flex justify-between text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+              <div className="flex justify-between text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
                 <span>1.2</span>
                 <span>2.5</span>
               </div>
@@ -307,34 +309,35 @@ export default function ThemesPanel() {
 
             {/* Paragraph style */}
             <Row label="Paragraph style">
-              <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-2 border border-black dark:border-white">
                 {[
-                  { label: 'First-line indent', value: true },
-                  { label: 'Space between paragraphs', value: false },
-                ].map((opt) => (
-                  <label
-                    key={String(opt.value)}
-                    className="flex cursor-pointer items-center gap-3 text-[15px] text-black dark:text-white"
-                  >
-                    <input
-                      type="radio"
-                      name="paragraphIndent"
-                      checked={activeTheme.paragraphIndent === opt.value}
-                      onChange={() => update({ paragraphIndent: opt.value })}
-                      className="accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
-                    />
-                    {opt.label}
-                  </label>
-                ))}
+                  { label: 'First-line Indent', value: true },
+                  { label: 'Block Paragraphs', value: false },
+                ].map((opt, i) => {
+                  const active = activeTheme.paragraphIndent === opt.value;
+                  return (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => update({ paragraphIndent: opt.value })}
+                      className={`flex items-center justify-center rounded-none px-2 py-2.5 text-[13px] font-bold transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
+                        i === 1 ? 'border-l border-black dark:border-white' : ''
+                      } ${
+                        active
+                          ? 'bg-black text-white dark:bg-white dark:text-black'
+                          : 'bg-white text-black dark:bg-black dark:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </Row>
 
-            {/* Drop caps */}
-            <Toggle
-              label="Drop caps"
-              checked={activeTheme.dropCaps}
-              onChange={(v) => update({ dropCaps: v })}
-            />
+            <div className="border-t-2 border-black dark:border-white pt-6 mt-6" />
+            <span className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">// 02 · CHAPTER HEADINGS</span>
 
             {/* Scene-break ornament */}
             <Row label="Scene-break ornament">
@@ -387,49 +390,36 @@ export default function ThemesPanel() {
 
             {/* Chapter heading alignment */}
             <Row label="Chapter heading alignment">
-              <select
-                value={activeTheme.chapterHeadingStyle}
-                onChange={(e) =>
-                  update({
-                    chapterHeadingStyle: e.target.value as
-                      | 'centered'
-                      | 'left'
-                      | 'ornate',
-                  })
-                }
-                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
-              >
-                <option value="centered">Centered</option>
-                <option value="left">Left</option>
-                <option value="ornate">Ornate</option>
-              </select>
+              <div className="grid grid-cols-3 border border-black dark:border-white">
+                {([
+                  { label: 'Left', value: 'left' },
+                  { label: 'Centered', value: 'centered' },
+                  { label: 'Ornate', value: 'ornate' },
+                ] as const).map((opt, i) => {
+                  const active = activeTheme.chapterHeadingStyle === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => update({ chapterHeadingStyle: opt.value })}
+                      className={`flex items-center justify-center rounded-none px-2 py-2.5 text-[13px] font-bold transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
+                        i > 0 ? 'border-l border-black dark:border-white' : ''
+                      } ${
+                        active
+                          ? 'bg-black text-white dark:bg-white dark:text-black'
+                          : 'bg-white text-black dark:bg-black dark:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </Row>
 
-            {/* Print layout */}
-            <Row label={`Gutter margin — ${activeTheme.gutterMargin ?? 0} pt`}>
-              <input
-                type="range"
-                min={0}
-                max={36}
-                step={1}
-                value={activeTheme.gutterMargin ?? 0}
-                onChange={(e) =>
-                  update({ gutterMargin: Number(e.target.value) })
-                }
-                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
-              />
-            </Row>
-
-            <Row label="Chapters start on right-hand pages">
-              <input
-                type="checkbox"
-                checked={activeTheme.rectoChapterStarts ?? false}
-                onChange={(e) =>
-                  update({ rectoChapterStarts: e.target.checked })
-                }
-                className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
-              />
-            </Row>
+            <div className="border-t-2 border-black dark:border-white pt-6 mt-6" />
+            <span className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">// 03 · RUNNING HEADS & CONTENTS</span>
 
             <Row label="Include a printed Contents page">
               <input
@@ -476,36 +466,93 @@ export default function ThemesPanel() {
               </select>
             </Row>
 
-            {/* Page number position */}
-            <Row label="Page number position">
-              <select
-                value={activeTheme.pageNumberPosition ?? 'outside'}
-                onChange={(e) =>
-                  update({
-                    pageNumberPosition: e.target.value as NonNullable<
-                      ThemeSettings['pageNumberPosition']
-                    >,
-                  })
-                }
-                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
-              >
-                <option value="outside">Outside Margins</option>
-                <option value="centered">Centered</option>
-                <option value="bottom-right">Bottom Right</option>
-              </select>
-            </Row>
-
-            {/* First-line small caps */}
-            <Toggle
-              label="First-line small caps"
-              checked={activeTheme.firstLineSmallCaps}
-              onChange={(v) => update({ firstLineSmallCaps: v })}
-            />
-
             <Toggle label="Running footer" checked={activeTheme.runningFooter} onChange={v => update({ runningFooter: v })} />
-            <div className="flex flex-col gap-5">
-              {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40" /></Row>)}
+
+            <div className="border-t-2 border-black dark:border-white pt-6 mt-6" />
+            <span className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">// 04 · ADVANCED PRINT & GEOMETRY</span>
+
+            {/* Advanced print & geometry drawer */}
+            <div className="border border-black dark:border-white bg-white dark:bg-black">
+              <button
+                type="button"
+                aria-expanded={showAdvanced}
+                onClick={() => setShowAdvanced(v => !v)}
+                className="flex w-full items-center justify-between rounded-none px-4 py-3 text-left text-[14px] font-bold text-black dark:text-white transition-none hover:opacity-60 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+              >
+                <span>Advanced Print & Geometry Settings</span>
+                <span className="text-[12px] font-mono font-bold">{showAdvanced ? '[-] HIDE' : '[+] SHOW (6)'}</span>
+              </button>
+              {showAdvanced && (
+                <div className="border-t border-black dark:border-white p-4 space-y-5 bg-[#FAFAFA] dark:bg-[#0A0A0A]">
+                  {/* Gutter margin */}
+                  <Row label={`Gutter margin — ${activeTheme.gutterMargin ?? 0} pt`}>
+                    <input
+                      type="range"
+                      min={0}
+                      max={36}
+                      step={1}
+                      value={activeTheme.gutterMargin ?? 0}
+                      onChange={(e) =>
+                        update({ gutterMargin: Number(e.target.value) })
+                      }
+                      className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                    />
+                  </Row>
+
+                  {/* Page number position */}
+                  <Row label="Page number position">
+                    <select
+                      value={activeTheme.pageNumberPosition ?? 'outside'}
+                      onChange={(e) =>
+                        update({
+                          pageNumberPosition: e.target.value as NonNullable<
+                            ThemeSettings['pageNumberPosition']
+                          >,
+                        })
+                      }
+                      className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                    >
+                      <option value="outside">Outside Margins</option>
+                      <option value="centered">Centered</option>
+                      <option value="bottom-right">Bottom Right</option>
+                    </select>
+                  </Row>
+
+                  <Row label="Chapters start on right-hand pages">
+                    <input
+                      type="checkbox"
+                      checked={activeTheme.rectoChapterStarts ?? false}
+                      onChange={(e) =>
+                        update({ rectoChapterStarts: e.target.checked })
+                      }
+                      className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                    />
+                  </Row>
+
+                  {/* Drop caps */}
+                  <Toggle
+                    label="Drop caps"
+                    checked={activeTheme.dropCaps}
+                    onChange={(v) => update({ dropCaps: v })}
+                  />
+
+                  {/* First-line small caps */}
+                  <Toggle
+                    label="First-line small caps"
+                    checked={activeTheme.firstLineSmallCaps}
+                    onChange={(v) => update({ firstLineSmallCaps: v })}
+                  />
+
+                  {/* Page margins */}
+                  <div className="flex flex-col gap-5">
+                    {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40" /></Row>)}
+                  </div>
+                </div>
+              )}
             </div>
+            <div className="border-t-2 border-black dark:border-white pt-6 mt-6" />
+            <span className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">// 05 · COLOURS</span>
+
             {/* Colors */}
             <div className="flex flex-col gap-5">
               <Row label="Text color">
@@ -527,7 +574,7 @@ export default function ThemesPanel() {
             </div>
 
             {/* Divider */}
-            <hr className="border-black dark:border-white" />
+            <div className="border-t-2 border-black dark:border-white pt-6 mt-6" />
 
             {/* Action buttons */}
             <div className="flex flex-col gap-3">
@@ -593,7 +640,7 @@ export default function ThemesPanel() {
           </div>
         )}
       </section>
-      <section className="min-w-0 space-y-3"><h2 className="text-[18px] font-bold text-black dark:text-white">Live preview · {activeTheme.name}</h2><DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} /></section>
+      <section className="min-w-0 space-y-3"><h2 className="text-[16px] font-bold text-black dark:text-white">Live preview · {activeTheme.name}</h2><DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} /></section>
       </div></div></div>
   );
 }

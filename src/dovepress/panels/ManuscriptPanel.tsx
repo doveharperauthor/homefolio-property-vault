@@ -314,8 +314,8 @@ const ManuscriptPanel: React.FC = () => {
         </div>
       )}
       <div className="flex flex-col gap-2">
-        <h2 className="text-[18px] font-bold text-black dark:text-white">Manuscript</h2>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Length: {formatWordCount(count)}</p>
+        <h2 className="text-[22px] font-black tracking-tight leading-none uppercase text-black dark:text-white">Manuscript</h2>
+        <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Length: {formatWordCount(count)}</p>
       </div>
 
       <div className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
@@ -349,16 +349,32 @@ const ManuscriptPanel: React.FC = () => {
           <span>Apply smart typography on import (curly quotes, em dashes, ellipses)</span>
         </label>
 
-        <label
-          htmlFor={loading ? undefined : 'manuscript-file-upload'}
-          aria-disabled={!!loading}
-          className={
-            'w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 text-center focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white ' +
-            (loading ? 'pointer-events-none opacity-50' : 'cursor-pointer hover:opacity-60')
-          }
-        >
-          {loading ? 'Importing...' : 'Upload file'}
-        </label>
+        <div className="grid grid-cols-3 gap-2">
+          <label
+            htmlFor={loading ? undefined : 'manuscript-file-upload'}
+            aria-disabled={!!loading}
+            className={
+              'h-11 flex items-center justify-center text-center leading-tight px-1 text-[13px] font-bold border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white ' +
+              (loading ? 'pointer-events-none opacity-50' : 'cursor-pointer hover:opacity-60')
+            }
+          >
+            {loading ? 'Importing...' : 'Upload file'}
+          </label>
+
+          <button
+            onClick={handleSmartTypography}
+            className="h-11 flex items-center justify-center text-center leading-tight px-1 text-[13px] font-bold border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            Format Smart Typography
+          </button>
+
+          <button
+            onClick={() => setShowFindReplace(true)}
+            className="h-11 flex items-center justify-center text-center leading-tight px-1 text-[13px] font-bold border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            Find & Replace
+          </button>
+        </div>
 
         {importError && (
           <ErrorAlert error={importError} />
@@ -446,23 +462,9 @@ const ManuscriptPanel: React.FC = () => {
           </button>
         )}
 
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+        <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           Formats: .docx, .doc, .rtf, .md, .html, .txt
         </p>
-
-        <button
-          onClick={handleSmartTypography}
-          className="w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-        >
-          Format Smart Typography
-        </button>
-
-        <button
-          onClick={() => setShowFindReplace(true)}
-          className="w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-        >
-          Find & Replace
-        </button>
 
         <button
           onClick={handleLoadSample}
@@ -470,6 +472,10 @@ const ManuscriptPanel: React.FC = () => {
         >
           Load sample book
         </button>
+      </div>
+
+      <div className="border-t-2 border-black dark:border-white pt-4 mt-4">
+        <span className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">// MANUSCRIPT EDITOR · MARKDOWN</span>
       </div>
 
       <div className="flex flex-col gap-3 flex-1 border border-black dark:border-white bg-white dark:bg-black p-4">
@@ -483,7 +489,7 @@ const ManuscriptPanel: React.FC = () => {
         />
       </div>
 
-      <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+      <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
         Your manuscript is auto-saved in this browser. No account needed.
       </p>
 
