@@ -28,7 +28,7 @@ const NAV_TABS: { label: string; panel: ActivePanel }[] = [
 
 function PanelFallback(): React.ReactElement {
   return (
-    <div className="flex h-full items-center justify-center text-[15px] text-[rgba(0,0,0,0.6)]">
+    <div className="flex h-full items-center justify-center text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
       Loading...
     </div>
   )
@@ -38,7 +38,7 @@ function SaveIndicator(): React.ReactElement {
   const state = useAppState()
 
   if (state.isSaving) {
-    return <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)]">Saving...</span>
+    return <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Saving...</span>
   }
 
   if (state.lastSaved) {
@@ -47,7 +47,7 @@ function SaveIndicator(): React.ReactElement {
       minute: '2-digit',
     })
     return (
-      <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)]">
+      <span className="shrink-0 text-xs text-[rgba(255,255,255,0.6)] dark:text-[rgba(255,255,255,0.6)] text-[rgba(0,0,0,0.6)]">
         Saved {time}
       </span>
     )
@@ -80,23 +80,23 @@ function AppContent(): React.ReactElement {
   }
 
   return (
-    <div className="flex min-h-[100dvh] h-[100dvh] overflow-hidden flex-col bg-white text-black">
+    <div className="app-chrome flex min-h-[100dvh] h-[100dvh] overflow-hidden flex-col bg-white text-black dark:bg-black dark:text-white">
       {/* Phone-first single column, max 480px centered on desktop */}
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[480px] flex-col bg-white">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[480px] flex-col bg-white dark:bg-black">
         {/* Top navigation bar */}
-        <header className="sticky top-0 z-30 border-b border-black bg-white">
+        <header className="sticky top-0 z-30 border-b border-black bg-white dark:border-white dark:bg-black">
           <div className="flex items-center justify-between gap-2 px-4 py-3">
             {/* Logo */}
             <button
               onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: false })}
-              className="flex min-w-0 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60"
+              className="flex min-w-0 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white"
               title="Series, standalone & front matter"
             >
               <span className="min-w-0 truncate text-[15px]">
-                <span className="font-normal text-[rgba(0,0,0,0.6)]">{series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'} › </span>
-                <span className="font-bold text-black">{state.frontMatter.title || 'Untitled'}</span>
+                <span className="font-normal text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">{series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'} › </span>
+                <span className="font-bold text-black dark:text-white">{state.frontMatter.title || 'Untitled'}</span>
               </span>
-              <span className="shrink-0 text-xs font-bold text-black">Edit details</span>
+              <span className="shrink-0 text-xs font-bold text-black dark:text-white">Edit details</span>
             </button>
 
             {/* Save indicator */}
@@ -104,7 +104,7 @@ function AppContent(): React.ReactElement {
           </div>
 
           {/* Nav tabs */}
-          <nav className="flex flex-wrap border-t border-black">
+          <nav className="flex flex-wrap border-t border-black dark:border-white">
             {NAV_TABS.map(({ label, panel }) => (
               <button
                 key={panel}
@@ -112,8 +112,8 @@ function AppContent(): React.ReactElement {
                 className={[
                   'grow whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
                   activePanel === panel
-                    ? 'bg-black text-white'
-                    : 'bg-white text-black hover:opacity-60',
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
                 ].join(' ')}
                 aria-current={activePanel === panel ? 'page' : undefined}
               >
@@ -124,7 +124,7 @@ function AppContent(): React.ReactElement {
         </header>
 
         {/* Main content */}
-        <main className="flex-1 min-h-0 overflow-y-auto bg-white overscroll-contain">
+        <main className="flex-1 min-h-0 overflow-y-auto bg-white overscroll-contain dark:bg-black">
           <Suspense fallback={<PanelFallback />}>
             {activePanel === 'manuscript' && <ManuscriptPanel />}
             {activePanel === 'chapters' && <ChaptersPanel />}

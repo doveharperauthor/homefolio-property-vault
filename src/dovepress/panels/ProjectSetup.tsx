@@ -94,13 +94,13 @@ function uid() {
 }
 
 const input =
-  'w-full border border-black rounded-none bg-white p-4 text-[15px] text-black placeholder:text-[rgba(0,0,0,0.6)] focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const buttonWhite =
-  'w-full border border-black bg-white p-4 text-[15px] font-bold text-black hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+  'w-full border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] font-bold text-black dark:text-white hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const buttonBlack =
-  'w-full border border-black bg-black p-4 text-[15px] font-bold text-white hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+  'w-full border border-black dark:border-white bg-black dark:bg-white p-4 text-[15px] font-bold text-white dark:text-black hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 function Field({
   label,
@@ -117,7 +117,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[15px] font-bold text-black">{label}</span>
+      <span className="mb-1 block text-[15px] font-bold text-black dark:text-white">{label}</span>
       {multiline ? (
         <textarea className={input + ' resize-y'} rows={3} value={value} placeholder={hint} onChange={(e) => onChange(e.target.value)} />
       ) : (
@@ -143,14 +143,14 @@ function CustomFields({
     onChange(all.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[16px] font-bold text-black">{placement === 'front' ? 'Front matter pages' : 'Back matter pages'}</p>
+      <p className="text-[16px] font-bold text-black dark:text-white">{placement === 'front' ? 'Front matter pages' : 'Back matter pages'}</p>
       {fields.length === 0 && (
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           {placement === 'front' ? 'e.g. Foreword, Epigraph, Content note.' : 'e.g. Epilogue, Acknowledgements, Also by this author, Newsletter.'}
         </p>
       )}
       {fields.map((f) => (
-        <div key={f.id} className="flex flex-col gap-2 border border-black bg-white p-4">
+        <div key={f.id} className="flex flex-col gap-2 border border-black bg-white p-4 dark:border-white dark:bg-black">
           <input className={input} placeholder="Page name (e.g. Epigraph)" value={f.label} onChange={(e) => update(f.id, { label: e.target.value })} />
           <button
             onClick={() => onChange(all.filter((x) => x.id !== f.id))}
@@ -191,13 +191,13 @@ function PageOrder({ order, labels, onChange }: { order: string[]; labels: Map<s
     next[j] = a;
     onChange(next);
   };
-  const arrow = 'h-11 w-11 shrink-0 border border-black bg-white text-[18px] font-bold text-black hover:opacity-70 disabled:opacity-30';
+  const arrow = 'h-11 w-11 shrink-0 border border-black bg-white text-[18px] font-bold text-black hover:opacity-70 disabled:opacity-30 dark:border-white dark:bg-black dark:text-white';
   return (
     <ol className="flex flex-col gap-2">
       {order.map((id, i) => {
         const marker = id === CHAPTERS_MARKER;
         return (
-          <li key={id} className={'flex items-center gap-2 border border-black p-2 ' + (marker ? 'bg-black text-white' : 'bg-white')}>
+          <li key={id} className={'flex items-center gap-2 border border-black p-2 dark:border-white ' + (marker ? 'bg-black text-white dark:bg-white dark:text-black' : 'bg-white dark:bg-black')}>
             <span className="w-6 shrink-0 text-center text-[15px] font-bold">{marker ? '' : order.slice(0, i + 1).filter((x) => x !== CHAPTERS_MARKER).length}</span>
             <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{marker ? 'Your chapters' : labels.get(id) || 'Untitled page'}</span>
             {!marker && (
@@ -215,10 +215,10 @@ function PageOrder({ order, labels, onChange }: { order: string[]; labels: Map<s
 
 function Card({ title, subtitle, children }: { title: string; subtitle?: string | undefined; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-4 border border-black bg-white p-4">
+    <section className="flex flex-col gap-4 border border-black dark:border-white bg-white dark:bg-black p-4 text-black dark:text-white">
       <div className="flex flex-col gap-1">
-        <h2 className="text-[18px] font-bold text-black">{title}</h2>
-        {subtitle && <p className="text-[15px] text-[rgba(0,0,0,0.6)]">{subtitle}</p>}
+        <h2 className="text-[18px] font-bold text-black dark:text-white">{title}</h2>
+        {subtitle && <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">{subtitle}</p>}
       </div>
       {children}
     </section>
@@ -314,11 +314,11 @@ export default function ProjectSetup() {
   );
 
   return (
-    <div className="h-screen overflow-y-auto bg-white">
-      <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black">
+    <div className="app-chrome h-screen overflow-y-auto bg-white dark:bg-black">
+      <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black dark:text-white">
         <header className="flex flex-col gap-1">
-          <p className="text-[28px] font-bold text-black">DovePress</p>
-          {step === 'choose' && <p className="text-[15px] text-[rgba(0,0,0,0.6)]">What are you publishing?</p>}
+          <p className="text-[28px] font-bold text-black dark:text-white">DovePress</p>
+          {step === 'choose' && <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">What are you publishing?</p>}
         </header>
 
         {step === 'choose' && (
@@ -326,7 +326,7 @@ export default function ProjectSetup() {
             {(state.chapters.length > 0 || state.rawText.trim() || state.lastSaved > 0) && (
               <button
                 onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
-                className="flex w-full flex-col gap-2 border border-black bg-black p-4 text-left text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
+                className="flex w-full flex-col gap-2 border border-black bg-black p-4 text-left text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid dark:border-white dark:bg-white dark:text-black dark:focus:outline-white"
               >
                 <p className="text-[15px] font-bold">Continue where you left off</p>
                 <p className="truncate text-[16px] font-bold">{fm.title || 'Untitled'}</p>
@@ -344,10 +344,10 @@ export default function ProjectSetup() {
               <button
                 key={o.t}
                 onClick={o.on}
-                className="flex w-full flex-col gap-1 border border-black bg-white p-4 text-left hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
+                className="flex w-full flex-col gap-1 border border-black bg-white p-4 text-left hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid dark:border-white dark:bg-black dark:focus:outline-white"
               >
-                <p className="text-[16px] font-bold text-black">{o.t}</p>
-                <p className="text-[15px] text-[rgba(0,0,0,0.6)]">{o.d}</p>
+                <p className="text-[16px] font-bold text-black dark:text-white">{o.t}</p>
+                <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">{o.d}</p>
               </button>
             ))}
           </div>
@@ -363,10 +363,10 @@ export default function ProjectSetup() {
                     <button
                       key={s.id}
                       onClick={() => joinSeries(s.id)}
-                      className="flex w-full flex-col gap-1 border border-black bg-white p-4 text-left hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
+                      className="flex w-full flex-col gap-1 border border-black bg-white p-4 text-left hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid dark:border-white dark:bg-black dark:focus:outline-white"
                     >
-                      <span className="text-[16px] font-bold text-black">{s.name}</span>
-                      <span className="text-[15px] text-[rgba(0,0,0,0.6)]">
+                      <span className="text-[16px] font-bold text-black dark:text-white">{s.name}</span>
+                      <span className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
                         Books: {state.books.filter((b) => b.seriesId === s.id).length}
                       </span>
                     </button>
@@ -415,8 +415,8 @@ export default function ProjectSetup() {
                   {showStyling ? 'Hide' : 'Show'} series styling & books
                 </button>
                 {showStyling && (
-                  <div className="-mx-4 border-t border-black">
-                    <Suspense fallback={<p className="p-4 text-[15px] text-[rgba(0,0,0,0.6)]">Loading…</p>}>
+                  <div className="-mx-4 border-t border-black dark:border-white">
+                    <Suspense fallback={<p className="p-4 text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Loading…</p>}>
                       <SeriesPanel />
                     </Suspense>
                   </div>
@@ -484,8 +484,49 @@ export default function ProjectSetup() {
               <PageOrder order={order} labels={orderLabels} onChange={(o) => setFm({ pageOrder: o })} />
             </Card>
             <Card title="Fonts" subtitle="Import .ttf, .otf, .woff or .woff2 font files. They are stored in this browser and become selectable for the body and heading fonts.">
-              <button type="button" aria-expanded={showFonts} onClick={() => setShowFonts((v) => !v)} className="rounded-none border border-black bg-black px-4 py-2 text-[15px] font-bold text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2">Manage fonts</button>
+              <button type="button" aria-expanded={showFonts} onClick={() => setShowFonts((v) => !v)} className="rounded-none border border-black bg-black px-4 py-2 text-[15px] font-bold text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 dark:border-white dark:bg-white dark:text-black dark:focus-visible:[outline:2px_solid_#FFFFFF]">Manage fonts</button>
               {showFonts && <div className="mt-4"><FontManager /></div>}
+            </Card>
+            <Card
+              title="Preferences"
+              subtitle="Configure workspace and editor display settings. These options do not affect your book's interior design or exported files."
+            >
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[15px] font-bold text-black dark:text-white">Workspace theme</span>
+                  <span className="text-[14px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                    Switch the editor between high-contrast light and dark workspace modes.
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => dispatch({ type: 'SET_DARK_MODE', payload: false })}
+                    className={[
+                      'border p-3 text-[15px] font-bold',
+                      !state.darkMode
+                        ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                        : 'border-black bg-white text-black dark:border-white dark:bg-black dark:text-white hover:opacity-70',
+                    ].join(' ')}
+                    aria-pressed={!state.darkMode}
+                  >
+                    Light
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => dispatch({ type: 'SET_DARK_MODE', payload: true })}
+                    className={[
+                      'border p-3 text-[15px] font-bold',
+                      state.darkMode
+                        ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                        : 'border-black bg-white text-black dark:border-white dark:bg-black dark:text-white hover:opacity-70',
+                    ].join(' ')}
+                    aria-pressed={state.darkMode}
+                  >
+                    Dark
+                  </button>
+                </div>
+              </div>
             </Card>
             <BackupLibraryControls />
             {showCopyrightWizard && (

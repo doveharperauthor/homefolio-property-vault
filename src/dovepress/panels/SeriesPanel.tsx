@@ -8,20 +8,18 @@ function uid() {
 }
 
 const input =
-  'w-full border border-black rounded-none bg-white p-4 text-[15px] text-black placeholder:text-[rgba(0,0,0,0.6)] focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const focus =
-  'focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+  'focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const buttonWhite =
-  'w-full border border-black bg-white p-4 text-[15px] font-bold text-black hover:opacity-70 disabled:opacity-40 ' +
-  focus;
+  'w-full border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] font-bold text-black dark:text-white hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const buttonBlack =
-  'w-full border border-black bg-black p-4 text-[15px] font-bold text-white hover:opacity-70 disabled:opacity-40 ' +
-  focus;
+  'w-full border border-black dark:border-white bg-black dark:bg-white p-4 text-[15px] font-bold text-white dark:text-black hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
-const checkbox = 'h-5 w-5 shrink-0 rounded-none border border-black accent-black ' + focus;
+const checkbox = 'h-5 w-5 shrink-0 rounded-none border border-black dark:border-white accent-black dark:accent-white ' + focus;
 
 // ── Override-warning dialog ───────────────────────────────────────────────────
 
@@ -33,7 +31,7 @@ interface OverrideWarningProps {
 
 function OverrideWarning({ settingLabel, onConfirm, onCancel }: OverrideWarningProps) {
   return (
-    <div className="mt-2 flex flex-col gap-2 border border-black bg-white p-4 text-[15px] text-black">
+    <div className="mt-2 flex flex-col gap-2 border border-black bg-white p-4 text-[15px] text-black dark:border-white dark:bg-black dark:text-white">
       <p>
         <strong>{settingLabel}</strong> is set in the series overall — do you want to override it
         for this book only?
@@ -93,9 +91,9 @@ function BookRow({ book, series }: BookRowProps) {
   };
 
   return (
-    <div className="flex flex-col gap-2 border border-black bg-white p-4">
-      <p className="text-[16px] font-bold text-black">{book.title}</p>
-      <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+    <div className="flex flex-col gap-2 border border-black bg-white p-4 dark:border-white dark:bg-black">
+      <p className="text-[16px] font-bold text-black dark:text-white">{book.title}</p>
+      <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
         Position: {book.seriesPosition ?? '—'}
       </p>
 
@@ -109,7 +107,7 @@ function BookRow({ book, series }: BookRowProps) {
       )}
 
       <details className="text-[15px]">
-        <summary className="cursor-pointer select-none text-[15px] font-bold text-black hover:opacity-70">
+        <summary className="cursor-pointer select-none text-[15px] font-bold text-black hover:opacity-70 dark:text-white">
           Book-level overrides
         </summary>
         <div className="mt-2 flex flex-col gap-3">
@@ -121,15 +119,15 @@ function BookRow({ book, series }: BookRowProps) {
               checked={book.dropCapsOverride ?? series.dropCaps}
               onChange={(e) => requestOverride('dropCapsOverride', e.target.checked)}
             />
-            <span className="text-[15px] text-black">Drop caps</span>
+            <span className="text-[15px] text-black dark:text-white">Drop caps</span>
             {book.dropCapsOverride !== null && (
-              <span className="text-[15px] text-[rgba(0,0,0,0.6)]">(overridden)</span>
+              <span className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">(overridden)</span>
             )}
           </label>
 
           {/* Body font override */}
           <div className="flex flex-col gap-1">
-            <label className="block text-[15px] font-bold text-black">Body font</label>
+            <label className="block text-[15px] font-bold text-black dark:text-white">Body font</label>
             <input
               type="text"
               className={input}
@@ -137,13 +135,13 @@ function BookRow({ book, series }: BookRowProps) {
               onChange={(e) => requestOverride('bodyFontOverride', e.target.value)}
             />
             {book.bodyFontOverride !== null && (
-              <span className="text-[15px] text-[rgba(0,0,0,0.6)]">(overridden)</span>
+              <span className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">(overridden)</span>
             )}
           </div>
 
           {/* Heading font override */}
           <div className="flex flex-col gap-1">
-            <label className="block text-[15px] font-bold text-black">Heading font</label>
+            <label className="block text-[15px] font-bold text-black dark:text-white">Heading font</label>
             <input
               type="text"
               className={input}
@@ -151,13 +149,13 @@ function BookRow({ book, series }: BookRowProps) {
               onChange={(e) => requestOverride('headingFontOverride', e.target.value)}
             />
             {book.headingFontOverride !== null && (
-              <span className="text-[15px] text-[rgba(0,0,0,0.6)]">(overridden)</span>
+              <span className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">(overridden)</span>
             )}
           </div>
 
           {/* Scene-break ornament override */}
           <div className="flex flex-col gap-1">
-            <label className="block text-[15px] font-bold text-black">Scene-break ornament</label>
+            <label className="block text-[15px] font-bold text-black dark:text-white">Scene-break ornament</label>
             <input
               type="text"
               className={input}
@@ -165,7 +163,7 @@ function BookRow({ book, series }: BookRowProps) {
               onChange={(e) => requestOverride('sceneBreakOrnamentOverride', e.target.value)}
             />
             {book.sceneBreakOrnamentOverride !== null && (
-              <span className="text-[15px] text-[rgba(0,0,0,0.6)]">(overridden)</span>
+              <span className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">(overridden)</span>
             )}
           </div>
         </div>
@@ -193,19 +191,19 @@ function SeriesCard({ series, books, themes }: SeriesCardProps) {
   }
 
   return (
-    <div className="flex flex-col gap-4 border border-black bg-white p-4">
+    <div className="flex flex-col gap-4 border border-black bg-white p-4 dark:border-white dark:bg-black">
       {/* Series name heading */}
-      <h3 className="text-[16px] font-bold text-black">{series.name}</h3>
+      <h3 className="text-[16px] font-bold text-black dark:text-white">{series.name}</h3>
 
       {/* Edit series settings */}
       <details open>
-        <summary className="cursor-pointer select-none text-[15px] font-bold text-black hover:opacity-70">
+        <summary className="cursor-pointer select-none text-[15px] font-bold text-black hover:opacity-70 dark:text-white">
           Edit series settings
         </summary>
         <div className="mt-3 flex flex-col gap-3 text-[15px]">
           {/* Series name */}
           <div className="flex flex-col gap-1">
-            <label className="block text-[15px] font-bold text-black">Series name</label>
+            <label className="block text-[15px] font-bold text-black dark:text-white">Series name</label>
             <input
               type="text"
               className={input}
@@ -216,7 +214,7 @@ function SeriesCard({ series, books, themes }: SeriesCardProps) {
 
           {/* Theme */}
           <div className="flex flex-col gap-1">
-            <label className="block text-[15px] font-bold text-black">Theme</label>
+            <label className="block text-[15px] font-bold text-black dark:text-white">Theme</label>
             <select
               className={input}
               value={series.theme}
@@ -238,12 +236,12 @@ function SeriesCard({ series, books, themes }: SeriesCardProps) {
               onChange={(e) => update({ dropCaps: e.target.checked })}
               className={checkbox}
             />
-            <span className="text-[15px] text-black">Drop caps</span>
+            <span className="text-[15px] text-black dark:text-white">Drop caps</span>
           </label>
 
           {/* Body font */}
           <div className="flex flex-col gap-1">
-            <label className="block text-[15px] font-bold text-black">Body font</label>
+            <label className="block text-[15px] font-bold text-black dark:text-white">Body font</label>
             <input
               type="text"
               className={input}
@@ -255,7 +253,7 @@ function SeriesCard({ series, books, themes }: SeriesCardProps) {
 
           {/* Heading font */}
           <div className="flex flex-col gap-1">
-            <label className="block text-[15px] font-bold text-black">Heading font</label>
+            <label className="block text-[15px] font-bold text-black dark:text-white">Heading font</label>
             <input
               type="text"
               className={input}
@@ -267,7 +265,7 @@ function SeriesCard({ series, books, themes }: SeriesCardProps) {
 
           {/* Scene-break ornament */}
           <div className="flex flex-col gap-1">
-            <label className="block text-[15px] font-bold text-black">Scene-break ornament</label>
+            <label className="block text-[15px] font-bold text-black dark:text-white">Scene-break ornament</label>
             <input
               type="text"
               className={input}
@@ -285,7 +283,7 @@ function SeriesCard({ series, books, themes }: SeriesCardProps) {
               onChange={(e) => update({ runningHeader: e.target.checked })}
               className={checkbox}
             />
-            <span className="text-[15px] text-black">Running header</span>
+            <span className="text-[15px] text-black dark:text-white">Running header</span>
           </label>
 
           {/* Running footer */}
@@ -296,18 +294,18 @@ function SeriesCard({ series, books, themes }: SeriesCardProps) {
               onChange={(e) => update({ runningFooter: e.target.checked })}
               className={checkbox}
             />
-            <span className="text-[15px] text-black">Running footer</span>
+            <span className="text-[15px] text-black dark:text-white">Running footer</span>
           </label>
         </div>
       </details>
 
       {/* Books in series */}
       <div className="flex flex-col gap-2">
-        <p className="text-[15px] font-bold text-black">
+        <p className="text-[15px] font-bold text-black dark:text-white">
           Books: {seriesBooks.length}
         </p>
         {seriesBooks.length === 0 ? (
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">No books in this series yet.</p>
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">No books in this series yet.</p>
         ) : (
           <div className="flex flex-col gap-2">
             {seriesBooks.map((book) => (
@@ -364,12 +362,12 @@ export default function SeriesPanel() {
   const standaloneBooks = state.books.filter((b) => b.seriesId === null);
 
   return (
-    <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black">
-      <h2 className="text-[28px] font-bold text-black">Series</h2>
+    <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black dark:text-white">
+      <h2 className="text-[28px] font-bold text-black dark:text-white">Series</h2>
 
       {/* Create a series */}
-      <section className="flex flex-col gap-2 border border-black bg-white p-4">
-        <label className="block text-[18px] font-bold text-black">Create a new series</label>
+      <section className="flex flex-col gap-2 border border-black bg-white p-4 dark:border-white dark:bg-black">
+        <label className="block text-[18px] font-bold text-black dark:text-white">Create a new series</label>
         <input
           type="text"
           className={input}
@@ -389,7 +387,7 @@ export default function SeriesPanel() {
 
       {/* Existing series */}
       {state.series.length === 0 ? (
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">No series yet.</p>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">No series yet.</p>
       ) : (
         <div className="flex flex-col gap-6">
           {state.series.map((s) => (
@@ -404,16 +402,16 @@ export default function SeriesPanel() {
       )}
 
       {/* Standalone books */}
-      <section className="flex flex-col gap-3 border-t border-black pt-6">
-        <h3 className="text-[18px] font-bold text-black">
+      <section className="flex flex-col gap-3 border-t border-black pt-6 dark:border-white">
+        <h3 className="text-[18px] font-bold text-black dark:text-white">
           Standalone books (not in a series)
         </h3>
         {standaloneBooks.length === 0 ? (
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">No standalone books.</p>
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">No standalone books.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {standaloneBooks.map((b) => (
-              <li key={b.id} className="border border-black bg-white p-4 text-[15px] text-black">
+              <li key={b.id} className="border border-black bg-white p-4 text-[15px] text-black dark:border-white dark:bg-black dark:text-white">
                 {b.title}
               </li>
             ))}

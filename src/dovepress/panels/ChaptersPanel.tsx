@@ -43,47 +43,47 @@ const SplitModal: React.FC<SplitModalProps> = ({ chapter, onClose, onSplit }) =>
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]">
-      <div className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white border border-black text-black">
-        <div className="p-4 border-b border-black flex flex-col gap-3">
+      <div className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white">
+        <div className="p-4 border-b border-black dark:border-white flex flex-col gap-3">
           <div className="flex items-start justify-between gap-3">
-            <h3 className="text-[16px] font-bold text-black">Split chapter</h3>
+            <h3 className="text-[16px] font-bold text-black dark:text-white">Split chapter</h3>
             <button
               onClick={onClose}
-              className="shrink-0 w-10 h-10 border border-black bg-white text-black text-[18px] font-bold leading-none hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+              className="shrink-0 w-10 h-10 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[18px] font-bold leading-none hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               aria-label="Close"
             >
               &times;
             </button>
           </div>
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">Title: {chapter.title}</p>
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Title: {chapter.title}</p>
         </div>
 
         <div className="p-4 flex flex-col gap-3 overflow-hidden flex-1">
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             Click in the text below to choose where to split. The split will occur at the selected
             position.
           </p>
           <textarea
-            className="flex-1 w-full border border-black rounded-none bg-white text-black p-4 text-[15px] font-mono resize-none overflow-y-auto focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+            className="flex-1 w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[15px] font-mono resize-none overflow-y-auto focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             value={chapter.content}
             readOnly
             onClick={handleTextClick}
             style={{ minHeight: '200px' }}
           />
           <div className="flex flex-col gap-1">
-            <p className="text-[15px] text-black">
+            <p className="text-[15px] text-black dark:text-white">
               Split word: <span className="font-bold">{wordsBefore.toLocaleString()}</span>
             </p>
-            <p className="text-[15px] text-[rgba(0,0,0,0.6)]">Character: {offset}</p>
+            <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Character: {offset}</p>
           </div>
           <div className="flex flex-col gap-2">
-            <label className="text-[15px] font-bold text-black" htmlFor="split-title">
+            <label className="text-[15px] font-bold text-black dark:text-white" htmlFor="split-title">
               Title for new chapter
             </label>
             <input
               id="split-title"
               type="text"
-              className="w-full border border-black rounded-none bg-white text-black p-4 text-[15px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+              className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[15px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               placeholder="New Chapter"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
@@ -91,16 +91,16 @@ const SplitModal: React.FC<SplitModalProps> = ({ chapter, onClose, onSplit }) =>
           </div>
         </div>
 
-        <div className="p-4 border-t border-black flex flex-col gap-2">
+        <div className="p-4 border-t border-black dark:border-white flex flex-col gap-2">
           <button
             onClick={handleConfirm}
-            className="w-full border border-black bg-black text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+            className="w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
             Split at word {wordsBefore.toLocaleString()}
           </button>
           <button
             onClick={onClose}
-            className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+            className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
             Cancel
           </button>
@@ -172,7 +172,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   const readingMinutes = Math.max(1, Math.ceil(wc / 250));
 
   return (
-    <div className="flex flex-col gap-3 border border-black bg-white p-4 text-black">
+    <div className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4 text-black dark:text-white">
       {/* Title / inline edit */}
       <div className="flex flex-col gap-2 min-w-0">
         {editing ? (
@@ -183,7 +183,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
             onChange={(e) => setEditTitle(e.target.value)}
             onBlur={commitRename}
             onKeyDown={handleKeyDown}
-            className="w-full border border-black rounded-none bg-white text-black p-4 text-[16px] font-bold focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+            className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[16px] font-bold focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           />
         ) : (
           <button
@@ -191,14 +191,14 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
               setEditTitle(chapter.title);
               setEditing(true);
             }}
-            className="text-left w-full text-[16px] font-bold text-black truncate hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+            className="text-left w-full text-[16px] font-bold text-black dark:text-white truncate hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             title="Click to rename"
           >
             {chapter.title}
           </button>
         )}
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">Words: {wc.toLocaleString()}</p>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Words: {wc.toLocaleString()}</p>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           {wc === 0
             ? 'Less than 1 min read'
             : readingMinutes === 1
@@ -209,19 +209,19 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
 
       {/* Action buttons */}
       <div className="flex flex-col gap-2">
-        <label className="flex items-center gap-2 text-[15px] text-black">
+        <label className="flex items-center gap-2 text-[15px] text-black dark:text-white">
           <input
             type="checkbox"
             checked={chapter.includeInToc !== false}
             onChange={(e) => onToggleToc(chapter.id, e.target.checked)}
-            className="h-4 w-4 rounded-none border border-black accent-black"
+            className="h-4 w-4 rounded-none border border-black dark:border-white accent-black dark:accent-white"
           />
           <span>Include in table of contents</span>
         </label>
         <button
           disabled={isFirst}
           onClick={() => onMoveUp(chapter.id)}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 disabled:opacity-40 disabled:hover:opacity-40 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 disabled:opacity-40 disabled:hover:opacity-40 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           title="Move up"
           aria-label={`Move ${chapter.title} up`}
         >
@@ -230,7 +230,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
         <button
           disabled={isLast}
           onClick={() => onMoveDown(chapter.id)}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 disabled:opacity-40 disabled:hover:opacity-40 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 disabled:opacity-40 disabled:hover:opacity-40 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           title="Move down"
           aria-label={`Move ${chapter.title} down`}
         >
@@ -241,39 +241,39 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
             setEditTitle(chapter.title);
             setEditing(true);
           }}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
         >
           Rename
         </button>
         <button
           onClick={() => onSplitRequest(chapter)}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
         >
           Split
         </button>
         <button
           disabled={isLast}
           onClick={() => onMergeWithNext(chapter.id)}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 disabled:opacity-40 disabled:hover:opacity-40 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 disabled:opacity-40 disabled:hover:opacity-40 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           title="Merge with next chapter"
         >
           Merge next
         </button>
         <button
           onClick={() => onAddBreakAfter(chapter.id)}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
         >
           Add break after
         </button>
         <button
           onClick={() => onPolishTypography(chapter.id)}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
         >
           Polish Chapter Typography
         </button>
         <button
           onClick={handleDeleteClick}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-left hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
         >
           Delete
         </button>
@@ -401,18 +401,18 @@ const ChaptersPanel: React.FC = () => {
   );
 
   return (
-    <div className="flex flex-col h-full w-full max-w-[480px] mx-auto p-4 gap-4 bg-white text-black">
+    <div className="flex flex-col h-full w-full max-w-[480px] mx-auto p-4 gap-4 bg-white dark:bg-black text-black dark:text-white">
       <div className="flex flex-col gap-2">
-        <h2 className="text-[18px] font-bold text-black">Chapters</h2>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+        <h2 className="text-[18px] font-bold text-black dark:text-white">Chapters</h2>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           Chapters are auto-detected from your manuscript. Rename, reorder, merge, split, or delete
           any of them.
         </p>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">Chapters: {chapters.length}</p>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Chapters: {chapters.length}</p>
       </div>
 
       {chapters.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center border border-black bg-white p-4 text-[15px] text-[rgba(0,0,0,0.6)] text-center">
+        <div className="flex-1 flex items-center justify-center border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] text-center">
           No chapters yet. Paste or upload your manuscript in the Manuscript tab.
         </div>
       ) : (

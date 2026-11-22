@@ -175,16 +175,14 @@ export default function OutputPanel() {
   }
 
   const focus =
-    'focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+    'focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid';
   const buttonWhite =
-    'w-full border border-black bg-white p-4 text-[15px] font-bold text-black hover:opacity-70 disabled:opacity-40 ' +
-    focus;
+    'w-full border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] font-bold text-black dark:text-white hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid';
   const buttonBlack =
-    'w-full border border-black bg-black p-4 text-[15px] font-bold text-white hover:opacity-70 disabled:opacity-40 ' +
-    focus;
+    'w-full border border-black dark:border-white bg-black dark:bg-white p-4 text-[15px] font-bold text-white dark:text-black hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid';
 
   return (
-    <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-6 p-4 pb-24 text-[15px] text-black">
+    <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-6 p-4 pb-24 text-[15px] text-black dark:text-white">
       <section className="flex flex-col gap-2">
         <h2 className="text-[28px] font-bold">Export</h2>
         <div className="flex flex-col gap-1">
@@ -195,7 +193,7 @@ export default function OutputPanel() {
         </div>
       </section>
 
-      <section className="flex flex-col gap-2 border border-black bg-white p-4">
+      <section className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
         <h2 className="text-[20px] font-bold">Preflight Inspection</h2>
         {preflight === null ? (
           <div className="flex flex-col gap-2">
@@ -260,7 +258,7 @@ export default function OutputPanel() {
             {preflight.status !== 'pass' && preflightOpen && (
               <ul className="flex flex-col gap-2">
                 {preflight.issues.map((issue) => (
-                  <li key={issue.id} className="flex flex-col gap-1 border border-black p-2">
+                  <li key={issue.id} className="flex flex-col gap-1 border border-black dark:border-white p-2">
                     <p className="font-bold">{issue.title}</p>
                     <p>{issue.description}</p>
                     <p>{issue.recommendation}</p>
@@ -272,7 +270,7 @@ export default function OutputPanel() {
         )}
       </section>
 
-      <section className="flex flex-col gap-4 border border-black bg-white p-4">
+      <section className="flex flex-col gap-4 border border-black dark:border-white bg-white dark:bg-black p-4">
         <div className="flex flex-col gap-2">
           <label className="block text-[16px] font-bold">PDF page size</label>
           <div className="flex flex-col gap-2">
@@ -280,20 +278,22 @@ export default function OutputPanel() {
               <button
                 key={key}
                 onClick={() => setTrim(key)}
-                className={`w-full border border-black p-4 text-left text-[15px] font-bold hover:opacity-70 ${focus} ${
-                  trim === key ? 'bg-black text-white' : 'bg-white text-black'
+                className={`w-full border border-black dark:border-white p-4 text-left text-[15px] font-bold hover:opacity-70 ${focus} ${
+                  trim === key
+                    ? 'bg-black dark:bg-white text-white dark:text-black'
+                    : 'bg-white dark:bg-black text-black dark:text-white'
                 }`}
               >
                 {TRIM_SIZES[key].label}
               </button>
             ))}
           </div>
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             Ebook PDF · No bleed or crop marks · Selected fonts embedded in PDF and EPUB.
           </p>
         </div>
 
-        <div className="flex flex-col gap-2 border border-black bg-white p-4">
+        <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
           <p className="text-[16px] font-bold">
             Print options (saved with this theme)
           </p>
@@ -313,7 +313,7 @@ export default function OutputPanel() {
                   ),
                 })
               }
-              className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+              className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
             />
           </label>
           <label className="flex items-center gap-2 text-[15px]">
@@ -323,7 +323,7 @@ export default function OutputPanel() {
               onChange={(e) =>
                 updateTheme({ rectoChapterStarts: e.target.checked })
               }
-              className="h-5 w-5 rounded-none border border-black bg-white accent-black"
+              className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white"
             />
             Chapters start on right-hand pages
           </label>
@@ -334,7 +334,7 @@ export default function OutputPanel() {
               onChange={(e) =>
                 updateTheme({ includeVisualToc: e.target.checked })
               }
-              className="h-5 w-5 rounded-none border border-black bg-white accent-black"
+              className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white"
             />
             Include a printed Contents page
           </label>
@@ -365,14 +365,14 @@ export default function OutputPanel() {
                 Export Entire Series (.zip)
               </button>
               {busy && status && status.startsWith('Exporting book') && (
-                <p className="text-[15px] text-[rgba(0,0,0,0.6)]">{status}</p>
+                <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">{status}</p>
               )}
             </>
           )}
         </div>
 
         {chapters.length === 0 && (
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             Add a manuscript first — there is nothing to export yet.
           </p>
         )}
@@ -396,23 +396,23 @@ export default function OutputPanel() {
       </section>
 
       {exported && (
-        <section className="flex flex-col gap-2 border border-black bg-white p-4">
+        <section className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
           <h3 className="text-[18px] font-bold">Next — sell it</h3>
           <ol className="flex list-decimal flex-col gap-1 pl-5 text-[15px]">
             <li>Upload both files (EPUB + PDF) to one Payhip product and set the price.</li>
             <li>Make a Stripe Payment Link with Managed Payments turned on for that link.</li>
             <li>Put the Payhip / Stripe link on DoveHarperAuthor.com.</li>
           </ol>
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             Payhip delivers the files to the buyer the moment they pay. Stripe handles
             the tax as merchant of record.
           </p>
         </section>
       )}
 
-      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+      <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
         <h3 className="text-[18px] font-bold">Project backup (optional)</h3>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           Your work auto-saves in this browser — you never need to save to keep it.
           This is only a backup, for example to move to another computer.
         </p>
@@ -425,15 +425,15 @@ export default function OutputPanel() {
             Download project backup (.zip)
           </button>
           <label
-            className={`block w-full cursor-pointer border border-black bg-white p-4 text-[15px] font-bold text-black hover:opacity-70 ${focus}`}
+            className={`block w-full cursor-pointer border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] font-bold text-black dark:text-white hover:opacity-70 ${focus}`}
           >
             Restore from backup
             <input type="file" accept=".zip" className="hidden" onChange={handleProjectImport} />
           </label>
         </div>
-        <div className="flex flex-col gap-2 border border-black bg-white p-4">
+        <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
           <h4 className="text-[16px] font-bold">Project Backup</h4>
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             One .dovepress file holding your whole library — keep it somewhere safe.
           </p>
           <button

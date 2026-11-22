@@ -284,11 +284,11 @@ interface ToastProps {
 
 function Toast({ message, onDismiss }: ToastProps) {
   return (
-    <div className="fixed bottom-6 left-1/2 z-50 flex w-[calc(100%-32px)] max-w-[480px] -translate-x-1/2 flex-col gap-3 border border-black bg-black p-4 text-white">
+    <div className="fixed bottom-6 left-1/2 z-50 flex w-[calc(100%-32px)] max-w-[480px] -translate-x-1/2 flex-col gap-3 border border-black dark:border-white bg-black dark:bg-white p-4 text-white dark:text-black">
       <span className="text-[15px] font-bold">{message}</span>
       <button
         onClick={onDismiss}
-        className="w-full border border-white bg-black p-4 text-[15px] font-bold text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
+        className="w-full border border-white dark:border-black bg-black dark:bg-white p-4 text-[15px] font-bold text-white dark:text-black hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid"
       >
         Close
       </button>
@@ -389,14 +389,14 @@ export default function PreviewPanel() {
   }
 
   const toggleBase =
-    'w-full border border-black px-3 py-2 text-left text-xs font-bold hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid';
+    'w-full border border-black dark:border-white px-3 py-2 text-left text-xs font-bold hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid';
 
   return (
-    <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-4 p-4 pb-28 text-[15px] text-black">
+    <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-4 p-4 pb-28 text-[15px] text-black dark:text-white">
       <h2 className="text-[28px] font-bold">Preview</h2>
 
       {/* View mode */}
-      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+      <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
         <h3 className="text-[18px] font-bold">View</h3>
         <div className="grid grid-cols-2 gap-2">
           {(['spread', 'scroll'] as ViewMode[]).map((mode) => (
@@ -404,7 +404,9 @@ export default function PreviewPanel() {
               key={mode}
               onClick={() => dispatch({ type: 'SET_VIEW_MODE', payload: { mode } })}
               className={`${toggleBase} ${
-                viewMode === mode ? 'bg-black text-white' : 'bg-white text-black'
+                viewMode === mode
+                  ? 'bg-black dark:bg-white text-white dark:text-black'
+                  : 'bg-white dark:bg-black text-black dark:text-white'
               }`}
             >
               {mode === 'spread' ? 'Book spread' : 'Single scroll'}
@@ -414,7 +416,7 @@ export default function PreviewPanel() {
       </section>
 
       {/* Device selector */}
-      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+      <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
         <h3 className="text-[18px] font-bold">Device</h3>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {(Object.keys(DEVICE_LABELS) as DeviceMode[]).map((mode) => (
@@ -422,7 +424,9 @@ export default function PreviewPanel() {
               key={mode}
               onClick={() => dispatch({ type: 'SET_DEVICE_MODE', payload: { mode } })}
               className={`${toggleBase} ${
-                deviceMode === mode ? 'bg-black text-white' : 'bg-white text-black'
+                deviceMode === mode
+                  ? 'bg-black dark:bg-white text-white dark:text-black'
+                  : 'bg-white dark:bg-black text-black dark:text-white'
               }`}
             >
               {DEVICE_LABELS[mode]}
@@ -436,14 +440,14 @@ export default function PreviewPanel() {
       </section>
 
       {/* Preview area — horizontally scrollable on small screens */}
-      <section className="sticky top-0 z-10 flex flex-col gap-3 border border-black bg-white p-4">
+      <section className="sticky top-0 z-10 flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4 text-black dark:text-white">
         <h3 className="text-[18px] font-bold">Page</h3>
         <div className="flex flex-wrap items-center gap-2 mb-2">
           <select
             value={safeIndex}
             onChange={(e) => setPageIndex(Number(e.target.value))}
-            className="bg-white text-black font-bold text-[14px] border border-black"
-            style={{ borderRadius: 0, padding: '16px', border: '1px solid #000' }}
+            className="bg-white dark:bg-black text-black dark:text-white font-bold text-[14px] border border-black dark:border-white"
+            style={{ borderRadius: 0, padding: '16px' }}
           >
             {sequence.map((item, i) => (
               <option key={i} value={i}>
@@ -459,8 +463,8 @@ export default function PreviewPanel() {
             type="button"
             onClick={() => setPageIndex(Math.max(safeIndex - 1, 0))}
             disabled={safeIndex <= 0}
-            className="bg-black text-white font-bold text-[14px] border border-black disabled:opacity-40"
-            style={{ borderRadius: 0, padding: '16px', border: '1px solid #000' }}
+            className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
+            style={{ borderRadius: 0, padding: '16px' }}
           >
             Previous
           </button>
@@ -468,8 +472,8 @@ export default function PreviewPanel() {
             type="button"
             onClick={() => setPageIndex(Math.min(safeIndex + 1, lastIndex))}
             disabled={safeIndex >= lastIndex}
-            className="bg-black text-white font-bold text-[14px] border border-black disabled:opacity-40"
-            style={{ borderRadius: 0, padding: '16px', border: '1px solid #000' }}
+            className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
+            style={{ borderRadius: 0, padding: '16px' }}
           >
             Next
           </button>
@@ -572,14 +576,14 @@ export default function PreviewPanel() {
         </div>
 
         {/* Approximation note */}
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           Preview is approximate. Fonts, spacing, and layout may differ slightly in the exported
           EPUB or PDF.
         </p>
       </section>
 
       {/* Export */}
-      <section className="flex flex-col gap-3 border border-black bg-white p-4">
+      <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
         <h3 className="text-[18px] font-bold">Export</h3>
         <button
           onClick={async () => {
@@ -591,7 +595,7 @@ export default function PreviewPanel() {
               showToast('EPUB export failed: ' + (e as Error).message);
             }
           }}
-          className="w-full border border-black bg-black p-4 text-[15px] font-bold text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
+          className="w-full border border-black dark:border-white bg-black dark:bg-white p-4 text-[15px] font-bold text-white dark:text-black hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid"
         >
           Export EPUB
         </button>
@@ -605,11 +609,11 @@ export default function PreviewPanel() {
               showToast('PDF export failed: ' + (e as Error).message);
             }
           }}
-          className="w-full border border-black bg-white p-4 text-[15px] font-bold text-black hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black focus:outline-solid"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] font-bold text-black dark:text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid"
         >
           Export PDF
         </button>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           Full export options (page size, project backup, selling checklist) are on the Export tab.
         </p>
       </section>

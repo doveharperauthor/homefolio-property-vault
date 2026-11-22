@@ -301,11 +301,11 @@ const ManuscriptPanel: React.FC = () => {
   const count = wordCount(rawText);
 
   return (
-    <div className="relative flex flex-col min-h-full w-full max-w-[480px] mx-auto p-4 pb-24 gap-4 bg-white text-black">
+    <div className="relative flex flex-col min-h-full w-full max-w-[480px] mx-auto p-4 pb-24 gap-4 bg-white dark:bg-black text-black dark:text-white">
       {loading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center border border-black bg-white p-4">
+        <div className="absolute inset-0 z-10 flex items-center justify-center border border-black dark:border-white bg-white dark:bg-black p-4">
           <p
-            className="text-[15px] font-bold text-black text-center"
+            className="text-[15px] font-bold text-black dark:text-white text-center"
             role="status"
             aria-live="polite"
           >
@@ -314,15 +314,15 @@ const ManuscriptPanel: React.FC = () => {
         </div>
       )}
       <div className="flex flex-col gap-2">
-        <h2 className="text-[18px] font-bold text-black">Manuscript</h2>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">Length: {formatWordCount(count)}</p>
+        <h2 className="text-[18px] font-bold text-black dark:text-white">Manuscript</h2>
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Length: {formatWordCount(count)}</p>
       </div>
 
-      <div className="flex flex-col gap-3 border border-black bg-white p-4">
+      <div className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[16px] font-bold text-black">Bring in your text</h3>
+          <h3 className="text-[16px] font-bold text-black dark:text-white">Bring in your text</h3>
           {importFormat && (
-            <span className="border border-black bg-white text-black text-[12px] font-bold px-2 py-1">
+            <span className="border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[12px] font-bold px-2 py-1">
               {importFormat} (Formatting Preserved)
             </span>
           )}
@@ -338,13 +338,13 @@ const ManuscriptPanel: React.FC = () => {
           disabled={!!loading}
         />
 
-        <label className="flex items-start gap-2 text-[15px] text-black">
+        <label className="flex items-start gap-2 text-[15px] text-black dark:text-white">
           <input
             type="checkbox"
             checked={autoCleanTypography}
             onChange={(e) => setAutoCleanTypography(e.target.checked)}
             disabled={!!loading}
-            className="mt-1 h-4 w-4 rounded-none border border-black accent-black"
+            className="mt-1 h-4 w-4 rounded-none border border-black dark:border-white accent-black dark:accent-white"
           />
           <span>Apply smart typography on import (curly quotes, em dashes, ellipses)</span>
         </label>
@@ -353,7 +353,7 @@ const ManuscriptPanel: React.FC = () => {
           htmlFor={loading ? undefined : 'manuscript-file-upload'}
           aria-disabled={!!loading}
           className={
-            'w-full border border-black bg-black text-white text-[15px] font-bold px-4 py-3 text-center focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black ' +
+            'w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 text-center focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white ' +
             (loading ? 'pointer-events-none opacity-50' : 'cursor-pointer hover:opacity-60')
           }
         >
@@ -365,18 +365,18 @@ const ManuscriptPanel: React.FC = () => {
         )}
 
         {pending && (
-          <div className="flex flex-col gap-2 border border-black bg-white p-3">
-            <p className="text-[15px] font-bold text-black">Replace current manuscript?</p>
+          <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-3">
+            <p className="text-[15px] font-bold text-black dark:text-white">Replace current manuscript?</p>
             <div className="flex gap-2">
               <button
                 onClick={handleReplace}
-                className="flex-1 border border-black bg-black text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+                className="flex-1 border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 Replace
               </button>
               <button
                 onClick={handleKeepCurrent}
-                className="flex-1 border border-black bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+                className="flex-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 Keep current
               </button>
@@ -385,12 +385,12 @@ const ManuscriptPanel: React.FC = () => {
         )}
 
         {summary && (
-          <div className="flex flex-col gap-2 border border-black bg-white p-3">
-            <p className="text-[15px] font-bold text-black">Import summary</p>
-            <p className="text-[15px] text-black">Format: {summary.format}</p>
-            <p className="text-[15px] text-black">Chapters preserved: {summary.chapterCount}</p>
-            <p className="text-[15px] text-black">Length: {formatWordCount(summary.words)}</p>
-            <p className="text-[15px] text-black">Italics, bold, and scene breaks preserved</p>
+          <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-3">
+            <p className="text-[15px] font-bold text-black dark:text-white">Import summary</p>
+            <p className="text-[15px] text-black dark:text-white">Format: {summary.format}</p>
+            <p className="text-[15px] text-black dark:text-white">Chapters preserved: {summary.chapterCount}</p>
+            <p className="text-[15px] text-black dark:text-white">Length: {formatWordCount(summary.words)}</p>
+            <p className="text-[15px] text-black dark:text-white">Italics, bold, and scene breaks preserved</p>
 
             {summary.warnings.map((warning, i) => (
               <p key={i} className="text-[13px] text-amber-600">
@@ -400,7 +400,7 @@ const ManuscriptPanel: React.FC = () => {
 
             <label
               htmlFor="manuscript-encoding"
-              className="text-[13px] text-[rgba(0,0,0,0.6)]"
+              className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]"
             >
               Text looks wrong? Choose encoding
             </label>
@@ -409,7 +409,7 @@ const ManuscriptPanel: React.FC = () => {
                 id="manuscript-encoding"
                 value={encoding}
                 onChange={(e) => setEncoding(e.target.value)}
-                className="flex-1 border border-black rounded-none bg-white text-black text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+                className="flex-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 {ENCODINGS.map((enc) => (
                   <option key={enc} value={enc}>
@@ -420,7 +420,7 @@ const ManuscriptPanel: React.FC = () => {
               <button
                 onClick={handleRedecode}
                 disabled={!!loading}
-                className="border border-black bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+                className="border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 Re-decode
               </button>
@@ -431,7 +431,7 @@ const ManuscriptPanel: React.FC = () => {
         {canUndo && (
           <button
             onClick={handleUndo}
-            className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+            className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
             Undo import
           </button>
@@ -440,42 +440,42 @@ const ManuscriptPanel: React.FC = () => {
         {previousManuscriptState && (
           <button
             onClick={restoreTypography}
-            className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+            className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
             Undo typography
           </button>
         )}
 
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           Formats: .docx, .doc, .rtf, .md, .html, .txt
         </p>
 
         <button
           onClick={handleSmartTypography}
-          className="w-full border border-black bg-black text-white text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
         >
           Format Smart Typography
         </button>
 
         <button
           onClick={() => setShowFindReplace(true)}
-          className="w-full border border-black bg-black text-white text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
         >
           Find & Replace
         </button>
 
         <button
           onClick={handleLoadSample}
-          className="w-full border border-black bg-white text-black text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
         >
           Load sample book
         </button>
       </div>
 
-      <div className="flex flex-col gap-3 flex-1 border border-black bg-white p-4">
-        <h3 className="text-[16px] font-bold text-black">Manuscript text</h3>
+      <div className="flex flex-col gap-3 flex-1 border border-black dark:border-white bg-white dark:bg-black p-4">
+        <h3 className="text-[16px] font-bold text-black dark:text-white">Manuscript text</h3>
         <textarea
-          className="flex-1 w-full min-h-[400px] p-4 border border-black rounded-none resize-y bg-white text-black text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+          className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           placeholder="Paste your manuscript here..."
           value={rawText}
           onChange={handleTextChange}
@@ -483,7 +483,7 @@ const ManuscriptPanel: React.FC = () => {
         />
       </div>
 
-      <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+      <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
         Your manuscript is auto-saved in this browser. No account needed.
       </p>
 

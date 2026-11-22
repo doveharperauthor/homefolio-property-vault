@@ -40,10 +40,10 @@ function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
       onClick={onSelect}
       variant="outline"
       aria-pressed={active}
-      className="group relative block h-auto w-full whitespace-normal rounded-none border border-black bg-white p-0 text-left text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
+      className="group relative block h-auto w-full whitespace-normal rounded-none border border-black dark:border-white bg-white dark:bg-black p-0 text-left text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
     >
       {active && (
-        <span className="absolute top-2 right-2 rounded-none bg-black px-2 py-1 text-[12px] font-bold text-white">
+        <span className="absolute top-2 right-2 rounded-none bg-black dark:bg-white px-2 py-1 text-[12px] font-bold text-white dark:text-black">
           Active
         </span>
       )}
@@ -84,9 +84,9 @@ function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
       </div>
 
       {/* Card footer — app chrome */}
-      <div className="border-t border-black bg-white px-4 py-3">
-        <p className="text-[16px] font-bold text-black">{theme.name}</p>
-        <p className="mt-1 text-[15px] leading-snug text-[rgba(0,0,0,0.6)]">
+      <div className="border-t border-black dark:border-white bg-white dark:bg-black px-4 py-3">
+        <p className="text-[16px] font-bold text-black dark:text-white">{theme.name}</p>
+        <p className="mt-1 text-[15px] leading-snug text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           {description}
         </p>
       </div>
@@ -109,12 +109,12 @@ function Toggle({
 }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-4">
-      <span className="text-[15px] font-bold text-black">{label}</span>
+      <span className="text-[15px] font-bold text-black dark:text-white">{label}</span>
       <Switch
         aria-label={label}
         checked={checked}
         onCheckedChange={onChange}
-        className="shrink-0 rounded-none border border-black bg-white shadow-none transition-none data-[state=checked]:bg-black data-[state=unchecked]:bg-white hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40 [&>span]:rounded-none [&>span]:shadow-none [&>span]:transition-none [&>span]:bg-black [&>span][data-state=checked]:bg-white [&_[data-slot=switch-thumb]]:rounded-none [&_[data-slot=switch-thumb]]:bg-black [&_[data-slot=switch-thumb]][data-state=checked]:bg-white"
+        className="shrink-0 rounded-none border border-black dark:border-white bg-white dark:bg-black shadow-none transition-none data-[state=checked]:bg-black data-[state=unchecked]:bg-white dark:data-[state=checked]:bg-white dark:data-[state=unchecked]:bg-black hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40 [&>span]:rounded-none [&>span]:shadow-none [&>span]:transition-none [&>span]:bg-black dark:[&>span]:bg-white [&>span][data-state=checked]:bg-white dark:[&>span][data-state=checked]:bg-black [&_[data-slot=switch-thumb]]:rounded-none [&_[data-slot=switch-thumb]]:bg-black dark:[&_[data-slot=switch-thumb]]:bg-white [&_[data-slot=switch-thumb]][data-state=checked]:bg-white dark:[&_[data-slot=switch-thumb]][data-state=checked]:bg-black"
       />
     </label>
   );
@@ -133,7 +133,7 @@ function Row({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <label className="text-[15px] font-bold text-black">{label}</label>
+      <label className="text-[15px] font-bold text-black dark:text-white">{label}</label>
       {children}
     </div>
   );
@@ -188,12 +188,12 @@ export default function ThemesPanel() {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-white p-4 text-black"><div className="mx-auto w-full max-w-[480px] space-y-6">
+    <div className="h-full overflow-y-auto bg-white dark:bg-black p-4 text-black dark:text-white"><div className="mx-auto w-full max-w-[480px] space-y-6">
       {/* ------------------------------------------------------------------ */}
       {/* 1. Theme selector */}
       {/* ------------------------------------------------------------------ */}
       <section>
-        <h2 className="mb-4 text-[18px] font-bold text-black">
+        <h2 className="mb-4 text-[18px] font-bold text-black dark:text-white">
           Choose a theme
         </h2>
         <div className="flex flex-col gap-4">
@@ -213,20 +213,20 @@ export default function ThemesPanel() {
       {/* ------------------------------------------------------------------ */}
       {/* 2. Custom theme builder */}
       {/* ------------------------------------------------------------------ */}
-      <div className="flex flex-col gap-6"><section className="min-w-0 border border-black bg-white">
+      <div className="flex flex-col gap-6"><section className="min-w-0 border border-black dark:border-white bg-white dark:bg-black">
         {/* Collapsible header */}
         <Button
           type="button"
           variant="secondary"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="flex h-auto w-full items-center justify-between gap-3 rounded-none border-0 bg-white px-4 py-4 text-left text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
+          className="flex h-auto w-full items-center justify-between gap-3 rounded-none border-0 bg-white dark:bg-black px-4 py-4 text-left text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
         >
-          <span className="text-[16px] font-bold text-black">
+          <span className="text-[16px] font-bold text-black dark:text-white">
             Customise this theme
           </span>
           <svg
-            className={`h-4 w-4 shrink-0 text-black ${expanded ? 'rotate-180' : ''}`}
+            className={`h-4 w-4 shrink-0 text-black dark:text-white ${expanded ? 'rotate-180' : ''}`}
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -241,7 +241,7 @@ export default function ThemesPanel() {
         </Button>
 
         {expanded && (
-          <div className="space-y-5 border-t border-black bg-white px-4 py-4">
+          <div className="space-y-5 border-t border-black dark:border-white bg-white dark:bg-black px-4 py-4">
             {/* Body font */}
             <FontPicker
               label="Body font"
@@ -260,7 +260,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ bodyFontSize: Number(e.target.value) })
                 }
-                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
 
@@ -282,7 +282,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ headingFontSize: Number(e.target.value) })
                 }
-                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
 
@@ -297,9 +297,9 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ lineSpacing: parseFloat(e.target.value) })
                 }
-                className="w-full accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
-              <div className="flex justify-between text-[15px] text-[rgba(0,0,0,0.6)]">
+              <div className="flex justify-between text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
                 <span>1.2</span>
                 <span>2.5</span>
               </div>
@@ -314,14 +314,14 @@ export default function ThemesPanel() {
                 ].map((opt) => (
                   <label
                     key={String(opt.value)}
-                    className="flex cursor-pointer items-center gap-3 text-[15px] text-black"
+                    className="flex cursor-pointer items-center gap-3 text-[15px] text-black dark:text-white"
                   >
                     <input
                       type="radio"
                       name="paragraphIndent"
                       checked={activeTheme.paragraphIndent === opt.value}
                       onChange={() => update({ paragraphIndent: opt.value })}
-                      className="accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                      className="accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                     />
                     {opt.label}
                   </label>
@@ -344,10 +344,10 @@ export default function ThemesPanel() {
                     key={glyph}
                     type="button"
                     onClick={() => update({ sceneBreakOrnament: glyph })}
-                    className={`rounded-none border border-black px-4 py-2 text-[15px] transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 ${
+                    className={`rounded-none border border-black dark:border-white px-4 py-2 text-[15px] transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
                       activeTheme.sceneBreakOrnament === glyph
-                        ? 'bg-black text-white'
-                        : 'bg-white text-black'
+                        ? 'bg-black text-white dark:bg-white dark:text-black'
+                        : 'bg-white text-black dark:bg-black dark:text-white'
                     }`}
                   >
                     {glyph}
@@ -360,7 +360,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ sceneBreakOrnament: e.target.value })
                 }
-                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
 
@@ -375,7 +375,7 @@ export default function ThemesPanel() {
                     >,
                   })
                 }
-                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               >
                 <option value="arabic">Chapter 1</option>
                 <option value="words-upper">CHAPTER ONE</option>
@@ -397,7 +397,7 @@ export default function ThemesPanel() {
                       | 'ornate',
                   })
                 }
-                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               >
                 <option value="centered">Centered</option>
                 <option value="left">Left</option>
@@ -416,7 +416,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ gutterMargin: Number(e.target.value) })
                 }
-                className="w-full rounded-none border border-black bg-white accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
               />
             </Row>
 
@@ -427,7 +427,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ rectoChapterStarts: e.target.checked })
                 }
-                className="h-5 w-5 rounded-none border border-black bg-white accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+                className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
               />
             </Row>
 
@@ -438,7 +438,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ includeVisualToc: e.target.checked })
                 }
-                className="h-5 w-5 rounded-none border border-black bg-white accent-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+                className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
               />
             </Row>
 
@@ -467,7 +467,7 @@ export default function ThemesPanel() {
                     >,
                   })
                 }
-                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               >
                 <option value="mirrored">Mirrored (Author / Title)</option>
                 <option value="centered">Centered Title</option>
@@ -487,7 +487,7 @@ export default function ThemesPanel() {
                     >,
                   })
                 }
-                className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               >
                 <option value="outside">Outside Margins</option>
                 <option value="centered">Centered</option>
@@ -504,7 +504,7 @@ export default function ThemesPanel() {
 
             <Toggle label="Running footer" checked={activeTheme.runningFooter} onChange={v => update({ runningFooter: v })} />
             <div className="flex flex-col gap-5">
-              {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40" /></Row>)}
+              {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40" /></Row>)}
             </div>
             {/* Colors */}
             <div className="flex flex-col gap-5">
@@ -513,7 +513,7 @@ export default function ThemesPanel() {
                   type="color"
                   value={activeTheme.textColor}
                   onChange={(e) => update({ textColor: e.target.value })}
-                  className="h-12 w-full cursor-pointer rounded-none border border-black bg-white p-1 transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                  className="h-12 w-full cursor-pointer rounded-none border border-black dark:border-white bg-white dark:bg-black p-1 transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                 />
               </Row>
               <Row label="Background color">
@@ -521,13 +521,13 @@ export default function ThemesPanel() {
                   type="color"
                   value={activeTheme.backgroundColor}
                   onChange={(e) => update({ backgroundColor: e.target.value })}
-                  className="h-12 w-full cursor-pointer rounded-none border border-black bg-white p-1 transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                  className="h-12 w-full cursor-pointer rounded-none border border-black dark:border-white bg-white dark:bg-black p-1 transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                 />
               </Row>
             </div>
 
             {/* Divider */}
-            <hr className="border-black" />
+            <hr className="border-black dark:border-white" />
 
             {/* Action buttons */}
             <div className="flex flex-col gap-3">
@@ -536,7 +536,7 @@ export default function ThemesPanel() {
                 <Button
                   type="button"
                   onClick={() => setSavingName(true)}
-                  className="h-auto w-full rounded-none border border-black bg-black px-4 py-3 text-[15px] font-bold text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
+                  className="h-auto w-full rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-3 text-[15px] font-bold text-white dark:text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
                 >
                   Save as custom theme
                 </Button>
@@ -555,12 +555,12 @@ export default function ThemesPanel() {
                       }
                     }}
                     autoFocus
-                    className="w-full rounded-none border border-black bg-white p-4 text-[15px] text-black transition-none placeholder:text-[rgba(0,0,0,0.6)] focus:[outline:2px_solid_#000000] focus:outline-offset-2 disabled:opacity-40"
+                    className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                   />
                   <Button
                     type="button"
                     onClick={handleSaveCustom}
-                    className="h-auto w-full rounded-none border border-black bg-black px-4 py-3 text-[15px] font-bold text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
+                    className="h-auto w-full rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-3 text-[15px] font-bold text-white dark:text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
                   >
                     Save
                   </Button>
@@ -570,7 +570,7 @@ export default function ThemesPanel() {
                       setSavingName(false);
                       setCustomName('');
                     }}
-                    className="h-auto w-full rounded-none border border-black bg-white px-4 py-3 text-[15px] font-bold text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
+                    className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
                   >
                     Cancel
                   </Button>
@@ -578,14 +578,14 @@ export default function ThemesPanel() {
               )}
 
               {!DEFAULT_THEMES.some(t => t.id === activeTheme.id) && <>
-                <Button variant="outline" onClick={() => { const name = window.prompt('Rename theme', activeTheme.name); if (name?.trim()) update({ name: name.trim() }); }} className="h-auto w-full rounded-none border border-black bg-white px-4 py-3 text-[15px] font-bold text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"><Pencil/>Rename</Button>
-                <Button variant="outline" onClick={() => { if (window.confirm(`Delete “${activeTheme.name}”?`)) dispatch({ type: 'DELETE_THEME', payload: { id: activeTheme.id } }); }} className="h-auto w-full rounded-none border border-black bg-white px-4 py-3 text-[15px] font-bold text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"><Trash2/>Delete</Button>
+                <Button variant="outline" onClick={() => { const name = window.prompt('Rename theme', activeTheme.name); if (name?.trim()) update({ name: name.trim() }); }} className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"><Pencil/>Rename</Button>
+                <Button variant="outline" onClick={() => { if (window.confirm(`Delete “${activeTheme.name}”?`)) dispatch({ type: 'DELETE_THEME', payload: { id: activeTheme.id } }); }} className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"><Trash2/>Delete</Button>
               </>}
               {/* Reset to preset */}
               <Button
                 type="button"
                 onClick={handleResetToPreset}
-                className="h-auto w-full rounded-none border border-black bg-white px-4 py-3 text-[15px] font-bold text-black shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 disabled:opacity-40"
+                className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
               >
                 Reset to preset
               </Button>
@@ -593,7 +593,7 @@ export default function ThemesPanel() {
           </div>
         )}
       </section>
-      <section className="min-w-0 space-y-3"><h2 className="text-[18px] font-bold text-black">Live preview · {activeTheme.name}</h2><DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} /></section>
+      <section className="min-w-0 space-y-3"><h2 className="text-[18px] font-bold text-black dark:text-white">Live preview · {activeTheme.name}</h2><DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} /></section>
       </div></div></div>
   );
 }
