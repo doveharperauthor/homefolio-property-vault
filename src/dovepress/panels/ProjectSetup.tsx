@@ -3,6 +3,7 @@ import { FontManager } from '../components/FontManager';
 import { toast } from 'sonner';
 import { useAppState, useAppDispatch } from '../store';
 import { exportProjectBackup, parseProjectBackup, parseProjectBackupFile, restoreCustomFontsFromBackup } from '../backup';
+import { useHistory } from '../historyStore';
 import { logger } from '../logger';
 import type { CustomField, FrontMatter, SharedFrontMatter } from '../types';
 import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, createAlsoByAuthorPage, createNewsletterPage, createReviewPromptPage, effectiveFrontMatter, matterPages, resolveOrder } from '../frontMatter';
@@ -16,6 +17,7 @@ import { ErrorDialog } from '../components/ErrorDialog';
 export function BackupLibraryControls() {
   const state = useAppState();
   const dispatch = useAppDispatch();
+  const { past, restoreHistory } = useHistory();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [restoreError, setRestoreError] = useState<AppError | null>(null);
 
@@ -36,6 +38,19 @@ export function BackupLibraryControls() {
         if (envelope.customFonts?.length) {
           await restoreCustomFontsFromBackup(envelope.customFonts);
           dispatch({ type: 'REFRESH_CUSTOM_FONTS' });
+        }
+        // Undo history is a bonus too: a bad history never fails a good restore.
+        try {
+          if (envelope.history?.length) {
+            restoreHistory(envelope.history);
+          }
+        } catch (historyErr) {
+          logger.warn(
+            'BACKUP',
+            'Library restored, but its undo history could not be read: ' +
+              (historyErr instanceof Error ? historyErr.message : String(historyErr)) +
+              '. Undo starts empty.',
+          );
         }
       } catch (fontErr) {
         logger.warn(
@@ -62,7 +77,7 @@ export function BackupLibraryControls() {
       <button
         type="button"
         className={buttonWhite}
-        onClick={() => { void exportProjectBackup(state); }}
+        onClick={() => { void exportProjectBackup(state, past); }}
       >
         Backup Library (.dovepress)
       </button>

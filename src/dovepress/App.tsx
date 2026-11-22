@@ -1,6 +1,7 @@
 import React, { Suspense, useCallback, useEffect } from 'react'
 import { Toaster } from 'sonner'
 import { AppProvider, useAppState, useAppDispatch } from './store'
+import { formatRelativeTime, useHistory } from './historyStore'
 import type { ActivePanel } from './types'
 import { activeSeries } from './frontMatter'
 import DoveErrorBoundary from './components/DoveErrorBoundary'
@@ -56,9 +57,41 @@ function SaveIndicator(): React.ReactElement {
   return <></>
 }
 
-function AppContent(): React.ReactElement {
+export function AppContent(): React.ReactElement {
   const state = useAppState()
   const dispatch = useAppDispatch()
+  const { past, future, undo, redo } = useHistory()
+
+  const undoTop = past[past.length - 1]
+  const redoTop = future[future.length - 1]
+  const undoText = undoTop
+    ? `Undo: ${undoTop.label} · ${formatRelativeTime(undoTop.timestamp)}`
+    : 'Undo'
+  const redoText = redoTop
+    ? `Redo: ${redoTop.label} · ${formatRelativeTime(redoTop.timestamp)}`
+    : 'Redo'
+
+  // Global undo/redo shortcuts. Inside fields the browser's native text undo
+  // owns the keystroke — global undo must not double-fire there.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!event.ctrlKey && !event.metaKey) return
+      const key = event.key.toLowerCase()
+      if (key !== 'z' && key !== 'y') return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName.toLowerCase()
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable) {
+          return
+        }
+      }
+      event.preventDefault()
+      if (key === 'y' || event.shiftKey) redo()
+      else undo()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undo, redo])
 
   const setPanel = useCallback(
     (panel: ActivePanel) => {
@@ -110,6 +143,32 @@ function AppContent(): React.ReactElement {
 
             {/* Save indicator */}
             <SaveIndicator />
+
+            {/* Global undo / redo */}
+            <button
+              type="button"
+              onClick={undo}
+              disabled={!undoTop}
+              aria-label={undoText}
+              title={undoText}
+              className="shrink-0 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+            >
+              <span className="block max-w-[140px] truncate">
+                {undoTop ? `↶ ${undoText}` : '↶ Undo'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={!redoTop}
+              aria-label={redoText}
+              title={redoText}
+              className="shrink-0 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+            >
+              <span className="block max-w-[140px] truncate">
+                {redoTop ? `↷ ${redoText}` : '↷ Redo'}
+              </span>
+            </button>
           </div>
 
           {/* Nav tabs */}

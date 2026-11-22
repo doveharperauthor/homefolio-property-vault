@@ -1,4 +1,5 @@
 import type { AppState } from './types';
+import { getActiveHistorySnapshot, type HistoryEntry } from './historyStore';
 import { arrayBufferToBase64, downloadBlob, slugify } from './export';
 import { loadAllCustomFonts, saveCustomFont } from './customFontStorage';
 import { logger } from './logger';
@@ -20,6 +21,8 @@ export interface DovePressBackupFile {
   exportedAt: number;
   state: AppState;
   customFonts?: BackupCustomFont[];
+  /** Undo stack at export time. Absent in backups written before Phase 4. */
+  history?: HistoryEntry[];
 }
 
 const INVALID_BACKUP_MESSAGE = 'Invalid or corrupt .dovepress backup file.';
@@ -29,12 +32,13 @@ function invalidBackupError(): Error {
 }
 
 /** Pure: build the backup envelope and return pretty-printed JSON. */
-export function serializeProjectBackup(state: AppState): string {
+export function serializeProjectBackup(state: AppState, history?: HistoryEntry[]): string {
   const file: DovePressBackupFile = {
     formatVersion: 1,
     appName: 'DovePress',
     exportedAt: Date.now(),
     state,
+    ...(history && history.length > 0 ? { history } : {}),
   };
   return JSON.stringify(file, null, 2);
 }
@@ -43,7 +47,10 @@ export function serializeProjectBackup(state: AppState): string {
  * Same envelope as `serializeProjectBackup`, plus every stored custom-font face
  * base64-encoded so a backup restores typography as well as content.
  */
-export async function serializeProjectBackupWithFonts(state: AppState): Promise<string> {
+export async function serializeProjectBackupWithFonts(
+  state: AppState,
+  history?: HistoryEntry[],
+): Promise<string> {
   const records = await loadAllCustomFonts();
   const customFonts: BackupCustomFont[] = records.map((record) => ({
     family: record.family,
@@ -58,6 +65,7 @@ export async function serializeProjectBackupWithFonts(state: AppState): Promise<
     exportedAt: Date.now(),
     state,
     customFonts,
+    ...(history && history.length > 0 ? { history } : {}),
   };
   return JSON.stringify(file, null, 2);
 }
@@ -67,10 +75,16 @@ export async function serializeProjectBackupWithFonts(state: AppState): Promise<
  * Fonts are a bonus, not a precondition: if IndexedDB is unavailable the
  * backup still downloads, font-less, instead of failing the whole export.
  */
-export async function exportProjectBackup(state: AppState): Promise<void> {
+export async function exportProjectBackup(
+  state: AppState,
+  // Call sites without hook access (OutputPanel's download buttons,
+  // DoveErrorBoundary's rescue export) fall back to the live stack published by
+  // AppProvider, so every .dovepress file carries its undo history.
+  history: HistoryEntry[] = getActiveHistorySnapshot(),
+): Promise<void> {
   let json: string;
   try {
-    json = await serializeProjectBackupWithFonts(state);
+    json = await serializeProjectBackupWithFonts(state, history);
   } catch (err) {
     logger.warn(
       'BACKUP',
@@ -78,7 +92,7 @@ export async function exportProjectBackup(state: AppState): Promise<void> {
         (err instanceof Error ? err.message : String(err)) +
         '. The library backup downloads without its fonts.',
     );
-    json = serializeProjectBackup(state);
+    json = serializeProjectBackup(state, history);
   }
   const blob = new Blob([json], { type: 'application/json' });
   const slug = slugify(state.frontMatter.title || 'dovepress-library');
@@ -125,6 +139,27 @@ export async function restoreCustomFontsFromBackup(
   }
 }
 
+/** History is optional (old backups) but, when present, must be well-formed. */
+function isValidHistory(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  return value.every((entry) => {
+    if (typeof entry !== 'object' || entry === null) return false;
+    const candidate = entry as {
+      id?: unknown;
+      timestamp?: unknown;
+      label?: unknown;
+      state?: unknown;
+    };
+    return (
+      typeof candidate.id === 'string' &&
+      typeof candidate.timestamp === 'number' &&
+      typeof candidate.label === 'string' &&
+      typeof candidate.state === 'object' &&
+      candidate.state !== null
+    );
+  });
+}
+
 /** Parse + validate a backup file, returning the full envelope (state + fonts). */
 export function parseProjectBackupFile(fileContent: string): DovePressBackupFile {
   let parsed: unknown;
@@ -142,6 +177,7 @@ export function parseProjectBackupFile(fileContent: string): DovePressBackupFile
     appName?: unknown;
     formatVersion?: unknown;
     customFonts?: unknown;
+    history?: unknown;
     state?: {
       chapters?: unknown;
       themes?: unknown;
@@ -160,7 +196,8 @@ export function parseProjectBackupFile(fileContent: string): DovePressBackupFile
     !Array.isArray(state.themes) ||
     typeof state.frontMatter !== 'object' ||
     state.frontMatter === null ||
-    (candidate.customFonts !== undefined && !Array.isArray(candidate.customFonts))
+    (candidate.customFonts !== undefined && !Array.isArray(candidate.customFonts)) ||
+    (candidate.history !== undefined && !isValidHistory(candidate.history))
   ) {
     throw invalidBackupError();
   }

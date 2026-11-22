@@ -1,8 +1,12 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
+  useMemo,
   useReducer,
   useEffect,
+  useRef,
+  useState,
   ReactNode,
 } from 'react';
 import {
@@ -20,6 +24,15 @@ import {
 import { DEFAULT_THEMES } from './themes';
 import { logger } from './logger';
 import { AppError, ERR_STORAGE_QUOTA_EXCEEDED } from './errors';
+import {
+  HISTORY_MAX,
+  HistoryContext,
+  createHistoryEntry,
+  pushEntry,
+  setActiveHistorySnapshot,
+  type HistoryEntry,
+  type HistoryState,
+} from './historyStore';
 
 // ---------------------------------------------------------------------------
 // Action types
@@ -51,7 +64,8 @@ export type AppAction =
   | { type: 'SET_STORAGE_ERROR'; payload: AppError | null }
   | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> }
   | { type: 'RESTORE_BACKUP'; payload: AppState }
-  | { type: 'REFRESH_CUSTOM_FONTS' };
+  | { type: 'REFRESH_CUSTOM_FONTS' }
+  | { type: 'HISTORY_RESTORE'; payload: AppState };
 
 // ---------------------------------------------------------------------------
 // Custom font helpers
@@ -328,8 +342,115 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         darkMode: action.payload.darkMode ?? false,
       };
 
+    case 'HISTORY_RESTORE':
+      // Plain state replacement. Never RESTORE_BACKUP: undo must not force
+      // setupDone or rewrite lastSaved.
+      return { ...action.payload };
+
     default:
       return state;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// History labels
+// ---------------------------------------------------------------------------
+
+/** Actions grouped by a 1000ms typing pause instead of one entry per dispatch. */
+export function isTextAction(action: AppAction): boolean {
+  return (
+    action.type === 'SET_RAW_TEXT' ||
+    action.type === 'SET_FRONT_MATTER' ||
+    action.type === 'SET_CHAPTERS'
+  );
+}
+
+/**
+ * A slider drag / stepper burst rewrites only the trailing value of its label
+ * ("Changed line spacing to 1.7" → "… 1.8"), so the label FAMILY is what
+ * identifies one continuous gesture for coalescing.
+ */
+function labelFamily(label: string): string {
+  const idx = label.lastIndexOf(' to ');
+  return idx === -1 ? label : label.slice(0, idx);
+}
+
+/** Human-readable description of an action. `null` means "do not record". */
+export function labelForAction(action: AppAction, state: AppState): string | null {
+  switch (action.type) {
+    case 'SET_RAW_TEXT':
+      return 'Edited manuscript';
+
+    case 'SET_FRONT_MATTER':
+      return 'Edited book details';
+
+    case 'SET_CHAPTERS':
+      return 'Edited chapters';
+
+    case 'UPDATE_CHAPTER': {
+      const current = state.chapters.find((ch) => ch.id === action.payload.id);
+      const keys = Object.keys(action.payload).filter((key) => key !== 'id');
+      if (
+        current &&
+        keys.length === 1 &&
+        keys[0] === 'title' &&
+        action.payload.title !== current.title
+      ) {
+        return 'Renamed chapter';
+      }
+      return 'Edited chapter';
+    }
+
+    case 'ADD_CHAPTER':
+      return 'Added chapter';
+
+    case 'DELETE_CHAPTER':
+      return 'Deleted chapter';
+
+    case 'REORDER_CHAPTERS':
+      return 'Reordered chapters';
+
+    case 'SET_COVER':
+      return 'Changed cover';
+
+    case 'REMOVE_COVER':
+      return 'Removed cover';
+
+    case 'SET_ACTIVE_THEME': {
+      const name = state.themes.find((t) => t.id === action.payload.id)?.name ?? action.payload.id;
+      return `Switched theme to ${name}`;
+    }
+
+    case 'UPDATE_THEME': {
+      const current = state.themes.find((t) => t.id === action.payload.id);
+      if (current && current.lineSpacing !== action.payload.lineSpacing) {
+        return `Changed line spacing to ${action.payload.lineSpacing}`;
+      }
+      return 'Changed theme';
+    }
+
+    case 'SAVE_CUSTOM_THEME':
+      return 'Saved custom theme';
+
+    case 'DELETE_THEME':
+      return 'Deleted theme';
+
+    case 'ADD_SERIES':
+    case 'UPDATE_SERIES':
+      return 'Edited series';
+
+    case 'ADD_BOOK':
+    case 'UPDATE_BOOK':
+      return 'Edited book';
+
+    case 'SET_DARK_MODE':
+      return 'Toggled dark mode';
+
+    // SET_SETUP_DONE, SET_VIEW_MODE, SET_DEVICE_MODE, SET_ACTIVE_PANEL,
+    // SET_STORAGE_ERROR, LOAD_SAMPLE, RESTORE_BACKUP, REFRESH_CUSTOM_FONTS and
+    // HISTORY_RESTORE are navigation / plumbing: never recorded.
+    default:
+      return null;
   }
 }
 
@@ -365,7 +486,157 @@ interface AppProviderProps {
 }
 
 export function AppProvider({ children }: AppProviderProps) {
-  const [state, dispatch] = useReducer(appReducer, undefined, loadFromStorage);
+  const [state, rawDispatch] = useReducer(appReducer, undefined, loadFromStorage);
+
+  // -------------------------------------------------------------------------
+  // Global history. It lives OUTSIDE AppState (an entry snapshot must never
+  // contain the history itself) and in memory only — the auto-save below keeps
+  // persisting AppState alone; history travels with .dovepress backups.
+  // -------------------------------------------------------------------------
+  const historyRef = useRef<HistoryState>({ past: [], future: [] });
+  const [history, setHistory] = useState<HistoryState>(historyRef.current);
+
+  // The wrapped dispatch is a stable callback, so it reads live state via a ref.
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
+
+  const pendingTextRef = useRef<{ baseState: AppState; hadText: boolean } | null>(null);
+  const textTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // historyRef is the synchronous source of truth: several actions dispatched
+  // in one tick must compose rather than overwrite each other. The functional
+  // setter then hands React exactly that composed value.
+  const commitHistory = useCallback((updater: (current: HistoryState) => HistoryState) => {
+    const next = updater(historyRef.current);
+    historyRef.current = next;
+    setHistory(() => next);
+  }, []);
+
+  const clearTextTimer = useCallback(() => {
+    if (textTimerRef.current !== null) {
+      clearTimeout(textTimerRef.current);
+      textTimerRef.current = null;
+    }
+  }, []);
+
+  /** Close the current typing burst: ONE entry, snapshotted before the burst. */
+  const flushPendingText = useCallback(() => {
+    clearTextTimer();
+    const pending = pendingTextRef.current;
+    if (!pending) return;
+    pendingTextRef.current = null;
+    commitHistory((h) => ({
+      past: pushEntry(
+        h.past,
+        createHistoryEntry(pending.hadText ? 'Edited manuscript' : 'Edited chapters', pending.baseState),
+      ),
+      future: [],
+    }));
+  }, [clearTextTimer, commitHistory]);
+
+  /**
+   * Every panel dispatch flows through here, so the whole app is undoable with
+   * zero panel changes. `rawDispatch` stays internal (undo/redo and the
+   * auto-save error plumbing must never record themselves).
+   */
+  const dispatch = useCallback(
+    (action: AppAction) => {
+      // Whole-library swaps start a fresh history.
+      if (action.type === 'LOAD_SAMPLE' || action.type === 'RESTORE_BACKUP') {
+        clearTextTimer();
+        pendingTextRef.current = null;
+        commitHistory(() => ({ past: [], future: [] }));
+        rawDispatch(action);
+        return;
+      }
+
+      const label = labelForAction(action, stateRef.current);
+
+      // Text: debounced 1000ms typing-pause grouping. SET_RAW_TEXT and
+      // SET_CHAPTERS fire together per keystroke and fold into one entry.
+      if (label !== null && isTextAction(action)) {
+        if (!pendingTextRef.current) {
+          pendingTextRef.current = {
+            baseState: stateRef.current,
+            hadText: action.type !== 'SET_CHAPTERS',
+          };
+        } else if (action.type !== 'SET_CHAPTERS') {
+          pendingTextRef.current.hadText = true;
+        }
+        clearTextTimer();
+        textTimerRef.current = setTimeout(() => {
+          textTimerRef.current = null;
+          flushPendingText();
+        }, 1000);
+        rawDispatch(action); // UI stays live while typing
+        return;
+      }
+
+      // Discrete: snapshot the state BEFORE the action, coalescing bursts.
+      if (label !== null) {
+        flushPendingText();
+        const snapshot = stateRef.current;
+        const now = Date.now();
+        commitHistory((h) => {
+          const top = h.past[h.past.length - 1];
+          if (top && labelFamily(top.label) === labelFamily(label) && now - top.timestamp < 2000) {
+            // Keep the original snapshot + timestamp: one entry per gesture.
+            return { past: [...h.past.slice(0, -1), { ...top, label }], future: [] };
+          }
+          return { past: pushEntry(h.past, createHistoryEntry(label, snapshot)), future: [] };
+        });
+        rawDispatch(action);
+        return;
+      }
+
+      rawDispatch(action);
+    },
+    [clearTextTimer, commitHistory, flushPendingText],
+  );
+
+  const undo = useCallback(() => {
+    flushPendingText();
+    const top = historyRef.current.past[historyRef.current.past.length - 1];
+    if (!top) return;
+    const current = stateRef.current;
+    commitHistory((h) => ({
+      past: h.past.slice(0, -1),
+      // The future entry carries the CURRENT state so redo returns to it.
+      future: pushEntry(h.future, createHistoryEntry(top.label, current)),
+    }));
+    rawDispatch({ type: 'HISTORY_RESTORE', payload: top.state });
+  }, [commitHistory, flushPendingText]);
+
+  const redo = useCallback(() => {
+    const top = historyRef.current.future[historyRef.current.future.length - 1];
+    if (!top) return;
+    const current = stateRef.current;
+    commitHistory((h) => ({
+      past: pushEntry(h.past, createHistoryEntry(top.label, current)),
+      future: h.future.slice(0, -1),
+    }));
+    rawDispatch({ type: 'HISTORY_RESTORE', payload: top.state });
+  }, [commitHistory]);
+
+  const restoreHistory = useCallback(
+    (entries: HistoryEntry[]) => {
+      commitHistory(() => ({ past: entries.slice(-HISTORY_MAX), future: [] }));
+    },
+    [commitHistory],
+  );
+
+  const historyValue = useMemo(
+    () => ({
+      past: history.past,
+      future: history.future,
+      canUndo: history.past.length > 0,
+      canRedo: history.future.length > 0,
+      undo,
+      redo,
+      restoreHistory,
+    }),
+    [history, undo, redo, restoreHistory],
+  );
 
   // Sync dark mode to the document root. This drives app-interface styling only;
   // the book interior keeps the author's theme.backgroundColor / theme.textColor.
@@ -374,21 +645,31 @@ export function AppProvider({ children }: AppProviderProps) {
     document.documentElement.style.colorScheme = state.darkMode ? 'dark' : 'light';
   }, [state.darkMode]);
 
-  // Auto-save on every state change
+  // Auto-save on every state change (RAW dispatch: plumbing is never recorded).
   useEffect(() => {
     const error = saveToStorage({ ...state, lastSaved: Date.now() });
     if (error && state.storageError?.code !== error.code) {
-      dispatch({ type: 'SET_STORAGE_ERROR', payload: error });
+      rawDispatch({ type: 'SET_STORAGE_ERROR', payload: error });
     } else if (!error && state.storageError) {
-      dispatch({ type: 'SET_STORAGE_ERROR', payload: null });
+      rawDispatch({ type: 'SET_STORAGE_ERROR', payload: null });
     }
   }, [state]);
 
+  // Publish the live stack for backup call sites that cannot reach the hook.
+  useEffect(() => {
+    setActiveHistorySnapshot(history.past);
+  }, [history.past]);
+
+  // A pending typing burst must never fire after the provider is gone.
+  useEffect(() => () => clearTextTimer(), [clearTextTimer]);
+
   return (
-    <AppContext.Provider value={state}>
-      <AppDispatchContext.Provider value={dispatch}>
-        {children}
-      </AppDispatchContext.Provider>
-    </AppContext.Provider>
+    <HistoryContext.Provider value={historyValue}>
+      <AppContext.Provider value={state}>
+        <AppDispatchContext.Provider value={dispatch}>
+          {children}
+        </AppDispatchContext.Provider>
+      </AppContext.Provider>
+    </HistoryContext.Provider>
   );
 }
