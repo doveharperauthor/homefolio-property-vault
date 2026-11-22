@@ -47,6 +47,7 @@ export type AppAction =
   | { type: 'ADD_BOOK'; payload: BookSettings }
   | { type: 'UPDATE_BOOK'; payload: Partial<BookSettings> & { id: string } }
   | { type: 'SET_SETUP_DONE'; payload: boolean }
+  | { type: 'SET_DARK_MODE'; payload: boolean }
   | { type: 'SET_STORAGE_ERROR'; payload: AppError | null }
   | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> }
   | { type: 'RESTORE_BACKUP'; payload: AppState }
@@ -115,6 +116,7 @@ const DEFAULT_STATE: AppState = {
   isSaving: false,
   lastSaved: 0,
   storageError: null,
+  darkMode: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -136,6 +138,8 @@ function loadFromStorage(): AppState {
         ...DEFAULT_STATE,
         ...parsed,
         themes: [...missingBuiltIns, ...parsed.themes.filter((t) => !builtInIds.has(t.id) || storedIds.has(t.id))],
+        // Older saves have no darkMode field — normalize to light mode, never undefined.
+        darkMode: parsed.darkMode ?? false,
       };
     }
   } catch (err) {
@@ -293,11 +297,20 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'SET_STORAGE_ERROR':
       return { ...state, storageError: action.payload };
 
+    case 'SET_DARK_MODE':
+      return { ...state, darkMode: action.payload };
+
     case 'LOAD_SAMPLE':
       return { ...state, ...action.payload };
 
     case 'RESTORE_BACKUP':
-      return { ...action.payload, setupDone: true, lastSaved: Date.now() };
+      return {
+        ...action.payload,
+        setupDone: true,
+        lastSaved: Date.now(),
+        // Legacy backups predate dark mode — restore them in light mode.
+        darkMode: action.payload.darkMode ?? false,
+      };
 
     default:
       return state;
@@ -337,6 +350,13 @@ interface AppProviderProps {
 
 export function AppProvider({ children }: AppProviderProps) {
   const [state, dispatch] = useReducer(appReducer, undefined, loadFromStorage);
+
+  // Sync dark mode to the document root. This drives app-interface styling only;
+  // the book interior keeps the author's theme.backgroundColor / theme.textColor.
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', state.darkMode === true);
+    document.documentElement.style.colorScheme = state.darkMode ? 'dark' : 'light';
+  }, [state.darkMode]);
 
   // Auto-save on every state change
   useEffect(() => {

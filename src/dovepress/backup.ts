@@ -170,5 +170,7 @@ export function parseProjectBackupFile(fileContent: string): DovePressBackupFile
 
 /** Parse + validate a backup file, returning the stored AppState. */
 export function parseProjectBackup(fileContent: string): AppState {
-  return parseProjectBackupFile(fileContent).state;
+  const { state } = parseProjectBackupFile(fileContent);
+  // Backups exported before dark mode existed have no darkMode field: light mode.
+  return { ...state, darkMode: state.darkMode ?? false };
 }

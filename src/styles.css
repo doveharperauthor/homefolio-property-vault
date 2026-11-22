@@ -21,8 +21,10 @@
  * The @theme inline block maps CSS custom properties to Tailwind utility
  * classes (e.g. --color-primary -> bg-primary, text-primary).
  *
- * The :root and .dark blocks define the actual values. Both are identical:
- * Space Dog has a single black/white appearance.
+ * The :root and .dark blocks define the actual values. .dark inverts the app
+ * chrome only (white on black; muted = white at 60% opacity). The book interior
+ * preview and PDF/EPUB export always follow the author's book theme, never
+ * these tokens.
  *
  * Book interior theming (drop caps, ornaments, design-page sizing) lives in the
  * components layer at the bottom and is intentionally untouched.
@@ -117,38 +119,38 @@
 
 .dark {
   --radius: 0px;
-  --background: #FFFFFF;
-  --foreground: #000000;
-  --card: #FFFFFF;
-  --card-foreground: #000000;
-  --popover: #FFFFFF;
-  --popover-foreground: #000000;
-  --primary: #000000;
-  --primary-foreground: #FFFFFF;
-  --secondary: #FFFFFF;
-  --secondary-foreground: #000000;
-  --muted: #FFFFFF;
-  --muted-foreground: rgba(0, 0, 0, 0.6);
-  --accent: #FFFFFF;
-  --accent-foreground: #000000;
-  --destructive: #000000;
-  --destructive-foreground: #FFFFFF;
-  --border: #000000;
+  --background: #000000;
+  --foreground: #FFFFFF;
+  --card: #000000;
+  --card-foreground: #FFFFFF;
+  --popover: #000000;
+  --popover-foreground: #FFFFFF;
+  --primary: #FFFFFF;
+  --primary-foreground: #000000;
+  --secondary: #000000;
+  --secondary-foreground: #FFFFFF;
+  --muted: #000000;
+  --muted-foreground: rgba(255, 255, 255, 0.6);
+  --accent: #000000;
+  --accent-foreground: #FFFFFF;
+  --destructive: #FFFFFF;
+  --destructive-foreground: #000000;
+  --border: #FFFFFF;
   --input: #000000;
-  --ring: #000000;
-  --chart-1: #000000;
-  --chart-2: #000000;
-  --chart-3: #000000;
-  --chart-4: #000000;
-  --chart-5: #000000;
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #000000;
-  --sidebar-primary: #000000;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #FFFFFF;
-  --sidebar-accent-foreground: #000000;
-  --sidebar-border: #000000;
-  --sidebar-ring: #000000;
+  --ring: #FFFFFF;
+  --chart-1: #FFFFFF;
+  --chart-2: #FFFFFF;
+  --chart-3: #FFFFFF;
+  --chart-4: #FFFFFF;
+  --chart-5: #FFFFFF;
+  --sidebar: #000000;
+  --sidebar-foreground: #FFFFFF;
+  --sidebar-primary: #FFFFFF;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #000000;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #FFFFFF;
+  --sidebar-ring: #FFFFFF;
 }
 
 @layer base {
@@ -174,6 +176,16 @@
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.5;
+  }
+
+  html.dark {
+    background-color: #000000;
+    color: #FFFFFF;
+  }
+
+  html.dark body {
+    background-color: #000000;
+    color: #FFFFFF;
   }
 
   ::selection {
@@ -291,4 +303,14 @@
   @media (max-width: 639px) { .design-page { min-height: 400px; max-height: 550px; } }
   .chapter-ornate-heading { text-align: center; position: relative; }
   .chapter-ornate-heading::before, .chapter-ornate-heading::after { content: '\2014\2014 \2726 \2014\2014'; display: block; font-size: 0.75em; letter-spacing: 0.2em; color: #8b7355; margin: 0.5em 0; }
+}
+
+/*
+ * App chrome only: forces the surrounding shell to black/white in dark mode even
+ * when a component hardcodes light inline styles. Never apply this class to the
+ * book interior preview or export output — those honor the author's book theme.
+ */
+.dark .app-chrome {
+  background-color: #000000 !important;
+  color: #FFFFFF !important;
 }
