@@ -41,7 +41,8 @@ jobs:
             -target App \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build/DerivedData \
+            SYMROOT=build/Products \
+            OBJROOT=build/Intermediates \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
@@ -49,7 +50,7 @@ jobs:
       - name: Package Unsigned IPA for SideStore / LiveContainer
         run: |
           mkdir -p build/Payload
-          cp -r build/DerivedData/Build/Products/Release-iphoneos/App.app build/Payload/
+          cp -r build/Products/Release-iphoneos/App.app build/Payload/
           cd build
           zip -r -y DovePress-unsigned.ipa Payload
           cd ..
