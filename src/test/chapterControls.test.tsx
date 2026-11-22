@@ -102,26 +102,27 @@ describe('ChaptersPanel — word counts', () => {
   ];
 
   cases.forEach(({ content, count }) => {
-    it(`shows Words: ${count}`, () => {
+    const chip = `${count}w · ${Math.max(1, Math.ceil(count / 250))}m`;
+    it(`shows chip ${chip}`, () => {
       seed([{ id: 'c1', title: 'Chapter One', content, order: 0 }]);
       renderPanel();
-      expect(screen.getByText(`Words: ${count}`)).toBeTruthy();
+      expect(screen.getByText(chip)).toBeTruthy();
     });
   });
 });
 
 describe('ChaptersPanel — reading time', () => {
   const cases = [
-    { count: 0, label: 'Less than 1 min read' },
-    { count: 1, label: '1 min read' },
-    { count: 250, label: '1 min read' },
-    { count: 251, label: '2 min read' },
-    { count: 500, label: '2 min read' },
-    { count: 501, label: '3 min read' },
+    { count: 0, minutes: 1 },
+    { count: 1, minutes: 1 },
+    { count: 250, minutes: 1 },
+    { count: 251, minutes: 2 },
+    { count: 500, minutes: 2 },
+    { count: 501, minutes: 3 },
   ];
 
-  cases.forEach(({ count, label }) => {
-    it(`shows "${label}" for ${count} words`, () => {
+  cases.forEach(({ count, minutes }) => {
+    it(`shows "${minutes}m" read time in the chip for ${count} words`, () => {
       seed([
         {
           id: 'c1',
@@ -131,7 +132,7 @@ describe('ChaptersPanel — reading time', () => {
         },
       ]);
       renderPanel();
-      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText(`${count}w · ${minutes}m`)).toBeTruthy();
     });
   });
 });
