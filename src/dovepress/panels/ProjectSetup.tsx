@@ -533,6 +533,17 @@ export default function ProjectSetup() {
               <CopyrightWizardModal onClose={() => setShowCopyrightWizard(false)} />
             )}
             <button
+              type="button"
+              onClick={() =>
+                void import('../mobileLogger').then((module) =>
+                  module.exportNativeDiagnosticReport(),
+                )
+              }
+              className={buttonWhite}
+            >
+              [EXPORT DIAGNOSTIC LOGS]
+            </button>
+            <button
               onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: true })}
               className={buttonBlack}
             >

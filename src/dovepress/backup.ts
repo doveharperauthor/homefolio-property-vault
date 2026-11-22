@@ -82,7 +82,7 @@ export async function exportProjectBackup(state: AppState): Promise<void> {
   }
   const blob = new Blob([json], { type: 'application/json' });
   const slug = slugify(state.frontMatter.title || 'dovepress-library');
-  downloadBlob(blob, `${slug}-${Date.now()}.dovepress`);
+  await downloadBlob(blob, `${slug}-${Date.now()}.dovepress`);
 }
 
 /** Chunked base64 decode — mirrors the chunked encoder in export.ts. */

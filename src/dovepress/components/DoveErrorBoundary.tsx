@@ -54,6 +54,22 @@ export class DoveErrorBoundary extends React.Component<Props, State> {
     }
   }
 
+  private handleNativeDiagnostics = (): void => {
+    try {
+      void import('../mobileLogger')
+        .then((module) => module.exportNativeDiagnosticReport())
+        .catch((err: unknown) => {
+          logger.error('APP', 'Native diagnostic export failed in error boundary', {
+            error: err instanceof Error ? err.message : String(err),
+          })
+        })
+    } catch (err) {
+      logger.error('APP', 'Native diagnostic export failed in error boundary', {
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+
   private handleDiagnostics = (): void => {
     try {
       logger.downloadDiagnosticReport(this.props.state)
@@ -99,6 +115,14 @@ export class DoveErrorBoundary extends React.Component<Props, State> {
               className={SECONDARY_BUTTON}
             >
               Download Diagnostic Report
+            </button>
+
+            <button
+              type="button"
+              onClick={this.handleNativeDiagnostics}
+              className={SECONDARY_BUTTON}
+            >
+              [EXPORT DIAGNOSTIC LOGS]
             </button>
           </div>
         </div>

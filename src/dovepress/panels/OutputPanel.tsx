@@ -54,7 +54,7 @@ export default function OutputPanel() {
       const blob = await buildBatchSeriesZip(state, (done, total) =>
         setStatus('Exporting book ' + done + ' of ' + total + '…'),
       );
-      downloadBlob(blob, slugify(series.name) + '-series.zip');
+      await downloadBlob(blob, slugify(series.name) + '-series.zip');
       setStatus('Series exported — ' + seriesBooks.length + ' books.');
       setExported(true);
     } catch (e) {
@@ -87,7 +87,7 @@ export default function OutputPanel() {
   async function handleEpub() {
     await run(async () => {
       const blob = await buildEpub(state);
-      downloadBlob(blob, fileBase + '.epub');
+      await downloadBlob(blob, fileBase + '.epub');
       setExported(true);
     }, 'Building EPUB', 'EPUB');
   }
@@ -95,7 +95,7 @@ export default function OutputPanel() {
   async function handlePdf() {
     await run(async () => {
       const result = await buildPdf(state, trim);
-      downloadBlob(result.blob, fileBase + '.pdf');
+      await downloadBlob(result.blob, fileBase + '.pdf');
       setExported(true);
       setPreflight(runPreflightInspection(state, result.pageCount));
       if (result.warnings.length) {
@@ -126,7 +126,7 @@ export default function OutputPanel() {
   async function handleProjectExport() {
     await run(async () => {
       const blob = await buildProjectZip(state);
-      downloadBlob(blob, fileBase + '-dovepress-project.zip');
+      await downloadBlob(blob, fileBase + '-dovepress-project.zip');
     }, 'Saving project backup', 'BACKUP');
   }
 

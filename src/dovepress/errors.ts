@@ -148,6 +148,18 @@ export function ERR_EXPORT_EPUB_FOLDER(): AppError {
 }
 
 /** Batch series export preconditions failed (no series, or fewer than two books). */
+/** The iOS share sheet could not be opened for an EPUB/PDF export. */
+export function ERR_IOS_SHARE_FAILED(filename: string): AppError {
+  return new AppError(
+    'ERR_IOS_SHARE_FAILED',
+    'iOS share sheet failed',
+    `DovePress could not open the iOS share sheet for "${filename}".`,
+    'In the share sheet, choose Files to save the book, or AirDrop it to your Mac. If the share sheet never opens, try the export again from the Export tab.',
+    'IOS_BRIDGE',
+    'recoverable',
+  );
+}
+
 export function ERR_EXPORT_SERIES(message: string): AppError {
   return new AppError(
     'ERR_EXPORT_SERIES',

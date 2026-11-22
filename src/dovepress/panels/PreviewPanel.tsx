@@ -589,7 +589,7 @@ export default function PreviewPanel() {
           onClick={async () => {
             try {
               const blob = await buildEpub(state);
-              downloadBlob(blob, slugify(state.frontMatter.title || 'book') + '.epub');
+              await downloadBlob(blob, slugify(state.frontMatter.title || 'book') + '.epub');
               showToast('EPUB exported.');
             } catch (e) {
               showToast('EPUB export failed: ' + (e as Error).message);
@@ -603,7 +603,7 @@ export default function PreviewPanel() {
           onClick={async () => {
             try {
               const result = await buildPdf(state, '6x9');
-              downloadBlob(result.blob, slugify(state.frontMatter.title || 'book') + '.pdf');
+              await downloadBlob(result.blob, slugify(state.frontMatter.title || 'book') + '.pdf');
               showToast('PDF exported — ' + result.pageCount + ' pages.');
             } catch (e) {
               showToast('PDF export failed: ' + (e as Error).message);

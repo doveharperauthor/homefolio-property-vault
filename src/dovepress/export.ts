@@ -1717,7 +1717,70 @@ async function renderFullPdf(
 // Download helper + project zip (backup)
 // ---------------------------------------------------------------------------
 
-export function downloadBlob(blob: Blob, filename: string): void {
+/**
+ * Hand a finished export to the user.
+ *
+ * Web: unchanged DOM-anchor download.
+ * Native iOS: write the blob into the app cache and open the share sheet.
+ * Every Capacitor module is loaded lazily *inside* the native guard so the
+ * web bundle never touches native code, and so this module never risks a
+ * duplicate top-level import of `./logger` / `./errors`.
+ */
+export async function downloadBlob(blob: Blob, filename: string): Promise<void> {
+  const { Capacitor } = await import('@capacitor/core');
+
+  if (Capacitor.isNativePlatform()) {
+    const { logger } = await import('./logger');
+    try {
+      const { Filesystem, Directory } = await import('@capacitor/filesystem');
+      const { Share } = await import('@capacitor/share');
+
+      // Blob -> base64 via FileReader: works in jsdom (no Blob.arrayBuffer
+      // there) and in WKWebView. Strip the `data:*;base64,` prefix.
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = reader.result;
+          if (typeof result !== 'string') {
+            reject(new Error('Could not read the export file.'));
+            return;
+          }
+          const comma = result.indexOf(',');
+          resolve(comma >= 0 ? result.slice(comma + 1) : result);
+        };
+        reader.onerror = () => {
+          reject(reader.error ?? new Error('Could not read the export file.'));
+        };
+        reader.readAsDataURL(blob);
+      });
+
+      await Filesystem.writeFile({
+        path: filename,
+        directory: Directory.Cache,
+        data: base64,
+      });
+      const uri = await Filesystem.getUri({
+        path: filename,
+        directory: Directory.Cache,
+      });
+      await Share.share({
+        title: filename,
+        url: uri.uri,
+        dialogTitle: 'Share your book',
+      });
+    } catch {
+      // No DOM download exists on iOS — surface a recoverable AppError instead.
+      const { ERR_IOS_SHARE_FAILED } = await import('./errors');
+      throw ERR_IOS_SHARE_FAILED(filename);
+    }
+    try {
+      logger.info('IOS_BRIDGE', 'Shared export via iOS share sheet', { filename });
+    } catch {
+      // Logging must never break an otherwise successful export.
+    }
+    return;
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

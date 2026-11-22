@@ -11,7 +11,9 @@ export type LogSubsystem =
   | 'STORAGE'
   | 'BACKUP'
   | 'FONTS'
-  | 'APP';
+  | 'APP'
+  | 'IOS_BRIDGE'
+  | 'NATIVE_CRASH';
 
 export interface LogErrorInfo {
   name: string;

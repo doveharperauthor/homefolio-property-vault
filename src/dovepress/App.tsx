@@ -93,7 +93,7 @@ function AppContent(): React.ReactElement {
       {/* Phone-first single column, max 480px centered on desktop */}
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[480px] flex-col bg-white dark:bg-black">
         {/* Top navigation bar */}
-        <header className="sticky top-0 z-30 border-b border-black bg-white dark:border-white dark:bg-black">
+        <header className="sticky top-0 z-30 border-b border-black bg-white dark:border-white dark:bg-black safe-top">
           <div className="flex items-center justify-between gap-2 px-4 py-3">
             {/* Logo */}
             <button
@@ -160,7 +160,7 @@ function AppContent(): React.ReactElement {
         </header>
 
         {/* Main content */}
-        <main className="flex-1 min-h-0 overflow-y-auto bg-white overscroll-contain dark:bg-black">
+        <main className="flex-1 min-h-0 overflow-y-auto bg-white overscroll-contain dark:bg-black safe-bottom">
           <Suspense fallback={<PanelFallback />}>
             {activePanel === 'manuscript' && <ManuscriptPanel />}
             {activePanel === 'chapters' && <ChaptersPanel />}
