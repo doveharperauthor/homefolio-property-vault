@@ -71,6 +71,15 @@ function AppContent(): React.ReactElement {
   const series = activeSeries(state)
   const book = state.books.find((b) => b.id === state.activeBookId)
 
+  // Persistent status rail figures (same word-count rule as the panels)
+  const chapterCount = state.chapters.length
+  const totalWords = state.chapters.reduce((sum, chapter) => {
+    const text = chapter.content.trim()
+    return sum + (text ? text.split(/\s+/).length : 0)
+  }, 0)
+  const activeThemeName =
+    state.themes.find((t) => t.id === state.activeThemeId)?.name ?? 'Unknown'
+
   if (!state.setupDone) {
     return (
       <Suspense fallback={<PanelFallback />}>
@@ -121,6 +130,33 @@ function AppContent(): React.ReactElement {
               </button>
             ))}
           </nav>
+
+          {/* Persistent panel status rail */}
+          <div
+            role="status"
+            aria-live="off"
+            className="border-b border-black dark:border-white bg-[#F4F4F4] dark:bg-[#111111] px-4 py-1.5 flex items-center justify-between text-[12px] font-mono leading-none"
+          >
+            <span className="min-w-0 truncate">
+              {chapterCount} CHAPTERS · {totalWords.toLocaleString()} WORDS
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              <span className="max-w-[140px] truncate">{activeThemeName}</span>
+              {chapterCount > 0 ? (
+                <span
+                  className="inline-block h-2.5 w-2.5 shrink-0 bg-[#008000]"
+                  aria-label="Ready"
+                  title="Ready"
+                />
+              ) : (
+                <span
+                  className="inline-block h-2.5 w-2.5 shrink-0 bg-amber-600"
+                  aria-label="No chapters yet"
+                  title="No chapters yet"
+                />
+              )}
+            </span>
+          </div>
         </header>
 
         {/* Main content */}
