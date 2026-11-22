@@ -1,7 +1,7 @@
 export type ActivePanel = 'manuscript' | 'chapters' | 'themes' | 'cover' | 'series' | 'preview' | 'frontmatter' | 'export';
 
 export type ViewMode = 'spread' | 'scroll';
-export type DeviceMode = 'phone' | 'tablet' | 'kindle' | 'print';
+export type DeviceMode = 'phone' | 'tablet' | 'kindle' | 'print' | 'print55';
 
 export interface FrontMatter {
   title: string;

@@ -1,0 +1,321 @@
+/**
+ * Phase 3 — fullscreen proofing mode + Print 5.5x8.5 device mode.
+ *
+ * REAL App + REAL AppProvider + REAL panels + REAL reducer. Nothing internal is
+ * mocked. The only external boundary stubbed is IndexedDB (`fake-indexeddb/auto`),
+ * exactly as in mobileLayoutAndScrolling.test.tsx. State is seeded into
+ * localStorage so the workspace mounts with known, valid values.
+ *
+ * jsdom viewport: window.innerWidth = 1024, window.innerHeight = 768.
+ *   availW = 992, availH = 628.
+ *   tablet + spread => naturalW 1536 => scale 992/1536 = 0.6458…
+ *   phone (auto height) => naturalW 390 => scale 1.
+ *
+ * ── Rule-5 self-audit (what breaks if the feature logic is removed) ──────────
+ * 1. "opens/closes overlay": delete the [⛶ FULLSCREEN PROOFING] button or the
+ *    `fullscreen &&` conditional and getByRole('button', /fullscreen proofing/)
+ *    / requireOverlay() throws. Delete the exit button's onClick and the final
+ *    expect(overlayEl()).toBeNull() fails. Wrong stacking/size classes fail the
+ *    className assertions.
+ * 2. "Escape": delete the keydown useEffect and the overlay survives Escape →
+ *    the last assertion fails. Close on ANY key (no `e.key === 'Escape'` guard)
+ *    and the 'a'/'Enter' assertions fail.
+ * 3. "top bar": drop renderDeviceButtons/renderViewButtons from the top bar and
+ *    the within(overlay) queries throw. If the top bar dispatched nothing (or a
+ *    private copy of device state), the post-exit Width/Height readout would
+ *    still say 390px/auto instead of 396px/612px.
+ * 4. "print55": remove print55 from DEVICE_DIMS/DEVICE_LABELS and the button
+ *    query throws; keep supportsSpreads false and the readout is 396px (not
+ *    792px) and chapter two's body text never renders → both assertions fail.
+ *    Restoring the old 'Print page' label fails the not.toContain assertion.
+ * 5. "page nav": if the top bar's Next did not share safeIndex/setPageIndex,
+ *    chapter two's text would never appear (and chapter one's would remain).
+ * 6. "scaling": remove the scale computation/wrapper and the
+ *    [data-testid="fullscreen-frame-scale"] query throws; hard-code scale 1 and
+ *    the /scale\(0\.\d+\)/ assertion fails; never recompute on device change and
+ *    the phone step still reports 0.6458… instead of scale(1).
+ * 7. "normal panel": if the overlay were CSS-hidden instead of conditionally
+ *    rendered, queryByRole('dialog') would be non-null while closed. If the
+ *    refactor broke the normal controls, the Kindle readout (600px/800px) and
+ *    the page-select navigation assertions fail.
+ *
+ * ── 'Print page' sweep ──────────────────────────────────────────────────────
+ * The old label existed only in PreviewPanel.tsx; no existing test asserted it,
+ * so no existing test needed updating (assertion 4 now guards the rename).
+ */
+import 'fake-indexeddb/auto';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { render, cleanup, fireEvent, waitFor, screen, within } from '@testing-library/react';
+import App from '../dovepress/App';
+import { DEFAULT_THEMES } from '../dovepress/themes';
+import type { AppState } from '../dovepress/types';
+
+const STORAGE_KEY = 'dovepress-state';
+
+const CH1_TITLE = 'Dawn Sails';
+const CH2_TITLE = 'Storm Passed';
+const CH1_TEXT = 'the harbor bells rang at dawn';
+const CH2_TEXT = 'by dusk the storm had passed';
+
+function makeState(overrides: Partial<AppState> = {}): AppState {
+  // Deterministic reading sequence: no recto-only chapter starts, so the item
+  // after chapter one is chapter two.
+  const themes = DEFAULT_THEMES.map((t) =>
+    t.id === 'modern-minimal' ? { ...t, rectoChapterStarts: false } : t,
+  );
+
+  return {
+    frontMatter: {
+      title: 'The Harbor Bells',
+      author: 'Mira Vale',
+      penName: 'M. Vale',
+      dedication: 'For the keepers of small lights.',
+      copyrightText: 'Copyright 2024 Mira Vale. All rights reserved.',
+      aboutAuthor: 'Mira Vale writes short books about the sea.',
+    },
+    chapters: [
+      {
+        id: 'chapter-one',
+        title: CH1_TITLE,
+        content: 'The harbor bells rang at dawn and Mira counted the sails on the grey water.',
+        order: 0,
+      },
+      {
+        id: 'chapter-two',
+        title: CH2_TITLE,
+        content: 'By dusk the storm had passed and the little town smelled of salt and warm bread.',
+        order: 1,
+      },
+    ],
+    cover: null,
+    series: [],
+    themes,
+    activeThemeId: 'modern-minimal',
+    books: [
+      {
+        id: 'book-one',
+        title: 'The Harbor Bells',
+        seriesId: null,
+        seriesPosition: null,
+        themeOverride: null,
+        dropCapsOverride: null,
+        bodyFontOverride: null,
+        headingFontOverride: null,
+        sceneBreakOrnamentOverride: null,
+      },
+    ],
+    activeBookId: 'book-one',
+    viewMode: 'scroll',
+    deviceMode: 'phone',
+    activePanel: 'preview',
+    rawText: '',
+    isSaving: false,
+    lastSaved: 0,
+    setupDone: true,
+    ...overrides,
+  } as AppState;
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+function normalize(text: string | null): string {
+  return (text ?? '').replace(/\s+/g, ' ').toLowerCase();
+}
+
+function bodyText(): string {
+  return normalize(document.body.textContent);
+}
+
+function panelRoot(): HTMLElement {
+  const heading = screen.getByRole('heading', { name: 'Preview' });
+  const root = heading.parentElement;
+  if (!root) throw new Error('preview panel root was not rendered');
+  return root;
+}
+
+function overlayEl(): HTMLElement | null {
+  return screen.queryByRole('dialog', { name: /fullscreen proofing/i });
+}
+
+function requireOverlay(): HTMLElement {
+  const el = overlayEl();
+  if (!el) throw new Error('fullscreen proofing overlay was not rendered');
+  return el;
+}
+
+function scaledFrame(): HTMLElement {
+  const el = requireOverlay().querySelector<HTMLElement>('[data-testid="fullscreen-frame-scale"]');
+  if (!el) throw new Error('scaled proofing frame wrapper was not rendered');
+  return el;
+}
+
+async function openPreviewTab(): Promise<void> {
+  await waitFor(() => {
+    if (screen.queryByRole('heading', { name: 'Preview' })) return;
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="tab"], button'),
+    );
+    const tab = nodes.find((n) => /\bpreview\b/.test(normalize(n.textContent)));
+    if (!tab) throw new Error('Preview tab not found');
+    fireEvent.click(tab);
+  });
+  await waitFor(() => {
+    if (!screen.queryByRole('heading', { name: 'Preview' })) {
+      throw new Error('Preview panel not ready');
+    }
+    if (!bodyText().includes('width:')) throw new Error('Preview readout not ready');
+  });
+}
+
+async function mountWorkspace(overrides: Partial<AppState> = {}): Promise<void> {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(makeState(overrides)));
+  render(<App />);
+  await openPreviewTab();
+}
+
+function openFullscreen(): HTMLElement {
+  fireEvent.click(screen.getByRole('button', { name: /fullscreen proofing/i }));
+  return requireOverlay();
+}
+
+function selectPage(title: string): void {
+  const select = within(panelRoot()).getByRole('combobox') as HTMLSelectElement;
+  const option = Array.from(select.options).find(
+    (o) => normalize(o.textContent) === normalize(title),
+  );
+  if (!option) throw new Error(`page option not found: ${title}`);
+  fireEvent.change(select, { target: { value: option.value } });
+}
+
+/* -------------------------------------------------------------------- suite */
+
+describe('Phase 3 — fullscreen proofing', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
+
+  it('1. opens a fixed, full-viewport, z-9999 black overlay and closes via the exit button', async () => {
+    await mountWorkspace();
+
+    const button = screen.getByRole('button', { name: /fullscreen proofing/i });
+    expect(normalize(button.textContent)).toBe('[⛶ fullscreen proofing]');
+
+    fireEvent.click(button);
+    const overlay = requireOverlay();
+    expect(overlay.className).toContain('fixed');
+    expect(overlay.className).toContain('inset-0');
+    expect(overlay.className).toContain('z-[9999]');
+    expect(overlay.className).toContain('bg-black');
+
+    const exit = within(overlay).getByRole('button', { name: 'Exit fullscreen' });
+    expect(normalize(exit.textContent)).toContain('[✕ exit fullscreen (esc)]');
+
+    fireEvent.click(exit);
+    expect(overlayEl()).toBeNull();
+  });
+
+  it('2. Escape closes fullscreen; other keys do not', async () => {
+    await mountWorkspace();
+    openFullscreen();
+
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(overlayEl()).not.toBeNull();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(overlayEl()).not.toBeNull();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(overlayEl()).toBeNull();
+  });
+
+  it('3. top bar carries all five devices + both view toggles and drives the shared device state', async () => {
+    await mountWorkspace();
+    const overlay = openFullscreen();
+
+    for (const label of ['Phone', 'Tablet', 'Kindle', 'Print 6x9', 'Print 5.5x8.5']) {
+      expect(within(overlay).getByRole('button', { name: label })).toBeTruthy();
+    }
+    expect(within(overlay).getByRole('button', { name: 'Book spread' })).toBeTruthy();
+    expect(within(overlay).getByRole('button', { name: 'Single scroll' })).toBeTruthy();
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Print 5.5x8.5' }));
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Exit fullscreen' }));
+
+    expect(overlayEl()).toBeNull();
+    expect(bodyText()).toContain('width: 396px');
+    expect(bodyText()).toContain('height: 612px');
+  });
+
+  it('4. Print 5.5x8.5 exists, Print page is gone, and print55 renders a two-page spread', async () => {
+    await mountWorkspace();
+    const panel = panelRoot();
+
+    expect(within(panel).getByRole('button', { name: 'Print 5.5x8.5' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Print 6x9' })).toBeTruthy();
+    expect(bodyText()).not.toContain('print page');
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Book spread' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Print 5.5x8.5' }));
+    expect(bodyText()).toContain('width: 792px');
+
+    selectPage(CH1_TITLE);
+
+    // Left page = chapter one, right page = the NEXT sequence item.
+    expect(bodyText()).toContain(CH1_TEXT);
+    expect(bodyText()).toContain(CH2_TEXT);
+  });
+
+  it('5. the fullscreen page controls advance the same page index as the panel', async () => {
+    await mountWorkspace({ deviceMode: 'kindle', viewMode: 'scroll' });
+
+    selectPage(CH1_TITLE);
+    expect(bodyText()).toContain(CH1_TEXT);
+    expect(bodyText()).not.toContain(CH2_TEXT);
+
+    const overlay = openFullscreen();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Next' }));
+
+    expect(bodyText()).toContain(CH2_TEXT);
+    expect(bodyText()).not.toContain(CH1_TEXT);
+  });
+
+  it('6. scales an oversized spread down and leaves a phone-sized frame at scale 1', async () => {
+    await mountWorkspace();
+    const panel = panelRoot();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Book spread' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Tablet' }));
+    expect(bodyText()).toContain('width: 1536px');
+
+    const overlay = openFullscreen();
+    expect(scaledFrame().style.transform).toMatch(/scale\(0\.\d+\)/);
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Phone' }));
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Single scroll' }));
+
+    const transform = scaledFrame().style.transform;
+    expect(transform === 'scale(1)' || transform === '').toBe(true);
+  });
+
+  it('7. with fullscreen closed the overlay is absent and the normal controls still work', async () => {
+    await mountWorkspace();
+    expect(overlayEl()).toBeNull();
+
+    const panel = panelRoot();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Kindle' }));
+    expect(bodyText()).toContain('width: 600px');
+    expect(bodyText()).toContain('height: 800px');
+
+    // Kindle has no spreads — view toggle still works, width stays 600.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Book spread' }));
+    expect(bodyText()).toContain('width: 600px');
+
+    selectPage(CH2_TITLE);
+    expect(bodyText()).toContain(CH2_TEXT);
+    expect(overlayEl()).toBeNull();
+  });
+});

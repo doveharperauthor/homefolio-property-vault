@@ -1,4 +1,3 @@
-// @ts-nocheck -- imported DovePress code; type-clean under its original tsconfig, not the template strict flags.
 import React, { useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
@@ -21,13 +20,15 @@ const DEVICE_DIMS: Record<DeviceMode, DeviceDimensions> = {
   tablet: { width: 768, height: 'auto', supportsSpreads: true },
   kindle: { width: 600, height: 800, supportsSpreads: false },
   print: { width: 432, height: 648, supportsSpreads: true },
+  print55: { width: 396, height: 612, supportsSpreads: true },
 };
 
 const DEVICE_LABELS: Record<DeviceMode, string> = {
   phone: 'Phone',
   tablet: 'Tablet',
   kindle: 'Kindle',
-  print: 'Print page',
+  print: 'Print 6x9',
+  print55: 'Print 5.5x8.5',
 };
 
 // ── Chapter content renderer ──────────────────────────────────────────────────
@@ -37,8 +38,8 @@ interface ChapterRendererProps {
   title: string;
   theme: ThemeSettings;
   viewMode: ViewMode;
-  epigraph?: string;
-  subtitle?: string;
+  epigraph?: string | undefined;
+  subtitle?: string | undefined;
 }
 
 function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNode {
@@ -47,7 +48,7 @@ function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNod
   let paraIndex = 0;
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
+    const line = (lines[i] ?? '').trim();
     if (!line) continue;
 
     if (isSceneBreakLine(line)) {
@@ -95,7 +96,6 @@ function ChapterRenderer({
   title,
   theme,
   index,
-  viewMode: _viewMode,
   epigraph,
   subtitle,
 }: ChapterRendererProps & { index: number }) {
@@ -223,6 +223,7 @@ function renderSequenceItem(
     );
   }
 
+  if (item.kind !== 'matter' || !item.page) return null;
   const page = item.page;
 
   if (page.kind === 'copyright') {
@@ -302,6 +303,8 @@ export default function PreviewPanel() {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const [toast, setToast] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [scale, setScale] = useState(1);
 
   const viewMode = state.viewMode;
   const deviceMode = state.deviceMode;
@@ -340,6 +343,8 @@ export default function PreviewPanel() {
     rectoChapterStarts: false,
     includeVisualToc: true,
     chapterNumberFormat: 'words-title',
+    headerStyle: 'mirrored',
+    pageNumberPosition: 'outside',
   };
 
   const sequence = readingSequence(state);
@@ -357,6 +362,33 @@ export default function PreviewPanel() {
   const isSpreads = viewMode === 'spread' && dims.supportsSpreads;
   const previewWidth = isSpreads ? dims.width * 2 : dims.width;
   const previewHeight = dims.height;
+  const naturalH = previewHeight === 'auto' ? Infinity : previewHeight;
+
+  // Escape exits fullscreen proofing. Listener exists only while fullscreen.
+  React.useEffect(() => {
+    if (!fullscreen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setFullscreen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fullscreen]);
+
+  // Fit the proofing frame to the viewport (margins + footers never clipped).
+  React.useEffect(() => {
+    if (!fullscreen) return;
+    function recompute() {
+      const availW = window.innerWidth - 32;
+      const availH = window.innerHeight - 140;
+      const naturalW = previewWidth;
+      const h = previewHeight === 'auto' ? Infinity : previewHeight;
+      const next = Math.min(1, availW / naturalW, h === Infinity ? 1 : availH / h);
+      setScale(Number.isFinite(next) && next > 0 ? next : 1);
+    }
+    recompute();
+    window.addEventListener('resize', recompute);
+    return () => window.removeEventListener('resize', recompute);
+  }, [fullscreen, previewWidth, previewHeight]);
 
   // ── Inline styles for the preview frame ────────────────────────────────────
   const frameStyle: React.CSSProperties = {
@@ -391,47 +423,198 @@ export default function PreviewPanel() {
   const toggleBase =
     'w-full border border-black dark:border-white px-3 py-2 text-left text-xs font-bold hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid';
 
+  const barToggleBase =
+    'border border-white px-3 py-2 text-left text-xs font-bold hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-white focus:outline-solid';
+
+  function toggleClass(base: string, active: boolean): string {
+    return `${base} ${
+      active
+        ? 'bg-black dark:bg-white text-white dark:text-black'
+        : 'bg-white dark:bg-black text-black dark:text-white'
+    }`;
+  }
+
+  function renderViewButtons(base: string): React.ReactNode {
+    return (['spread', 'scroll'] as ViewMode[]).map((mode) => (
+      <button
+        key={mode}
+        onClick={() => dispatch({ type: 'SET_VIEW_MODE', payload: { mode } })}
+        className={toggleClass(base, viewMode === mode)}
+      >
+        {mode === 'spread' ? 'Book spread' : 'Single scroll'}
+      </button>
+    ));
+  }
+
+  function renderDeviceButtons(base: string): React.ReactNode {
+    return (Object.keys(DEVICE_LABELS) as DeviceMode[]).map((mode) => (
+      <button
+        key={mode}
+        onClick={() => dispatch({ type: 'SET_DEVICE_MODE', payload: { mode } })}
+        className={toggleClass(base, deviceMode === mode)}
+      >
+        {DEVICE_LABELS[mode]}
+      </button>
+    ));
+  }
+
+  function renderPageControls(): React.ReactNode {
+    return (
+      <>
+        <select
+          value={safeIndex}
+          onChange={(e) => setPageIndex(Number(e.target.value))}
+          className="bg-white dark:bg-black text-black dark:text-white font-bold text-[14px] border border-black dark:border-white"
+          style={{ borderRadius: 0, padding: '16px' }}
+        >
+          {sequence.map((item, i) => (
+            <option key={i} value={i}>
+              {item.kind === 'title'
+                ? 'Title page'
+                : item.kind === 'matter'
+                  ? item.page.label
+                  : item.chapter.title}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => setPageIndex(Math.max(safeIndex - 1, 0))}
+          disabled={safeIndex <= 0}
+          className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
+          style={{ borderRadius: 0, padding: '16px' }}
+        >
+          Previous
+        </button>
+        <button
+          type="button"
+          onClick={() => setPageIndex(Math.min(safeIndex + 1, lastIndex))}
+          disabled={safeIndex >= lastIndex}
+          className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
+          style={{ borderRadius: 0, padding: '16px' }}
+        >
+          Next
+        </button>
+      </>
+    );
+  }
+
+  // Single source of truth for the proofing frame — used by the normal panel
+  // and by the fullscreen overlay so both render identical content.
+  function renderFrame(): React.ReactNode {
+    return (
+      <div style={frameStyle}>
+        {/* Running header */}
+        {theme.runningHeader && (
+          <div
+            style={{
+              position: 'absolute',
+              top: `${Math.max(theme.marginTop / 2, 12)}px`,
+              left: `${theme.marginLeft}px`,
+              right: `${theme.marginRight}px`,
+              textAlign: 'center',
+              fontSize: '0.7em',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              opacity: 0.5,
+              fontFamily: theme.headingFont,
+              pointerEvents: 'none',
+            }}
+          >
+            {state.frontMatter.title || 'Untitled'}
+          </div>
+        )}
+
+        {/* Chapter content */}
+        {isSpreads ? (
+          <>
+            {/* Left page */}
+            <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
+              {current ? (
+                renderSequenceItem(current, theme, viewMode, state)
+              ) : (
+                <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+                  No chapters yet. Import or write a manuscript first.
+                </p>
+              )}
+            </div>
+            {/* Gutter */}
+            <div style={{ background: '#000000', width: '1px' }} />
+            {/* Right page — empty for now */}
+            <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
+              {nextItem ? (
+                renderSequenceItem(nextItem, theme, viewMode, state)
+              ) : (
+                <p
+                  style={{
+                    color: theme.textColor,
+                    opacity: 0.3,
+                    fontFamily: theme.bodyFont,
+                    fontSize: `${theme.bodyFontSize}px`,
+                  }}
+                >
+                  &nbsp;
+                </p>
+              )}
+            </div>
+          </>
+        ) : current ? (
+          renderSequenceItem(current, theme, viewMode, state)
+        ) : (
+          <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
+            No chapters yet. Import or write a manuscript first.
+          </p>
+        )}
+
+        {/* Running footer / page numbers */}
+        {(theme.runningFooter || theme.pageNumbers) && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: `${Math.max(theme.marginBottom / 2, 12)}px`,
+              left: `${theme.marginLeft}px`,
+              right: `${theme.marginRight}px`,
+              display: 'flex',
+              justifyContent: theme.pageNumbers ? 'space-between' : 'center',
+              fontSize: '0.7em',
+              opacity: 0.5,
+              fontFamily: theme.bodyFont,
+              pointerEvents: 'none',
+            }}
+          >
+            {theme.runningFooter && (
+              <span>{state.frontMatter.author || 'Author'}</span>
+            )}
+            {theme.pageNumbers && <span>{safeIndex + 1}</span>}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-4 p-4 pb-28 text-[15px] text-black dark:text-white">
       <h2 className="text-[28px] font-bold">Preview</h2>
 
+      <button
+        type="button"
+        onClick={() => setFullscreen(true)}
+        className="w-full border border-black dark:border-white bg-black dark:bg-white p-4 text-[15px] font-bold text-white dark:text-black hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid"
+      >
+        [⛶ FULLSCREEN PROOFING]
+      </button>
+
       {/* View mode */}
       <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
         <h3 className="text-[18px] font-bold">View</h3>
-        <div className="grid grid-cols-2 gap-2">
-          {(['spread', 'scroll'] as ViewMode[]).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => dispatch({ type: 'SET_VIEW_MODE', payload: { mode } })}
-              className={`${toggleBase} ${
-                viewMode === mode
-                  ? 'bg-black dark:bg-white text-white dark:text-black'
-                  : 'bg-white dark:bg-black text-black dark:text-white'
-              }`}
-            >
-              {mode === 'spread' ? 'Book spread' : 'Single scroll'}
-            </button>
-          ))}
-        </div>
+        <div className="grid grid-cols-2 gap-2">{renderViewButtons(toggleBase)}</div>
       </section>
 
       {/* Device selector */}
       <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
         <h3 className="text-[18px] font-bold">Device</h3>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {(Object.keys(DEVICE_LABELS) as DeviceMode[]).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => dispatch({ type: 'SET_DEVICE_MODE', payload: { mode } })}
-              className={`${toggleBase} ${
-                deviceMode === mode
-                  ? 'bg-black dark:bg-white text-white dark:text-black'
-                  : 'bg-white dark:bg-black text-black dark:text-white'
-              }`}
-            >
-              {DEVICE_LABELS[mode]}
-            </button>
-          ))}
+          {renderDeviceButtons(toggleBase)}
         </div>
         <div className="flex flex-col gap-1">
           <p>Width: {previewWidth}px</p>
@@ -442,42 +625,7 @@ export default function PreviewPanel() {
       {/* Preview area — horizontally scrollable on small screens */}
       <section className="sticky top-0 z-10 flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4 text-black dark:text-white">
         <h3 className="text-[18px] font-bold">Page</h3>
-        <div className="flex flex-wrap items-center gap-2 mb-2">
-          <select
-            value={safeIndex}
-            onChange={(e) => setPageIndex(Number(e.target.value))}
-            className="bg-white dark:bg-black text-black dark:text-white font-bold text-[14px] border border-black dark:border-white"
-            style={{ borderRadius: 0, padding: '16px' }}
-          >
-            {sequence.map((item, i) => (
-              <option key={i} value={i}>
-                {item.kind === 'title'
-                  ? 'Title page'
-                  : item.kind === 'matter'
-                    ? item.page.label
-                    : item.chapter.title}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => setPageIndex(Math.max(safeIndex - 1, 0))}
-            disabled={safeIndex <= 0}
-            className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
-            style={{ borderRadius: 0, padding: '16px' }}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            onClick={() => setPageIndex(Math.min(safeIndex + 1, lastIndex))}
-            disabled={safeIndex >= lastIndex}
-            className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
-            style={{ borderRadius: 0, padding: '16px' }}
-          >
-            Next
-          </button>
-        </div>
+        <div className="flex flex-wrap items-center gap-2 mb-2">{renderPageControls()}</div>
         <div className="w-full overflow-x-auto pb-4">
           <div
             style={{
@@ -486,92 +634,7 @@ export default function PreviewPanel() {
               minWidth: `${previewWidth + 32}px`,
             }}
           >
-            <div style={frameStyle}>
-              {/* Running header */}
-              {theme.runningHeader && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: `${Math.max(theme.marginTop / 2, 12)}px`,
-                    left: `${theme.marginLeft}px`,
-                    right: `${theme.marginRight}px`,
-                    textAlign: 'center',
-                    fontSize: '0.7em',
-                    letterSpacing: '0.08em',
-                    textTransform: 'uppercase',
-                    opacity: 0.5,
-                    fontFamily: theme.headingFont,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {state.frontMatter.title || 'Untitled'}
-                </div>
-              )}
-
-              {/* Chapter content */}
-              {isSpreads ? (
-                <>
-                  {/* Left page */}
-                  <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-                    {current ? (
-                      renderSequenceItem(current, theme, viewMode, state)
-                    ) : (
-                      <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
-                        No chapters yet. Import or write a manuscript first.
-                      </p>
-                    )}
-                  </div>
-                  {/* Gutter */}
-                  <div style={{ background: '#000000', width: '1px' }} />
-                  {/* Right page — empty for now */}
-                  <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-                    {nextItem ? (
-                      renderSequenceItem(nextItem, theme, viewMode, state)
-                    ) : (
-                      <p
-                        style={{
-                          color: theme.textColor,
-                          opacity: 0.3,
-                          fontFamily: theme.bodyFont,
-                          fontSize: `${theme.bodyFontSize}px`,
-                        }}
-                      >
-                        &nbsp;
-                      </p>
-                    )}
-                  </div>
-                </>
-              ) : current ? (
-                renderSequenceItem(current, theme, viewMode, state)
-              ) : (
-                <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
-                  No chapters yet. Import or write a manuscript first.
-                </p>
-              )}
-
-              {/* Running footer / page numbers */}
-              {(theme.runningFooter || theme.pageNumbers) && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: `${Math.max(theme.marginBottom / 2, 12)}px`,
-                    left: `${theme.marginLeft}px`,
-                    right: `${theme.marginRight}px`,
-                    display: 'flex',
-                    justifyContent: theme.pageNumbers ? 'space-between' : 'center',
-                    fontSize: '0.7em',
-                    opacity: 0.5,
-                    fontFamily: theme.bodyFont,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {theme.runningFooter && (
-                    <span>{state.frontMatter.author || 'Author'}</span>
-                  )}
-                  {theme.pageNumbers && <span>{safeIndex + 1}</span>}
-                </div>
-              )}
-            </div>
+            {renderFrame()}
           </div>
         </div>
 
@@ -633,6 +696,56 @@ export default function PreviewPanel() {
           letter-spacing: 0.08em;
         }
       `}</style>
+
+      {/* Fullscreen proofing overlay — only mounted while fullscreen */}
+      {fullscreen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fullscreen proofing"
+          className="fixed inset-0 z-[9999] bg-black dark:bg-[#111111] flex flex-col safe-bottom"
+        >
+          <div className="safe-top flex flex-wrap items-center gap-2 border-b border-white bg-black dark:bg-[#111111] p-2 text-white">
+            <div className="flex flex-wrap items-center gap-2">
+              {renderDeviceButtons(barToggleBase)}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {renderViewButtons(barToggleBase)}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">{renderPageControls()}</div>
+            <button
+              type="button"
+              aria-label="Exit fullscreen"
+              onClick={() => setFullscreen(false)}
+              className="ml-auto border border-white bg-white dark:bg-black p-2 text-[13px] font-bold text-black dark:text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-white focus:outline-solid"
+            >
+              [✕ EXIT FULLSCREEN (ESC)]
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 overflow-auto">
+            <div className="flex justify-center p-4">
+              <div
+                style={{
+                  width: `${previewWidth * scale}px`,
+                  height: `${(naturalH === Infinity ? 800 : naturalH) * scale}px`,
+                }}
+              >
+                <div
+                  data-testid="fullscreen-frame-scale"
+                  style={{
+                    transform: `scale(${scale})`,
+                    transformOrigin: 'top center',
+                    width: `${previewWidth}px`,
+                    height: naturalH === Infinity ? 'auto' : `${naturalH}px`,
+                  }}
+                >
+                  {renderFrame()}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast */}
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
