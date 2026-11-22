@@ -85,11 +85,13 @@ type StoreModule = typeof import('../dovepress/store');
 type StorageModule = typeof import('../dovepress/customFontStorage');
 type CatalogModule = typeof import('../dovepress/customFontCatalog');
 type PickerModule = typeof import('../dovepress/components/FontPicker');
+type ManagerModule = typeof import('../dovepress/components/FontManager');
 
 let store!: StoreModule;
 let storage!: StorageModule;
 let catalog!: CatalogModule;
 let FontPicker!: PickerModule['FontPicker'];
+let FontManager!: ManagerModule['FontManager'];
 
 const FONT_PATH = resolve(process.cwd(), 'public/fonts/CrimsonText-Regular.ttf');
 
@@ -137,6 +139,17 @@ function renderBodyPicker(value: string, onChange: (font: string) => void) {
   );
 }
 
+function renderPickerWithManager(value: string, onChange: (font: string) => void) {
+  return render(
+    React.createElement(
+      store.AppProvider,
+      null,
+      React.createElement(FontManager, null),
+      React.createElement(FontPicker, { value, onChange, label: 'Body font', type: 'body' }),
+    ),
+  );
+}
+
 function customGroup(): HTMLElement {
   const heading = screen.getByText('Custom / Imported Fonts');
   const group = heading.parentElement;
@@ -149,6 +162,7 @@ beforeAll(async () => {
   storage = await import('../dovepress/customFontStorage');
   catalog = await import('../dovepress/customFontCatalog');
   ({ FontPicker } = await import('../dovepress/components/FontPicker'));
+  ({ FontManager } = await import('../dovepress/components/FontManager'));
 });
 
 afterEach(async () => {
@@ -204,20 +218,19 @@ describe('FontPicker with real imported fonts', () => {
     expect(onChange).toHaveBeenCalledWith('Zebra Serif');
   });
 
-  it('imports a real font file through the picker, keeps the popover open and persists the font', async () => {
+  it('imports a real font file through the Font Manager, keeps the popover open and persists the font', async () => {
     await seedSyntheticZebra();
 
     const onChange = vi.fn();
-    renderBodyPicker('Inter', onChange);
+    renderPickerWithManager('Inter', onChange);
 
     fireEvent.click(screen.getByRole('combobox'));
     await screen.findByText('Custom / Imported Fonts');
     expect(within(customGroup()).queryByRole('option', { name: /Crimson Text/ })).toBeNull();
 
-    const input = document.querySelector<HTMLInputElement>('input[type="file"][accept*=".ttf"]');
-    expect(input).not.toBeNull();
-    if (!input) return;
-
+    // Phase 2.4: the picker no longer has its own import button — import
+    // goes through the Font Manager's "Choose font files" input.
+    const input = screen.getByLabelText('Choose font files') as HTMLInputElement;
     const file = new File([realFontBuffer()], 'CrimsonText-Regular.ttf', { type: 'font/ttf' });
     fireEvent.change(input, { target: { files: [file] } });
 

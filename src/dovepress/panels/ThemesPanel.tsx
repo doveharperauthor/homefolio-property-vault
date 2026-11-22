@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { FontManager } from '../components/FontManager';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -95,6 +95,45 @@ function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
 }
 
 // ---------------------------------------------------------------------------
+// Micro preview — the exact visual effect of one setting, in the active theme
+// ---------------------------------------------------------------------------
+
+function MicroPreview({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div
+      aria-label={`${label} preview`}
+      className="rounded-none border border-black dark:border-white bg-white dark:bg-black p-3"
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Digits + a single decimal point only. Everything else never reaches the field. */
+function sanitizeSpacingText(raw: string): string {
+  const stripped = raw.replace(/[^0-9.]/g, '');
+  const firstDot = stripped.indexOf('.');
+  if (firstDot === -1) return stripped;
+  return (
+    stripped.slice(0, firstDot + 1) + stripped.slice(firstDot + 1).replace(/\./g, '')
+  );
+}
+
+const LOREM_SAMPLE =
+  'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.';
+
+const LOREM_PARAGRAPHS: string[] = [
+  'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
+  'Lorem ipsum ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.',
+  'Lorem ipsum duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.',
+  'Lorem ipsum excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.',
+  'Lorem ipsum sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium totam rem.',
+  'Lorem ipsum nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores.',
+  'Lorem ipsum neque porro quisquam est, qui dolorem ipsum quia dolor sit amet, consectetur, adipisci velit, sed quia non numquam.',
+  'Lorem ipsum ut enim ad minima veniam, quis nostrum exercitationem ullam corporis suscipit laboriosam, nisi ut aliquid ex ea commodi.',
+];
+
+// ---------------------------------------------------------------------------
 // Toggle switch
 // ---------------------------------------------------------------------------
 
@@ -147,15 +186,27 @@ export default function ThemesPanel() {
   const state = useAppState();
   const dispatch = useAppDispatch();
 
+  const activeTheme =
+    state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0] ?? DEFAULT_THEMES[0];
+
   const [expanded, setExpanded] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [customName, setCustomName] = useState('');
+  const [spacingText, setSpacingText] = useState(() =>
+    (activeTheme?.lineSpacing ?? 1.6).toFixed(2),
+  );
+  const [showFullPage, setShowFullPage] = useState(false);
+  const spacingFocusedRef = useRef(false);
 
-  const activeTheme =
-    state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0] ?? DEFAULT_THEMES[0];
+  const lineSpacingValue = activeTheme?.lineSpacing ?? 1.6;
+  useEffect(() => {
+    if (!spacingFocusedRef.current) setSpacingText(lineSpacingValue.toFixed(2));
+  }, [lineSpacingValue]);
 
   if (!activeTheme) return null;
+
+  const isCustomActive = !DEFAULT_THEMES.some((t) => t.id === activeTheme.id);
 
   // The preset version of the active theme (or the first if custom)
   const presetTheme =
@@ -163,7 +214,49 @@ export default function ThemesPanel() {
 
   function update(partial: Partial<ThemeSettings>) {
     if (!activeTheme) return;
+    // Presets are locked to their predefined settings.
+    if (!isCustomActive) return;
     dispatch({ type: 'UPDATE_THEME', payload: { ...activeTheme, ...partial } });
+  }
+
+  function clampSpacing(v: number) {
+    return Math.min(2.5, Math.max(1.0, v));
+  }
+
+  function commitSpacing(text: string) {
+    if (!activeTheme) return;
+    const parsed = parseFloat(text);
+    if (text.trim() === '' || Number.isNaN(parsed)) {
+      setSpacingText(activeTheme.lineSpacing.toFixed(2));
+      return;
+    }
+    const clamped = clampSpacing(parsed);
+    setSpacingText(clamped.toFixed(2));
+    update({ lineSpacing: clamped });
+  }
+
+  function stepSpacing(delta: number) {
+    if (!activeTheme) return;
+    // Math.round is mandatory: bare float addition drifts (1.7 + 0.1).
+    const next = clampSpacing(Math.round((activeTheme.lineSpacing + delta) * 10) / 10);
+    setSpacingText(next.toFixed(2));
+    update({ lineSpacing: next });
+  }
+
+  function handleSelectCustom() {
+    if (!activeTheme) return;
+    if (isCustomActive) {
+      setExpanded(true);
+      return;
+    }
+    const newTheme: ThemeSettings = {
+      ...activeTheme,
+      id: `custom-${crypto.randomUUID()}`,
+      name: `Custom ${activeTheme.name}`,
+    };
+    dispatch({ type: 'SAVE_CUSTOM_THEME', payload: newTheme });
+    dispatch({ type: 'SET_ACTIVE_THEME', payload: { id: newTheme.id } });
+    setExpanded(true);
   }
 
   function handleSelectTheme(id: ThemeId) {
@@ -206,6 +299,20 @@ export default function ThemesPanel() {
                 onSelect={() => handleSelectTheme(theme.id)}
               />
             ))}
+          <Button
+            type="button"
+            variant="outline"
+            aria-pressed={isCustomActive}
+            onClick={handleSelectCustom}
+            className="block h-auto w-full whitespace-normal rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-left text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
+          >
+            <span className="block text-[16px] font-bold text-black dark:text-white">
+              Custom Theme
+            </span>
+            <span className="mt-1 block text-[13px] leading-snug text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+              Copy the current preset and customize every setting.
+            </span>
+          </Button>
         </div>
       </section>
 
@@ -215,6 +322,13 @@ export default function ThemesPanel() {
       {/* 2. Custom theme builder */}
       {/* ------------------------------------------------------------------ */}
       <div className="flex flex-col gap-6"><section className="min-w-0">
+        {!isCustomActive && (
+          <div className="rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[14px] leading-snug text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+            Select 'Custom Theme' to customize fonts, line spacing, margins, and ornaments.
+          </div>
+        )}
+        {isCustomActive && (
+        <>
         {/* Collapsible header */}
         <Button
           type="button"
@@ -256,6 +370,7 @@ export default function ThemesPanel() {
             <Row label="Body font size (px)">
               <input
                 type="number"
+                aria-label="Body font size"
                 min={10}
                 max={24}
                 value={activeTheme.bodyFontSize}
@@ -290,11 +405,51 @@ export default function ThemesPanel() {
 
             {/* Line spacing */}
             <Row label={`Line spacing — ${activeTheme.lineSpacing.toFixed(2)}`}>
+              <div className="flex items-stretch gap-2">
+                <button
+                  type="button"
+                  aria-label="Decrease line spacing"
+                  onClick={() => stepSpacing(-0.1)}
+                  className="shrink-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 text-[15px] font-bold text-black dark:text-white transition-none hover:opacity-70 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                >
+                  ◀
+                </button>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Line spacing"
+                  value={spacingText}
+                  onFocus={() => {
+                    spacingFocusedRef.current = true;
+                  }}
+                  onChange={(e) => setSpacingText(sanitizeSpacingText(e.target.value))}
+                  onBlur={() => {
+                    spacingFocusedRef.current = false;
+                    commitSpacing(spacingText);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitSpacing(spacingText);
+                    }
+                  }}
+                  className="w-full min-w-0 rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-center text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                />
+                <button
+                  type="button"
+                  aria-label="Increase line spacing"
+                  onClick={() => stepSpacing(0.1)}
+                  className="shrink-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 text-[15px] font-bold text-black dark:text-white transition-none hover:opacity-70 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                >
+                  ▶
+                </button>
+              </div>
               <input
                 type="range"
-                min={1.2}
+                aria-label="Line spacing slider"
+                min={1.0}
                 max={2.5}
-                step={0.05}
+                step={0.1}
                 value={activeTheme.lineSpacing}
                 onChange={(e) =>
                   update({ lineSpacing: parseFloat(e.target.value) })
@@ -302,9 +457,56 @@ export default function ThemesPanel() {
                 className="w-full accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
               <div className="flex justify-between text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-                <span>1.2</span>
+                <span>1.0</span>
                 <span>2.5</span>
               </div>
+              <div
+                aria-label="Line spacing sample"
+                className="rounded-none border border-black dark:border-white p-3"
+                style={{
+                  fontFamily: activeTheme.bodyFont,
+                  fontSize: activeTheme.bodyFontSize,
+                  lineHeight: activeTheme.lineSpacing,
+                  color: activeTheme.textColor,
+                  backgroundColor: activeTheme.backgroundColor,
+                }}
+              >
+                {LOREM_SAMPLE}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                aria-expanded={showFullPage}
+                onClick={() => setShowFullPage((v) => !v)}
+                className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
+              >
+                {showFullPage ? '[Minimize Preview]' : '[Expand Full Page Preview]'}
+              </Button>
+              {showFullPage && (
+                <div
+                  aria-label="Full page preview"
+                  className="max-h-[70vh] overflow-y-auto rounded-none border border-black dark:border-white p-4"
+                  style={{
+                    fontFamily: activeTheme.bodyFont,
+                    fontSize: activeTheme.bodyFontSize,
+                    lineHeight: activeTheme.lineSpacing,
+                    color: activeTheme.textColor,
+                    backgroundColor: activeTheme.backgroundColor,
+                  }}
+                >
+                  {LOREM_PARAGRAPHS.map((paragraph, i) => (
+                    <p
+                      key={i}
+                      style={{
+                        textIndent: activeTheme.paragraphIndent ? '2em' : 0,
+                        marginBottom: activeTheme.paragraphIndent ? 0 : '0.75em',
+                      }}
+                    >
+                      {paragraph}
+                    </p>
+                  ))}
+                </div>
+              )}
             </Row>
 
             {/* Paragraph style */}
@@ -334,6 +536,21 @@ export default function ThemesPanel() {
                   );
                 })}
               </div>
+              <MicroPreview label="Paragraph style">
+                <div style={{ fontFamily: activeTheme.bodyFont, color: activeTheme.textColor }}>
+                  <p
+                    style={{
+                      textIndent: activeTheme.paragraphIndent ? '2em' : 0,
+                      marginBottom: activeTheme.paragraphIndent ? 0 : '0.75em',
+                    }}
+                  >
+                    Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+                  </p>
+                  <p style={{ textIndent: activeTheme.paragraphIndent ? '2em' : 0, marginBottom: 0 }}>
+                    Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+                  </p>
+                </div>
+              </MicroPreview>
             </Row>
 
             <div className="border-t-2 border-black dark:border-white pt-6 mt-6" />
@@ -365,6 +582,19 @@ export default function ThemesPanel() {
                 }
                 className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
+              <MicroPreview label="Scene-break ornament">
+                <div style={{ fontFamily: activeTheme.bodyFont, color: activeTheme.textColor }}>
+                  <p style={{ margin: 0 }}>
+                    Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+                  </p>
+                  <div style={{ textAlign: 'center', margin: '0.5em 0' }}>
+                    {activeTheme.sceneBreakOrnament}
+                  </div>
+                  <p style={{ margin: 0 }}>
+                    Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+                  </p>
+                </div>
+              </MicroPreview>
             </Row>
 
             {/* Chapter number format */}
@@ -416,6 +646,28 @@ export default function ThemesPanel() {
                   );
                 })}
               </div>
+              <MicroPreview label="Chapter heading alignment">
+                <div style={{ fontFamily: activeTheme.bodyFont, color: activeTheme.textColor }}>
+                  {activeTheme.chapterHeadingStyle === 'ornate' && (
+                    <div style={{ textAlign: 'center' }}>{activeTheme.sceneBreakOrnament}</div>
+                  )}
+                  <p
+                    style={{
+                      fontFamily: activeTheme.headingFont,
+                      fontSize: activeTheme.headingFontSize,
+                      lineHeight: 1.2,
+                      textAlign: activeTheme.chapterHeadingStyle === 'left' ? 'left' : 'center',
+                      fontStyle: activeTheme.chapterHeadingStyle === 'ornate' ? 'italic' : 'normal',
+                      margin: 0,
+                    }}
+                  >
+                    Chapter One
+                  </p>
+                  <p style={{ marginBottom: 0 }}>
+                    Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor.
+                  </p>
+                </div>
+              </MicroPreview>
             </Row>
 
             <div className="border-t-2 border-black dark:border-white pt-6 mt-6" />
@@ -535,6 +787,28 @@ export default function ThemesPanel() {
                     checked={activeTheme.dropCaps}
                     onChange={(v) => update({ dropCaps: v })}
                   />
+                  <MicroPreview label="Drop caps">
+                    <p style={{ fontFamily: activeTheme.bodyFont, color: activeTheme.textColor, margin: 0 }}>
+                      {activeTheme.dropCaps ? (
+                        <>
+                          <span
+                            style={{
+                              fontSize: '2.6em',
+                              float: 'left',
+                              lineHeight: 1,
+                              fontWeight: 'bold',
+                              marginRight: 4,
+                            }}
+                          >
+                            L
+                          </span>
+                          orem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+                        </>
+                      ) : (
+                        'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.'
+                      )}
+                    </p>
+                  </MicroPreview>
 
                   {/* First-line small caps */}
                   <Toggle
@@ -547,6 +821,17 @@ export default function ThemesPanel() {
                   <div className="flex flex-col gap-5">
                     {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40" /></Row>)}
                   </div>
+                  <MicroPreview label="Margin widths">
+                    <div
+                      style={{
+                        padding: `${activeTheme.marginTop * 0.25}px ${activeTheme.marginRight * 0.25}px ${activeTheme.marginBottom * 0.25}px ${activeTheme.marginLeft * 0.25}px`,
+                        fontFamily: activeTheme.bodyFont,
+                        color: activeTheme.textColor,
+                      }}
+                    >
+                      Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+                    </div>
+                  </MicroPreview>
                 </div>
               )}
             </div>
@@ -638,6 +923,8 @@ export default function ThemesPanel() {
               </Button>
             </div>
           </div>
+        )}
+        </>
         )}
       </section>
       <section className="min-w-0 space-y-3"><h2 className="text-[16px] font-bold text-black dark:text-white">Live preview · {activeTheme.name}</h2><DesignPreview theme={activeTheme} chapter={[...state.chapters].sort((a,b) => a.order-b.order)[0]} title={state.frontMatter.title} author={state.frontMatter.penName || state.frontMatter.author} /></section>

@@ -215,14 +215,29 @@ async function themesControl(name: string | RegExp): Promise<HTMLElement> {
   await waitFor(
     () => {
       if (screen.queryByRole('button', { name })) return;
-      if (!screen.queryByText('Customise this theme')) {
+      if (
+        !screen.queryByText('Customise this theme') &&
+        !screen.queryByRole('button', { name: /^Custom Theme/ })
+      ) {
         throw new Error('themes panel not ready');
       }
     },
     { timeout: 10000, interval: 50 },
   );
   if (!screen.queryByRole('button', { name })) {
-    fireEvent.click(screen.getByText('Customise this theme'));
+    // Phase 2: presets are locked — enter custom mode to expose the controls.
+    // Entering custom mode auto-expands the section, so only click the
+    // header when it is present but collapsed.
+    if (!screen.queryByText('Customise this theme')) {
+      fireEvent.click(screen.getByRole('button', { name: /^Custom Theme/ }));
+    }
+    if (!screen.queryByRole('button', { name })) {
+      const header = await screen.findByText('Customise this theme');
+      const headerButton = header.closest('button');
+      if (headerButton?.getAttribute('aria-expanded') === 'false') {
+        fireEvent.click(headerButton);
+      }
+    }
   }
   return waitFor(
     () => {
@@ -369,8 +384,18 @@ describe('layout hierarchy', () => {
     render(<App />);
     await openTab(/theme/i);
 
+    // Phase 2: presets are locked — enter custom mode to expose the controls.
+    // Entering custom mode auto-expands the section; only click the header
+    // when it is present but collapsed.
+    const customCard = await waitFor(() =>
+      screen.getByRole('button', { name: /^Custom Theme/ }),
+    );
+    fireEvent.click(customCard);
     const customise = await waitFor(() => screen.getByText('Customise this theme'));
-    fireEvent.click(customise);
+    const customiseButton = customise.closest('button');
+    if (customiseButton?.getAttribute('aria-expanded') === 'false') {
+      fireEvent.click(customiseButton);
+    }
 
     const drawer = await waitFor(() =>
       screen.getByRole('button', { name: /Advanced Print & Geometry Settings/i }),
