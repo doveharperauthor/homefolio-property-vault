@@ -36,6 +36,7 @@ function makeState(): AppState {
     isSaving: false,
     lastSaved: 0,
     setupDone: false,
+    darkMode: false,
   };
 }
 

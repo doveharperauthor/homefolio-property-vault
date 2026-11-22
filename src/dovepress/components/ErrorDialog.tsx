@@ -16,9 +16,9 @@ export interface ErrorAlertProps {
 }
 
 const PRIMARY_BUTTON =
-  'rounded-none border border-black bg-black px-3 py-2 text-[15px] font-bold text-white hover:opacity-60'
+  'rounded-none border border-black bg-black px-3 py-2 text-[15px] font-bold text-white hover:opacity-60 dark:border-white dark:bg-white dark:text-black'
 const SECONDARY_BUTTON =
-  'rounded-none border border-black bg-white px-3 py-2 text-[15px] font-bold text-black hover:opacity-60'
+  'rounded-none border border-black bg-white px-3 py-2 text-[15px] font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white'
 
 function severityLabel(error: AppError): string {
   return String(error.severity ?? 'recoverable').toUpperCase()
@@ -70,7 +70,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 function SeverityBadge({ error }: { error: AppError }): React.ReactElement {
   return (
-    <span className="shrink-0 rounded-none border border-black px-2 py-1 text-[15px] font-bold text-black">
+    <span className="shrink-0 rounded-none border border-black px-2 py-1 text-[15px] font-bold text-black dark:border-white dark:text-white">
       {severityLabel(error)}
     </span>
   )
@@ -78,7 +78,7 @@ function SeverityBadge({ error }: { error: AppError }): React.ReactElement {
 
 function CodeTag({ error }: { error: AppError }): React.ReactElement {
   return (
-    <span className="min-w-0 break-all text-[15px] text-[rgba(0,0,0,0.6)]">
+    <span className="min-w-0 break-all text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
       [CODE: {error.code}]
     </span>
   )
@@ -86,9 +86,9 @@ function CodeTag({ error }: { error: AppError }): React.ReactElement {
 
 function RemediationBox({ error }: { error: AppError }): React.ReactElement {
   return (
-    <div className="flex flex-col gap-1 rounded-none border border-black bg-white p-3">
-      <div className="text-[15px] font-bold text-black">How to fix this:</div>
-      <p className="text-[15px] text-black">{error.remediation}</p>
+    <div className="flex flex-col gap-1 rounded-none border border-black bg-white p-3 dark:border-white dark:bg-black">
+      <div className="text-[15px] font-bold text-black dark:text-white">How to fix this:</div>
+      <p className="text-[15px] text-black dark:text-white">{error.remediation}</p>
     </div>
   )
 }
@@ -123,16 +123,16 @@ export function ErrorDialog({
         role="dialog"
         aria-modal="true"
         aria-label={error.title}
-        className="flex max-h-full w-full max-w-[480px] flex-col gap-3 overflow-auto rounded-none border border-black bg-white p-4"
+        className="flex max-h-full w-full max-w-[480px] flex-col gap-3 overflow-auto rounded-none border border-black bg-white p-4 dark:border-white dark:bg-black"
       >
         <div className="flex flex-wrap items-center gap-2">
           <SeverityBadge error={error} />
           <CodeTag error={error} />
         </div>
 
-        <h2 className="text-[18px] font-bold text-black">{error.title}</h2>
+        <h2 className="text-[18px] font-bold text-black dark:text-white">{error.title}</h2>
 
-        <p className="text-[15px] text-black">{error.message}</p>
+        <p className="text-[15px] text-black dark:text-white">{error.message}</p>
 
         <RemediationBox error={error} />
 
@@ -177,15 +177,15 @@ export function ErrorAlert({
   }, [onDownloadDiagnostics])
 
   return (
-    <div className="flex flex-col gap-2 rounded-none border border-black bg-white p-4">
+    <div className="flex flex-col gap-2 rounded-none border border-black bg-white p-4 dark:border-white dark:bg-black">
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge error={error} />
         <CodeTag error={error} />
       </div>
 
-      <h2 className="text-[18px] font-bold text-black">{error.title}</h2>
+      <h2 className="text-[18px] font-bold text-black dark:text-white">{error.title}</h2>
 
-      <p className="text-[15px] text-black">{error.message}</p>
+      <p className="text-[15px] text-black dark:text-white">{error.message}</p>
 
       <RemediationBox error={error} />
 

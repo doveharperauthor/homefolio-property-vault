@@ -14,9 +14,9 @@ interface State {
 }
 
 const PRIMARY_BUTTON =
-  'rounded-none border border-black bg-black px-3 py-2 text-[15px] font-bold text-white hover:opacity-60'
+  'rounded-none border border-black dark:border-white bg-black dark:bg-white px-3 py-2 text-[15px] font-bold text-white dark:text-black hover:opacity-60'
 const SECONDARY_BUTTON =
-  'rounded-none border border-black bg-white px-3 py-2 text-[15px] font-bold text-black hover:opacity-60'
+  'rounded-none border border-black dark:border-white bg-white dark:bg-black px-3 py-2 text-[15px] font-bold text-black dark:text-white hover:opacity-60'
 
 export class DoveErrorBoundary extends React.Component<Props, State> {
   constructor(props: Props) {
@@ -68,18 +68,18 @@ export class DoveErrorBoundary extends React.Component<Props, State> {
     if (!this.state.hasError) return this.props.children
 
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white p-4 text-black">
-        <div className="flex w-full max-w-[480px] flex-col gap-3 rounded-none border border-black bg-white p-4">
-          <h2 className="text-[18px] font-bold text-black">
+      <div className="flex min-h-screen items-center justify-center bg-white dark:bg-black p-4 text-black dark:text-white">
+        <div className="flex w-full max-w-[480px] flex-col gap-3 rounded-none border border-black dark:border-white bg-white dark:bg-black p-4">
+          <h2 className="text-[18px] font-bold text-black dark:text-white">
             DovePress encountered a display error
           </h2>
 
-          <p className="text-[15px] text-black">
+          <p className="text-[15px] text-black dark:text-white">
             Your manuscript data is preserved in local memory.
           </p>
 
           {this.state.error && (
-            <p className="break-all text-[15px] text-[rgba(0,0,0,0.6)]">
+            <p className="break-all text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
               {this.state.error.message}
             </p>
           )}

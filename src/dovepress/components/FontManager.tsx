@@ -164,15 +164,15 @@ export function FontManager() {
   };
 
   return (
-    <section className="min-w-0 border border-black bg-white p-4 text-black">
-      <h3 className="text-[18px] font-bold text-black">Fonts</h3>
-      <p className="mt-1 text-[15px] text-[rgba(0,0,0,0.6)]">
+    <section className="min-w-0 border border-black dark:border-white bg-white dark:bg-black p-4 text-black dark:text-white">
+      <h3 className="text-[18px] font-bold text-black dark:text-white">Fonts</h3>
+      <p className="mt-1 text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
         Import .ttf, .otf, .woff or .woff2 files. Imported fonts are stored in this browser only and
         become available in the body and heading font pickers.
       </p>
 
       <div
-        className="mt-4 border border-black bg-white p-4 text-[15px] text-black"
+        className="mt-4 border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -185,7 +185,7 @@ export function FontManager() {
       <button
         type="button"
         onClick={() => fileInputRef.current?.click()}
-        className="mt-3 rounded-none border border-black bg-black px-4 py-2 text-[15px] font-bold text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2"
+        className="mt-3 rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] font-bold text-white dark:text-black transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2"
       >
         Choose font files
       </button>
@@ -205,7 +205,9 @@ export function FontManager() {
       />
 
       {families.length === 0 ? (
-        <p className="mt-4 text-[15px] text-[rgba(0,0,0,0.6)]">No custom fonts imported yet.</p>
+        <p className="mt-4 text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+          No custom fonts imported yet.
+        </p>
       ) : (
         <ul className="mt-4 flex flex-col gap-4">
           {families.map((family) => {
@@ -218,24 +220,32 @@ export function FontManager() {
             );
             const sample = samples[family] ?? DEFAULT_SAMPLE;
             return (
-              <li key={family} className="min-w-0 border border-black bg-white p-4">
+              <li
+                key={family}
+                className="min-w-0 border border-black dark:border-white bg-white dark:bg-black p-4"
+              >
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-[15px] font-bold text-black">{family}</span>
+                  <span className="text-[15px] font-bold text-black dark:text-white">{family}</span>
                   {present.map((style) => (
-                    <span key={style} className="border border-black px-2 py-0.5 text-[15px]">
+                    <span
+                      key={style}
+                      className="border border-black dark:border-white px-2 py-0.5 text-[15px]"
+                    >
                       [{STYLE_LABELS[style]}]
                     </span>
                   ))}
-                  <span className="border border-black px-2 py-0.5 text-[15px]">
+                  <span className="border border-black dark:border-white px-2 py-0.5 text-[15px]">
                     [{details.format.toUpperCase()}]
                   </span>
-                  <span className="text-[15px] text-[rgba(0,0,0,0.6)]">{formatBytes(bytes)}</span>
+                  <span className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                    {formatBytes(bytes)}
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
                       void handleDelete(family);
                     }}
-                    className="ml-auto rounded-none border border-black bg-white px-3 py-1 text-[15px] text-black transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2"
+                    className="ml-auto rounded-none border border-black dark:border-white bg-white dark:bg-black px-3 py-1 text-[15px] text-black dark:text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2"
                   >
                     Delete
                   </button>
@@ -247,9 +257,12 @@ export function FontManager() {
                     const next = e.target.value;
                     setSamples((prev) => ({ ...prev, [family]: next }));
                   }}
-                  className="mt-3 w-full min-w-0 rounded-none border border-black bg-white px-3 py-2 text-[15px] text-black outline-none transition-none focus:[outline:2px_solid_#000000] focus:outline-offset-2"
+                  className="mt-3 w-full min-w-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-3 py-2 text-[15px] text-black dark:text-white outline-none transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
                 />
-                <p className="mt-3 text-[18px] text-black" style={{ fontFamily: `"${family}"` }}>
+                <p
+                  className="mt-3 text-[18px] text-black dark:text-white"
+                  style={{ fontFamily: `"${family}"` }}
+                >
                   {sample}
                 </p>
               </li>

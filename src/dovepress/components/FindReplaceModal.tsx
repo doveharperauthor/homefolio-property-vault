@@ -15,13 +15,13 @@ interface MatchRow {
 }
 
 const FIELD_CLASS =
-  'w-full border border-black rounded-none bg-white text-black text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black';
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white dark:placeholder:text-[rgba(255,255,255,0.6)]';
 
 const SOLID_BUTTON_CLASS =
-  'border border-black rounded-none bg-black text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black';
+  'border border-black dark:border-white rounded-none bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const OUTLINE_BUTTON_CLASS =
-  'border border-black rounded-none bg-white text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black';
+  'border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 function excerptFor(content: string, start: number, end: number): string {
   const from = Math.max(0, start - 30);
@@ -108,15 +108,15 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
         role="dialog"
         aria-modal="true"
         aria-label="Find & Replace"
-        className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white border border-black rounded-none text-black font-sans text-[15px]"
+        className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white rounded-none text-black dark:text-white font-sans text-[15px]"
       >
-        <div className="flex items-center justify-between gap-2 border-b border-black p-4">
-          <h2 className="text-[16px] font-bold text-black">Find &amp; Replace</h2>
+        <div className="flex items-center justify-between gap-2 border-b border-black dark:border-white p-4">
+          <h2 className="text-[16px] font-bold text-black dark:text-white">Find &amp; Replace</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="border border-black rounded-none bg-white text-black text-[15px] font-bold px-2 py-1 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black"
+            className="border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-2 py-1 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
             ×
           </button>
@@ -124,7 +124,10 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
 
         <div className="flex-1 overflow-y-auto flex flex-col gap-3 p-4">
           <div className="flex flex-col gap-1">
-            <label htmlFor="find-replace-query" className="text-[15px] font-bold text-black">
+            <label
+              htmlFor="find-replace-query"
+              className="text-[15px] font-bold text-black dark:text-white"
+            >
               Find
             </label>
             <input
@@ -141,7 +144,10 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
           </div>
 
           <div className="flex flex-col gap-1">
-            <label htmlFor="find-replace-replacement" className="text-[15px] font-bold text-black">
+            <label
+              htmlFor="find-replace-replacement"
+              className="text-[15px] font-bold text-black dark:text-white"
+            >
               Replace with
             </label>
             <input
@@ -154,7 +160,7 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
             />
           </div>
 
-          <label className="flex items-center gap-2 text-[15px] text-black">
+          <label className="flex items-center gap-2 text-[15px] text-black dark:text-white">
             <input
               type="checkbox"
               checked={matchCase}
@@ -162,12 +168,12 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
                 setMatchCase(e.target.checked);
                 setConfirmingReplaceAll(false);
               }}
-              className="h-4 w-4 rounded-none border border-black accent-black"
+              className="h-4 w-4 rounded-none border border-black dark:border-white accent-black dark:accent-white"
             />
             <span>Match case</span>
           </label>
 
-          <label className="flex items-center gap-2 text-[15px] text-black">
+          <label className="flex items-center gap-2 text-[15px] text-black dark:text-white">
             <input
               type="checkbox"
               checked={wholeWords}
@@ -175,19 +181,19 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
                 setWholeWords(e.target.checked);
                 setConfirmingReplaceAll(false);
               }}
-              className="h-4 w-4 rounded-none border border-black accent-black"
+              className="h-4 w-4 rounded-none border border-black dark:border-white accent-black dark:accent-white"
             />
             <span>Whole words only</span>
           </label>
 
           {query === '' && (
-            <p className="text-[15px] text-black">
+            <p className="text-[15px] text-black dark:text-white">
               Enter text to search across all chapter bodies.
             </p>
           )}
 
           {query !== '' && matchCount === 0 && (
-            <p className="text-[15px] text-black">
+            <p className="text-[15px] text-black dark:text-white">
               No matches found in chapter content. Check spelling, case sensitivity, or whole-word
               matching.
             </p>
@@ -195,19 +201,21 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
 
           {query !== '' && matchCount > 0 && (
             <div className="flex flex-col gap-3">
-              <p className="text-[15px] font-bold text-black">
+              <p className="text-[15px] font-bold text-black dark:text-white">
                 {matchCount} match{matchCount === 1 ? '' : 'es'}
               </p>
 
               {groups.map((group) => (
                 <div key={group.chapter.id} className="flex flex-col gap-2">
-                  <h3 className="text-[15px] font-bold text-black">{group.chapter.title}</h3>
+                  <h3 className="text-[15px] font-bold text-black dark:text-white">
+                    {group.chapter.title}
+                  </h3>
                   {group.rows.map((row) => (
                     <div
                       key={`${row.match.chapterId}-${row.match.start}-${row.index}`}
-                      className="flex flex-col gap-2 border border-black rounded-none bg-white p-2"
+                      className="flex flex-col gap-2 border border-black dark:border-white rounded-none bg-white dark:bg-black p-2"
                     >
-                      <p className="text-[15px] text-black break-words">
+                      <p className="text-[15px] text-black dark:text-white break-words">
                         {excerptFor(group.chapter.content, row.match.start, row.match.end)}
                       </p>
                       <button
@@ -225,8 +233,8 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
           )}
 
           {confirmingReplaceAll && matchCount > 0 && (
-            <div className="flex flex-col gap-2 border border-black rounded-none bg-white p-3">
-              <p className="text-[15px] font-bold text-black">
+            <div className="flex flex-col gap-2 border border-black dark:border-white rounded-none bg-white dark:bg-black p-3">
+              <p className="text-[15px] font-bold text-black dark:text-white">
                 Replace {matchCount} matches across {chapterCount} chapters?
               </p>
               <div className="flex gap-2">
@@ -249,7 +257,7 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
           )}
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-black p-4">
+        <div className="flex flex-wrap gap-2 border-t border-black dark:border-white p-4">
           <button
             type="button"
             onClick={() => setConfirmingReplaceAll(true)}

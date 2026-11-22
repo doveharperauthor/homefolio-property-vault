@@ -48,8 +48,9 @@ const DISCLAIMER_FIELDS: { key: 'fiction' | 'moralRights' | 'aiTrainingProhibite
 
 const ISBN_ERROR = 'Enter a valid ISBN-10 or ISBN-13, or leave this field blank.';
 
-const INPUT_CLASS = 'w-full border border-black rounded-none bg-white p-4 text-[15px] text-black';
-const BTN_CLASS = 'border border-black rounded-none px-4 py-2 text-[15px]';
+const INPUT_CLASS =
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white dark:placeholder:text-[rgba(255,255,255,0.6)]';
+const BTN_CLASS = 'border border-black dark:border-white rounded-none px-4 py-2 text-[15px]';
 
 function toConfig(form: Form): CopyrightConfig {
   return {
@@ -89,7 +90,7 @@ function Field(props: {
 }) {
   return (
     <label className="mb-4 block">
-      <span className="mb-1 block text-[15px] text-black">{props.label}</span>
+      <span className="mb-1 block text-[15px] text-black dark:text-white">{props.label}</span>
       <input
         type={props.type ?? 'text'}
         value={props.value}
@@ -161,14 +162,14 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]">
-      <div className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white border border-black text-black rounded-none font-sans text-[15px]">
-        <div className="flex items-center justify-between border-b border-black p-4">
-          <h2 className="text-[15px] font-bold text-black">Copyright page</h2>
+      <div className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white rounded-none font-sans text-[15px]">
+        <div className="flex items-center justify-between border-b border-black dark:border-white p-4">
+          <h2 className="text-[15px] font-bold text-black dark:text-white">Copyright page</h2>
           <button
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className={`${BTN_CLASS} bg-white text-black`}
+            className={`${BTN_CLASS} bg-white dark:bg-black text-black dark:text-white`}
           >
             ×
           </button>
@@ -201,19 +202,22 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
                 onBlur={() => normalizeIsbn(f.key)}
               />
               {isbnError(f.key) && (
-                <p className="mb-4 -mt-2 text-[15px] text-black">{ISBN_ERROR}</p>
+                <p className="mb-4 -mt-2 text-[15px] text-black dark:text-white">{ISBN_ERROR}</p>
               )}
             </div>
           ))}
 
           <div className="mb-4">
             {DISCLAIMER_FIELDS.map((f) => (
-              <label key={f.key} className="mb-2 flex items-center gap-2 text-[15px] text-black">
+              <label
+                key={f.key}
+                className="mb-2 flex items-center gap-2 text-[15px] text-black dark:text-white"
+              >
                 <input
                   type="checkbox"
                   checked={form[f.key]}
                   onChange={(e) => set(f.key, e.target.checked)}
-                  className="h-4 w-4 rounded-none border border-black bg-white"
+                  className="h-4 w-4 rounded-none border border-black dark:border-white bg-white dark:bg-black dark:accent-white"
                 />
                 <span>{f.label}</span>
               </label>
@@ -234,7 +238,7 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
           />
 
           <label className="mb-4 block">
-            <span className="mb-1 block text-[15px] text-black">Preview</span>
+            <span className="mb-1 block text-[15px] text-black dark:text-white">Preview</span>
             <textarea
               readOnly
               value={preview}
@@ -244,10 +248,10 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
           </label>
         </div>
 
-        <div className="border-t border-black p-4">
+        <div className="border-t border-black dark:border-white p-4">
           {confirming ? (
             <div>
-              <p className="mb-4 text-[15px] text-black">
+              <p className="mb-4 text-[15px] text-black dark:text-white">
                 This replaces the current copyright-page text. Other front and back matter remains
                 unchanged.
               </p>
@@ -255,7 +259,7 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
                 <button
                   type="button"
                   onClick={() => setConfirming(false)}
-                  className={`${BTN_CLASS} bg-white text-black`}
+                  className={`${BTN_CLASS} bg-white dark:bg-black text-black dark:text-white`}
                 >
                   Cancel
                 </button>
@@ -263,7 +267,7 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
                   type="button"
                   disabled={anyInvalid}
                   onClick={insert}
-                  className={`${BTN_CLASS} bg-black text-white disabled:opacity-50`}
+                  className={`${BTN_CLASS} bg-black dark:bg-white text-white dark:text-black disabled:opacity-50`}
                 >
                   Confirm replace
                 </button>
@@ -274,7 +278,7 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
               <button
                 type="button"
                 onClick={onClose}
-                className={`${BTN_CLASS} bg-white text-black`}
+                className={`${BTN_CLASS} bg-white dark:bg-black text-black dark:text-white`}
               >
                 Cancel
               </button>
@@ -282,7 +286,7 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
                 type="button"
                 disabled={anyInvalid}
                 onClick={() => (hasExisting ? setConfirming(true) : insert())}
-                className={`${BTN_CLASS} bg-black text-white disabled:opacity-50`}
+                className={`${BTN_CLASS} bg-black dark:bg-white text-white dark:text-black disabled:opacity-50`}
               >
                 {hasExisting ? 'Replace Existing Copyright Page' : 'Insert Copyright Page'}
               </button>
