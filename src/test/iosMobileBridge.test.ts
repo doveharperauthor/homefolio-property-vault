@@ -408,7 +408,7 @@ describe('DovePress iOS bridge — dual environment behaviour', () => {
         { id: 'ch-2', title: 'Chapter Two', content: 'Second chapter has five words' },
       ],
       themes: [{ id: 'clean', name: 'Clean' }],
-      activeThemeId: 'clean',
+      activeThemeId: 'modern-minimal',
     } as unknown as React.ComponentProps<typeof DoveErrorBoundary>['state']
 
     render(

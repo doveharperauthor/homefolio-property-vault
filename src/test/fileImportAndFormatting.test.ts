@@ -162,7 +162,7 @@ function makeState(markdown: string): AppState {
     chapters: detectChapters(markdown),
     cover: null,
     themes: [...DEFAULT_THEMES],
-    activeThemeId: 'clean',
+    activeThemeId: 'modern-minimal',
     series: [],
     books: [],
     activeBookId: 'default-book',

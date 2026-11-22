@@ -254,7 +254,7 @@ describe('DovePress Lovable fixes', () => {
       {
         id: 's1',
         name: 'Blood Nectar',
-        theme: 'clean',
+        theme: 'modern-minimal',
         dropCaps: false,
         bodyFont: 'Lato',
         headingFont: 'Inter',
@@ -370,7 +370,7 @@ describe('DovePress Lovable fixes', () => {
 
     const deleted = appReducer(renamed, { type: 'DELETE_THEME', payload: { id: 'custom-verify' } });
     expect(deleted.themes.some((t) => t.id === 'custom-verify')).toBe(false);
-    expect(deleted.activeThemeId).toBe('clean');
+    expect(deleted.activeThemeId).toBe('modern-minimal');
   });
 
   it('chapter move: reorder changes chapter order', () => {
@@ -385,7 +385,7 @@ describe('DovePress Lovable fixes', () => {
   });
 
   it('all three default themes export EPUB with their own fonts', async () => {
-    for (const themeId of ['clean', 'serif-modern', 'romance'] as const) {
+    for (const themeId of ['modern-minimal', 'serif-modern', 'romance'] as const) {
       const state = makeState();
       state.activeThemeId = themeId;
       const blob = await buildEpub(state);
@@ -429,8 +429,8 @@ describe('DovePress Lovable fixes', () => {
 
   it('built-in themes cannot be deleted', () => {
     const base = makeState();
-    const after = appReducer(base, { type: 'DELETE_THEME', payload: { id: 'clean' } });
-    expect(after.themes.some((t) => t.id === 'clean')).toBe(true);
+    const after = appReducer(base, { type: 'DELETE_THEME', payload: { id: 'modern-minimal' } });
+    expect(after.themes.some((t) => t.id === 'modern-minimal')).toBe(true);
   });
 
   it('EPUB embeds the chosen Merriweather + Playfair Display fonts', async () => {

@@ -37,7 +37,7 @@ function makeState(overrides: Partial<AppState> = {}): AppState {
     chapters: [],
     cover: null,
     themes: DEFAULT_THEMES,
-    activeThemeId: 'clean',
+    activeThemeId: 'modern-minimal',
     series: [],
     books: [{
       id: 'default-book', title: 'My Novel', seriesId: null, seriesPosition: null,

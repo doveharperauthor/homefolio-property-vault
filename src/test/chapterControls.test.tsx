@@ -53,7 +53,7 @@ function makeState(chapters: TestChapter[]): AppState {
     cover: null,
     series: [],
     themes: DEFAULT_THEMES,
-    activeThemeId: 'clean',
+    activeThemeId: 'modern-minimal',
     books: [{ id: 'book-1', title: 'Test Book', seriesId: null, seriesPosition: null, themeOverride: null, dropCapsOverride: null, bodyFontOverride: null, headingFontOverride: null, sceneBreakOrnamentOverride: null }],
     activeBookId: 'book-1',
     viewMode: 'scroll',
@@ -102,7 +102,7 @@ describe('ChaptersPanel — word counts', () => {
   ];
 
   cases.forEach(({ content, count }) => {
-    const chip = `${count}w · ${Math.max(1, Math.ceil(count / 250))}m`;
+    const chip = `${count.toLocaleString()} words · ${Math.max(1, Math.ceil(count / 250))} min`;
     it(`shows chip ${chip}`, () => {
       seed([{ id: 'c1', title: 'Chapter One', content, order: 0 }]);
       renderPanel();
@@ -132,7 +132,7 @@ describe('ChaptersPanel — reading time', () => {
         },
       ]);
       renderPanel();
-      expect(screen.getByText(`${count}w · ${minutes}m`)).toBeTruthy();
+      expect(screen.getByText(`${count.toLocaleString()} words · ${minutes} min`)).toBeTruthy();
     });
   });
 });

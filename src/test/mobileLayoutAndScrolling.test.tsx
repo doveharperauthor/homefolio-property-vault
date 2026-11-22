@@ -35,7 +35,7 @@ function makeState(): AppState {
     cover: null,
     series: [],
     themes: DEFAULT_THEMES,
-    activeThemeId: 'clean',
+    activeThemeId: 'modern-minimal',
     books: [{ id: 'book-one', title: 'The Harbor Bells', seriesId: null, seriesPosition: null, themeOverride: null, dropCapsOverride: null, bodyFontOverride: null, headingFontOverride: null, sceneBreakOrnamentOverride: null }],
     activeBookId: 'book-one',
     viewMode: 'scroll',

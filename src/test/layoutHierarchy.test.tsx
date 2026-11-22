@@ -70,7 +70,7 @@ function makeState(chapters: TestChapter[]): AppState {
     cover: null,
     series: [],
     themes: DEFAULT_THEMES,
-    activeThemeId: 'clean',
+    activeThemeId: 'modern-minimal',
     books: [
       {
         id: 'book-one',
@@ -252,7 +252,7 @@ describe('layout hierarchy', () => {
 
     const rail = await statusRail();
     expect(textOf(rail)).toMatch(/2 CHAPTERS · .* WORDS/);
-    expect(textOf(rail)).toMatch(/clean/i);
+    expect(textOf(rail)).toMatch(/Modern Minimal/i);
     expect(within(rail).getByLabelText('Ready')).toBeTruthy();
     expect(within(rail).queryByLabelText('No chapters yet')).toBeNull();
 
@@ -282,8 +282,8 @@ describe('layout hierarchy', () => {
 
     expect(within(rowOne).getByText('#1')).toBeTruthy();
     expect(within(rowTwo).getByText('#2')).toBeTruthy();
-    expect(within(rowOne).getByText('500w · 2m')).toBeTruthy();
-    expect(within(rowTwo).getByText('12w · 1m')).toBeTruthy();
+    expect(within(rowOne).getByText('500 words · 2 min')).toBeTruthy();
+    expect(within(rowTwo).getByText('12 words · 1 min')).toBeTruthy();
 
     expect(within(rowOne).getByLabelText('Move Chapter One up')).toBeTruthy();
     expect(within(rowOne).getByLabelText('Move Chapter One down')).toBeTruthy();
@@ -407,7 +407,7 @@ describe('layout hierarchy', () => {
     const findReplace = await waitFor(() =>
       screen.getByRole('button', { name: 'Find & Replace' }),
     );
-    const smart = screen.getByRole('button', { name: 'Format Smart Typography' });
+    const smart = screen.getByRole('button', { name: 'Polish Typography' });
     const upload = screen.getByText('Upload file');
 
     const grid = gridAncestor(upload, 3);

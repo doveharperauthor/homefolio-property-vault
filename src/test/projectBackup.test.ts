@@ -25,7 +25,7 @@ function makeState(): AppState {
     ],
     cover: null,
     themes: DEFAULT_THEMES,
-    activeThemeId: 'clean',
+    activeThemeId: 'modern-minimal',
     series: [],
     books: [],
     activeBookId: 'default-book',
@@ -146,7 +146,7 @@ describe('project backup', () => {
   it('store reducer RESTORE_BACKUP replaces state accurately', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
     const current = makeState();
-    const otherTheme = DEFAULT_THEMES.find((theme) => theme.id !== 'clean')!;
+    const otherTheme = DEFAULT_THEMES.find((theme) => theme.id !== 'modern-minimal')!;
     const payload: AppState = {
       ...makeState(),
       frontMatter: { ...SAMPLE_FRONT_MATTER, title: 'Restored Manuscript' },

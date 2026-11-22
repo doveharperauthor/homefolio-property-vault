@@ -35,7 +35,7 @@ function makeState(): AppState {
       { id: 'ch-2', title: 'Chapter Two', content: 'Second chapter has five words' },
     ],
     themes: [{ id: 'clean', name: 'Clean' }],
-    activeThemeId: 'clean',
+    activeThemeId: 'modern-minimal',
   } as AppState;
 }
 
@@ -265,7 +265,7 @@ describe('error UI', () => {
       };
       expect(backup.formatVersion).toBe(1);
       expect(backup.appName).toBe('DovePress');
-      expect(backup.state.activeThemeId).toBe('clean');
+      expect(backup.state.activeThemeId).toBe('modern-minimal');
       expect(backup.state.chapters).toHaveLength(2);
 
       // The emitted file must survive the real backup parser round-trip.
@@ -290,7 +290,7 @@ describe('error UI', () => {
       expect(report.manuscriptSummary?.chapterCount).toBe(2);
       expect(report.manuscriptSummary?.wordCount).toBe(9);
       expect(report.manuscriptSummary?.title).toBe('The Dove Library');
-      expect(report.manuscriptSummary?.themeId).toBe('clean');
+      expect(report.manuscriptSummary?.themeId).toBe('modern-minimal');
       expect(report.manuscriptSummary?.frontMatterCustomFieldCount).toBe(1);
       expect(
         report.recentLogs.some(
