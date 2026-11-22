@@ -30,3 +30,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Capacitor iOS port (round 13): generated, never committed
+dist-mobile
+ios/

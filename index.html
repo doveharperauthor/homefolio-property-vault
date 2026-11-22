@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>DovePress</title>
+    <script>
+      // Early, dependency-free fatal crash capture. Runs before any bundle.
+      // Every handler is wrapped in try/catch: a storage failure must never
+      // break page load.
+      (function () {
+        var KEY = 'DOVEPRESS_LAST_FATAL_CRASH';
+
+        function record(payload) {
+          try {
+            window.localStorage.setItem(KEY, JSON.stringify(payload));
+          } catch (e) {
+            /* storage unavailable (private mode / quota) — ignore */
+          }
+        }
+
+        function now() {
+          try {
+            return new Date().toISOString();
+          } catch (e) {
+            return String(Date.now());
+          }
+        }
+
+        try {
+          window.onerror = function (message, source, lineno, colno, error) {
+            try {
+              record({
+                message: String(message),
+                stack: error && error.stack ? String(error.stack) : null,
+                source: source
+                  ? String(source) + ':' + String(lineno) + ':' + String(colno)
+                  : null,
+                timestamp: now(),
+              });
+            } catch (e) {
+              /* never throw from the crash handler */
+            }
+            return false;
+          };
+        } catch (e) {
+          /* ignore */
+        }
+
+        try {
+          window.onunhandledrejection = function (event) {
+            try {
+              var reason = event && event.reason;
+              var message =
+                reason && reason.message ? String(reason.message) : String(reason);
+              record({
+                message: message,
+                stack: reason && reason.stack ? String(reason.stack) : null,
+                source: 'unhandledrejection',
+                timestamp: now(),
+              });
+            } catch (e) {
+              /* never throw from the crash handler */
+            }
+          };
+        } catch (e) {
+          /* ignore */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/mobile-entry.tsx"></script>
+  </body>
+</html>
