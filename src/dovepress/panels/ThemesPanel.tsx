@@ -21,8 +21,8 @@ interface ThemeCardProps {
 }
 
 const THEME_DESCRIPTIONS: Record<string, string> = {
-  clean:
-    'A crisp, modern layout with generous white space and a clean sans-serif heading.',
+  'modern-minimal':
+    'A crisp, modern layout with generous white space and a modern sans-serif heading.',
   'serif-modern':
     'A polished editorial look pairing bold serifs with refined typographic details.',
   romance:

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { findInChapters, replaceInChapters, type SearchMatch } from '../manuscriptSearch';
+import { serializeChaptersToMarkdown } from '../chapterFormat';
 import { useAppState, useAppDispatch } from '../store';
 
 type Chapters = ReturnType<typeof useAppState>['chapters'];
@@ -40,9 +41,11 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWords, setWholeWords] = useState(false);
   const [confirmingReplaceAll, setConfirmingReplaceAll] = useState(false);
-  const [lastReplace, setLastReplace] = useState<{ chapters: Chapters; count: number } | null>(
-    null
-  );
+  const [lastReplace, setLastReplace] = useState<{
+    chapters: Chapters;
+    rawTextSnapshot: string;
+    count: number;
+  } | null>(null);
 
   const matches: SearchMatch[] =
     query === ''
@@ -74,11 +77,16 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
     });
 
     dispatch({ type: 'SET_CHAPTERS', payload: result.chapters });
+    dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(result.chapters) });
     toast.success(
       `Replaced ${result.replacements} matches across ${result.affectedChapterIds.length} chapters.`
     );
     setConfirmingReplaceAll(false);
-    setLastReplace({ chapters: snapshot, count: result.replacements });
+    setLastReplace({
+      chapters: snapshot,
+      rawTextSnapshot: state.rawText,
+      count: result.replacements,
+    });
   };
 
   const handleReplaceOne = (targetMatch: number) => {
@@ -91,14 +99,20 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
     });
 
     dispatch({ type: 'SET_CHAPTERS', payload: result.chapters });
+    dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(result.chapters) });
     toast.success('Replaced 1 match across 1 chapter.');
     setConfirmingReplaceAll(false);
-    setLastReplace({ chapters: snapshot, count: result.replacements });
+    setLastReplace({
+      chapters: snapshot,
+      rawTextSnapshot: state.rawText,
+      count: result.replacements,
+    });
   };
 
   const handleUndo = () => {
     if (!lastReplace) return;
     dispatch({ type: 'SET_CHAPTERS', payload: lastReplace.chapters });
+    dispatch({ type: 'SET_RAW_TEXT', payload: lastReplace.rawTextSnapshot });
     setLastReplace(null);
   };
 

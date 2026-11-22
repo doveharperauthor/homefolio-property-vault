@@ -93,7 +93,7 @@ const DEFAULT_STATE: AppState = {
   chapters: [],
   cover: null,
   themes: DEFAULT_THEMES,
-  activeThemeId: 'clean',
+  activeThemeId: 'modern-minimal',
   series: [],
   books: [
     {
@@ -130,14 +130,30 @@ function loadFromStorage(): AppState {
   try {
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
+      // Legacy migration: the built-in theme formerly saved as 'clean' is now 'modern-minimal'.
+      const migrateThemeId = (id: ThemeId): ThemeId => (id === 'clean' ? 'modern-minimal' : id);
+      const parsedThemes = (parsed.themes ?? []).map((t) =>
+        t.id === 'clean'
+          ? { ...t, id: migrateThemeId(t.id), name: t.name === 'Clean' ? 'Modern Minimal' : t.name }
+          : t
+      );
       // Ensure DEFAULT_THEMES are always present (merge in any missing built-ins)
       const builtInIds = new Set(DEFAULT_THEMES.map((t) => t.id));
-      const storedIds = new Set(parsed.themes.map((t) => t.id));
+      const storedIds = new Set(parsedThemes.map((t) => t.id));
       const missingBuiltIns = DEFAULT_THEMES.filter((t) => !storedIds.has(t.id));
       return {
         ...DEFAULT_STATE,
         ...parsed,
-        themes: [...missingBuiltIns, ...parsed.themes.filter((t) => !builtInIds.has(t.id) || storedIds.has(t.id))],
+        activeThemeId: migrateThemeId(parsed.activeThemeId ?? DEFAULT_STATE.activeThemeId),
+        series: (parsed.series ?? []).map((s) => ({ ...s, theme: migrateThemeId(s.theme) })),
+        books: (parsed.books ?? []).map((b) => ({
+          ...b,
+          themeOverride:
+            b.themeOverride === null || b.themeOverride === undefined
+              ? null
+              : migrateThemeId(b.themeOverride),
+        })),
+        themes: [...missingBuiltIns, ...parsedThemes.filter((t) => !builtInIds.has(t.id) || storedIds.has(t.id))],
         // Older saves have no darkMode field — normalize to light mode, never undefined.
         darkMode: parsed.darkMode ?? false,
       };
@@ -251,8 +267,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         themes: state.themes.filter((theme) => theme.id !== action.payload.id),
-        activeThemeId: state.activeThemeId === action.payload.id ? 'clean' : state.activeThemeId,
-        series: state.series.map((series) => series.theme === action.payload.id ? { ...series, theme: 'clean' } : series),
+        activeThemeId: state.activeThemeId === action.payload.id ? 'modern-minimal' : state.activeThemeId,
+        series: state.series.map((series) => series.theme === action.payload.id ? { ...series, theme: 'modern-minimal' } : series),
         books: state.books.map((book) => book.themeOverride === action.payload.id ? { ...book, themeOverride: null } : book),
       };
     }

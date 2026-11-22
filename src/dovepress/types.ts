@@ -65,7 +65,7 @@ export interface CoverImage {
   height: number;
 }
 
-export type ThemeId = 'clean' | 'serif-modern' | 'romance' | string; // string for custom
+export type ThemeId = 'modern-minimal' | 'serif-modern' | 'romance' | string; // string for custom
 
 export interface ThemeSettings {
   id: ThemeId;

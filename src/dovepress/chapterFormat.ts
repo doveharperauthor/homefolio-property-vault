@@ -3,6 +3,36 @@
  * No React, no imports, no side effects.
  */
 
+/**
+ * Structural subset of `Chapter` used by the serializer.
+ * Declared locally so this module keeps its "no imports" rule.
+ */
+interface MarkdownChapter {
+  id?: string;
+  title: string;
+  content: string;
+  order?: number;
+  epigraph?: string;
+  subtitle?: string;
+}
+
+/**
+ * Serialize chapters back to the manuscript markdown the detector understands.
+ * Array order is used as-is (callers pass sorted chapters).
+ * Content is emitted verbatim — no trimming, no reflow.
+ */
+export function serializeChaptersToMarkdown(chapters: MarkdownChapter[]): string {
+  const blocks: string[] = [];
+  for (const chapter of chapters) {
+    let block = '# ' + chapter.title;
+    if (chapter.epigraph) block += '\n> ' + chapter.epigraph;
+    if (chapter.subtitle) block += '\n*' + chapter.subtitle + '*';
+    if (chapter.content !== '') block += '\n\n' + chapter.content;
+    blocks.push(block);
+  }
+  return blocks.join('\n\n');
+}
+
 export type ChapterNumberFormat =
   | 'arabic'
   | 'words-upper'

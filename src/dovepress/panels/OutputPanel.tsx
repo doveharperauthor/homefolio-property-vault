@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, type ChangeEvent } from 'react';
 import JSZip from 'jszip';
 import { useAppState, useAppDispatch } from '../store';
 import {
@@ -44,6 +44,44 @@ export default function OutputPanel() {
     if (theme) {
       dispatch({ type: 'UPDATE_THEME', payload: { ...theme, ...partial } });
     }
+  }
+
+  // ─── Preflight export gate ─────────────────────────────────────────────────
+  const [preflightRanForCurrentState, setPreflightRanForCurrentState] = useState(false);
+  const [pendingExport, setPendingExport] = useState<'epub' | 'pdf' | 'series' | null>(null);
+  const [showPreflightDialog, setShowPreflightDialog] = useState(false);
+
+  // Any manuscript/app-state change invalidates the last inspection.
+  useEffect(() => {
+    setPreflightRanForCurrentState(false);
+  }, [state]);
+
+  function runPendingExport(kind: 'epub' | 'pdf' | 'series') {
+    if (kind === 'epub') void handleEpub();
+    else if (kind === 'pdf') void handlePdf();
+    else void handleSeriesZip();
+  }
+
+  function requestExport(kind: 'epub' | 'pdf' | 'series') {
+    if (preflightRanForCurrentState) {
+      runPendingExport(kind);
+      return;
+    }
+    setPendingExport(kind);
+    setShowPreflightDialog(true);
+  }
+
+  function handleRunPreflightFromDialog() {
+    setShowPreflightDialog(false);
+    setPendingExport(null);
+    void handlePreflight();
+  }
+
+  function handleExportAnyway() {
+    const kind = pendingExport;
+    setShowPreflightDialog(false);
+    if (kind !== null) runPendingExport(kind);
+    setPendingExport(null);
   }
 
   async function handleSeriesZip() {
@@ -105,6 +143,7 @@ export default function OutputPanel() {
       } else {
         setStatus('PDF done — ' + result.pageCount + ' pages, fonts embedded.');
       }
+      setPreflightRanForCurrentState(true);
     }, 'Building PDF', 'PDF');
   }
 
@@ -116,6 +155,7 @@ export default function OutputPanel() {
       const report = runPreflightInspection(state, result.pageCount);
       setPreflight(report);
       setPreflightOpen(report.status !== 'pass');
+      setPreflightRanForCurrentState(true);
     } catch (err) {
       setError(toAppError(err, 'PDF'));
     } finally {
@@ -130,7 +170,7 @@ export default function OutputPanel() {
     }, 'Saving project backup', 'BACKUP');
   }
 
-  async function handleProjectImport(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleProjectImport(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setBusy(true);
@@ -365,17 +405,51 @@ export default function OutputPanel() {
           </label>
         </div>
 
+        {showPreflightDialog && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Preflight Check Not Run"
+              className="w-full max-w-[480px] max-h-[80vh] overflow-y-auto flex flex-col gap-3 bg-white dark:bg-black border border-black dark:border-white rounded-none text-black dark:text-white font-sans text-[15px] p-4"
+            >
+              <h2 className="text-[16px] font-bold text-black dark:text-white">
+                Preflight Check Not Run
+              </h2>
+              <p className="text-[15px] text-black dark:text-white">
+                You have not run a preflight inspection on this manuscript. Running preflight checks your book for KDP and IngramSpark formatting errors and odd-page parity issues.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleRunPreflightFromDialog}
+                  className="border border-black dark:border-white rounded-none bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                >
+                  Run Preflight Now
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportAnyway}
+                  className="border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                >
+                  Export Anyway
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col gap-2">
           <button
             disabled={busy || chapters.length === 0}
-            onClick={handleEpub}
+            onClick={() => requestExport('epub')}
             className={buttonBlack}
           >
             Export EPUB
           </button>
           <button
             disabled={busy || chapters.length === 0}
-            onClick={handlePdf}
+            onClick={() => requestExport('pdf')}
             className={buttonWhite}
           >
             Export PDF ({TRIM_SIZES[trim].label})
@@ -384,7 +458,7 @@ export default function OutputPanel() {
             <>
               <button
                 disabled={busy || chapters.length === 0}
-                onClick={handleSeriesZip}
+                onClick={() => requestExport('series')}
                 className={buttonWhite}
               >
                 Export Entire Series (.zip)

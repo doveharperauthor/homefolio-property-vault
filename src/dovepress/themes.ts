@@ -2,8 +2,8 @@ import { ThemeSettings } from './types';
 
 export const DEFAULT_THEMES: ThemeSettings[] = [
   {
-    id: 'clean',
-    name: 'Clean',
+    id: 'modern-minimal',
+    name: 'Modern Minimal',
     bodyFont: 'Lato',
     bodyFontSize: 16,
     headingFont: 'Inter',

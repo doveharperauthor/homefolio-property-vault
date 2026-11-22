@@ -346,7 +346,7 @@ const ManuscriptPanel: React.FC = () => {
             disabled={!!loading}
             className="mt-1 h-4 w-4 rounded-none border border-black dark:border-white accent-black dark:accent-white"
           />
-          <span>Apply smart typography on import (curly quotes, em dashes, ellipses)</span>
+          <span>Polish typography on import (curly quotes, em dashes, ellipses)</span>
         </label>
 
         <div className="grid grid-cols-3 gap-2">
@@ -365,7 +365,7 @@ const ManuscriptPanel: React.FC = () => {
             onClick={handleSmartTypography}
             className="h-11 flex items-center justify-center text-center leading-tight px-1 text-[13px] font-bold border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
-            Format Smart Typography
+            Polish Typography
           </button>
 
           <button

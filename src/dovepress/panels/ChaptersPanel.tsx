@@ -1,13 +1,28 @@
-// @ts-nocheck -- imported DovePress code; type-clean under its original tsconfig, not the template strict flags.
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useAppState, useAppDispatch } from '../store';
-import { Chapter } from '../types';
+import type { Chapter } from '../types';
 import { toast } from 'sonner';
 import { cleanTypographicText } from '../typographyCleaner';
+import { serializeChaptersToMarkdown } from '../chapterFormat';
+import PolishConfirmModal from '../components/PolishConfirmModal';
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
   return text.trim().split(/\s+/).length;
+}
+
+function cloneChapters(chapters: Chapter[]): Chapter[] {
+  return chapters.map((c) => ({ ...c }));
+}
+
+function swapChapters(chapters: Chapter[], i: number, j: number): Chapter[] {
+  const next = [...chapters];
+  const a = next[i];
+  const b = next[j];
+  if (a === undefined || b === undefined) return next;
+  next[i] = b;
+  next[j] = a;
+  return next;
 }
 
 // ─── Split Modal ─────────────────────────────────────────────────────────────
@@ -126,6 +141,7 @@ interface ChapterRowProps {
   onAddBreakAfter: (id: string) => void;
   onPolishTypography: (id: string) => void;
   onSplitRequest: (chapter: Chapter) => void;
+  highlighted: boolean;
 }
 
 const ChapterRow: React.FC<ChapterRowProps> = ({
@@ -142,6 +158,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   onAddBreakAfter,
   onPolishTypography,
   onSplitRequest,
+  highlighted,
 }) => {
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(chapter.title);
@@ -174,7 +191,13 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   const readingMinutes = Math.max(1, Math.ceil(wc / 250));
 
   return (
-    <div className="border border-black dark:border-white bg-white dark:bg-black p-3 flex flex-col gap-2 text-black dark:text-white">
+    <div
+      data-testid={`chapter-row-${chapter.id}`}
+      className={
+        'border border-black dark:border-white bg-white dark:bg-black p-3 flex flex-col gap-2 text-black dark:text-white transition-none' +
+        (highlighted ? ' border-2 bg-black text-white dark:bg-white dark:text-black' : '')
+      }
+    >
       {/* Header row: index · title / inline edit · reorder */}
       <div className="flex items-center gap-2 min-w-0">
         <span className="text-[12px] font-mono font-bold text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
@@ -227,7 +250,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
       {/* Metadata & action strip */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="text-[12px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] font-mono">
-          {wc}w · {readingMinutes}m
+          {wc.toLocaleString()} words · {readingMinutes} min
         </span>
 
         <label className="flex items-center gap-1.5 text-[12px] text-black dark:text-white">
@@ -297,29 +320,77 @@ const ChaptersPanel: React.FC = () => {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const [splitTarget, setSplitTarget] = useState<Chapter | null>(null);
+  const [polishTarget, setPolishTarget] = useState<Chapter | null>(null);
+  const [lastAction, setLastAction] = useState<{
+    description: string;
+    snapshot: Chapter[];
+    rawTextSnapshot: string;
+  } | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const highlightTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimeout.current !== null) clearTimeout(highlightTimeout.current);
+    };
+  }, []);
 
   const chapters: Chapter[] = [...(state.chapters ?? [])].sort((a, b) => a.order - b.order);
+
+  const captureAction = useCallback(
+    (description: string) => {
+      setLastAction({
+        description,
+        snapshot: cloneChapters(chapters),
+        rawTextSnapshot: state.rawText,
+      });
+    },
+    [chapters, state.rawText]
+  );
+
+  const flashRow = useCallback((id: string) => {
+    if (highlightTimeout.current !== null) clearTimeout(highlightTimeout.current);
+    setHighlightedId(id);
+    highlightTimeout.current = setTimeout(() => {
+      setHighlightedId(null);
+      highlightTimeout.current = null;
+    }, 150);
+  }, []);
+
+  const handleUndoAction = useCallback(() => {
+    if (!lastAction) return;
+    dispatch({ type: 'SET_CHAPTERS', payload: lastAction.snapshot });
+    dispatch({ type: 'SET_RAW_TEXT', payload: lastAction.rawTextSnapshot });
+    toast.success(`Undid ${lastAction.description}`);
+    setLastAction(null);
+  }, [lastAction, dispatch]);
 
   const handleMoveUp = useCallback(
     (id: string) => {
       const idx = chapters.findIndex((c) => c.id === id);
       if (idx <= 0) return;
-      const swapped = [...chapters];
-      [swapped[idx - 1], swapped[idx]] = [swapped[idx], swapped[idx - 1]];
+      const moved = chapters[idx];
+      if (!moved) return;
+      captureAction(`Moved "${moved.title}" up`);
+      const swapped = swapChapters(chapters, idx - 1, idx);
       dispatch({ type: 'REORDER_CHAPTERS', payload: { newOrder: swapped.map((c) => c.id) } });
+      flashRow(moved.id);
     },
-    [chapters, dispatch]
+    [chapters, dispatch, captureAction, flashRow]
   );
 
   const handleMoveDown = useCallback(
     (id: string) => {
       const idx = chapters.findIndex((c) => c.id === id);
       if (idx < 0 || idx >= chapters.length - 1) return;
-      const swapped = [...chapters];
-      [swapped[idx], swapped[idx + 1]] = [swapped[idx + 1], swapped[idx]];
+      const moved = chapters[idx];
+      if (!moved) return;
+      captureAction(`Moved "${moved.title}" down`);
+      const swapped = swapChapters(chapters, idx, idx + 1);
       dispatch({ type: 'REORDER_CHAPTERS', payload: { newOrder: swapped.map((c) => c.id) } });
+      flashRow(moved.id);
     },
-    [chapters, dispatch]
+    [chapters, dispatch, captureAction, flashRow]
   );
 
   const handleToggleToc = useCallback(
@@ -331,16 +402,21 @@ const ChaptersPanel: React.FC = () => {
 
   const handleRename = useCallback(
     (id: string, title: string) => {
+      const updated = chapters.map((c) => (c.id === id ? { ...c, title } : c));
       dispatch({ type: 'UPDATE_CHAPTER', payload: { id, title } });
+      dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
     },
-    [dispatch]
+    [chapters, dispatch]
   );
 
   const handleDelete = useCallback(
     (id: string) => {
+      const target = chapters.find((c) => c.id === id);
+      if (!target) return;
+      captureAction(`Deleted "${target.title}"`);
       dispatch({ type: 'DELETE_CHAPTER', payload: { id } });
     },
-    [dispatch]
+    [chapters, dispatch, captureAction]
   );
 
   const handleMergeWithNext = useCallback(
@@ -349,6 +425,8 @@ const ChaptersPanel: React.FC = () => {
       if (idx < 0 || idx >= chapters.length - 1) return;
       const current = chapters[idx];
       const next = chapters[idx + 1];
+      if (!current || !next) return;
+      captureAction(`Merged "${current.title}" with next`);
       const mergedContent = current.content + '\n\n' + next.content;
       dispatch({
         type: 'UPDATE_CHAPTER',
@@ -356,14 +434,15 @@ const ChaptersPanel: React.FC = () => {
       });
       dispatch({ type: 'DELETE_CHAPTER', payload: { id: next.id } });
     },
-    [chapters, dispatch]
+    [chapters, dispatch, captureAction]
   );
 
   const handleAddBreakAfter = useCallback(
     (id: string) => {
       const idx = chapters.findIndex((c) => c.id === id);
-      if (idx < 0) return;
-      const newOrder = chapters[idx].order + 0.5;
+      const chapter = chapters[idx];
+      if (!chapter) return;
+      const newOrder = chapter.order + 0.5;
       const newChapter: Chapter = {
         id: crypto.randomUUID(),
         title: 'New Chapter',
@@ -379,17 +458,25 @@ const ChaptersPanel: React.FC = () => {
     (id: string) => {
       const chapter = chapters.find((c) => c.id === id);
       if (!chapter) return;
-      const { text, changes } = cleanTypographicText(chapter.content);
-      dispatch({ type: 'UPDATE_CHAPTER', payload: { id, content: text } });
-      toast.success(`Polished "${chapter.title}": ${changes} substitutions made.`);
+      setPolishTarget(chapter);
     },
-    [chapters, dispatch]
+    [chapters]
   );
+
+  const handleConfirmPolish = useCallback(() => {
+    const chapter = polishTarget;
+    if (!chapter) return;
+    const { text, changes } = cleanTypographicText(chapter.content);
+    dispatch({ type: 'UPDATE_CHAPTER', payload: { id: chapter.id, content: text } });
+    toast.success(`Polished "${chapter.title}": ${changes} substitutions made.`);
+    setPolishTarget(null);
+  }, [polishTarget, dispatch]);
 
   const handleSplit = useCallback(
     (chapterId: string, offset: number, newTitle: string) => {
       const chapter = chapters.find((c) => c.id === chapterId);
       if (!chapter) return;
+      captureAction(`Split "${chapter.title}"`);
       const beforeContent = chapter.content.slice(0, offset).trimEnd();
       const afterContent = chapter.content.slice(offset).trimStart();
 
@@ -406,13 +493,23 @@ const ChaptersPanel: React.FC = () => {
       };
       dispatch({ type: 'ADD_CHAPTER', payload: newChapter });
     },
-    [chapters, dispatch]
+    [chapters, dispatch, captureAction]
   );
 
   return (
     <div className="flex flex-col h-full w-full max-w-[480px] mx-auto p-4 gap-4 bg-white dark:bg-black text-black dark:text-white">
       <div className="flex flex-col gap-2">
-        <h2 className="text-[22px] font-black tracking-tight leading-none uppercase text-black dark:text-white">Chapters</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[22px] font-black tracking-tight leading-none uppercase text-black dark:text-white">Chapters</h2>
+          {lastAction !== null && (
+            <button
+              onClick={handleUndoAction}
+              className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            >
+              Undo: {lastAction.description}
+            </button>
+          )}
+        </div>
         <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
           Chapters are auto-detected from your manuscript. Rename, reorder, merge, split, or delete
           any of them.
@@ -442,6 +539,7 @@ const ChaptersPanel: React.FC = () => {
               onAddBreakAfter={handleAddBreakAfter}
               onPolishTypography={handlePolishTypography}
               onSplitRequest={setSplitTarget}
+              highlighted={chapter.id === highlightedId}
             />
           ))}
         </div>
@@ -452,6 +550,14 @@ const ChaptersPanel: React.FC = () => {
           chapter={splitTarget}
           onClose={() => setSplitTarget(null)}
           onSplit={handleSplit}
+        />
+      )}
+
+      {polishTarget !== null && (
+        <PolishConfirmModal
+          chapterTitle={polishTarget.title}
+          onConfirm={handleConfirmPolish}
+          onCancel={() => setPolishTarget(null)}
         />
       )}
     </div>
