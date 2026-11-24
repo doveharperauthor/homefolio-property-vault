@@ -253,8 +253,8 @@ export async function loadFont(font: string): Promise<void> {
     }
     return;
   }
-  if (typeof document === "undefined" || !FONT_FILES[font]) return;
-  if (document.fonts.check(`16px "${font}"`) && loaded.has(font)) return;
+  if (typeof document === "undefined" || !document.fonts || !FONT_FILES[font]) return;
+  if (document.fonts.check?.(`16px "${font}"`) && loaded.has(font)) return;
   if (loaded.has(font)) return;
   loaded.add(font);
   const files = FONT_FILES[font];
@@ -263,9 +263,11 @@ export async function loadFont(font: string): Promise<void> {
     const checkWeight = style === "bold" ? "700" : "400";
     const checkStyle = style === "italic" ? "italic" : "normal";
     const face = new FontFace(font, `url(/fonts/${file})`, { weight: style === "bold" ? "700" : "400", style: style === "italic" ? "italic" : "normal" });
-    document.fonts.add(face);
+    if (typeof document.fonts.add === 'function') {
+      document.fonts.add(face);
+    }
     void face.load().then(() => {
-      if (!document.fonts.check(`${checkStyle} ${checkWeight} 16px "${font}"`)) {
+      if (document.fonts?.check && !document.fonts.check(`${checkStyle} ${checkWeight} 16px "${font}"`)) {
         logger.warn('FONTS', 'Font face loaded but not available', { family: font, file, url: '/fonts/' + file });
       }
     }).catch((err: unknown) => {

@@ -23,6 +23,7 @@ import {
 } from './types';
 import { DEFAULT_THEMES } from './themes';
 import { logger } from './logger';
+import { loadNativeState, saveNativeState } from './nativeStorage';
 import { AppError, ERR_STORAGE_QUOTA_EXCEEDED } from './errors';
 import {
   HISTORY_MAX,
@@ -645,14 +646,164 @@ export function AppProvider({ children }: AppProviderProps) {
     document.documentElement.style.colorScheme = state.darkMode ? 'dark' : 'light';
   }, [state.darkMode]);
 
-  // Auto-save on every state change (RAW dispatch: plumbing is never recorded).
+  // Native iOS: Documents storage is the source of truth — localStorage is
+  // purged by the OS under storage pressure. Seed native storage from
+  // localStorage on first native launch.
+  //
+  // MERGE POLICY (edit-before-load race): the read is async, so the user can
+  // edit before it lands. The case is decided at MOUNT time by whether
+  // `dovepress-state` exists (the persistence effect below rewrites that key on
+  // every state change, so a check at resolve time always passes and would seed
+  // junk):
+  //  * key ABSENT at mount (localStorage purged → initial state is the
+  //    default): native is the only truth; a pre-load edit sits on empty
+  //    defaults and must NOT overwrite the genuine backup (guards loss B) —
+  //    the held pre-load snapshot is replaced by the restored state and
+  //    RESTORE_BACKUP wins;
+  //  * key PRESENT at mount (initial state is a real local document): the
+  //    winner is decided by the RECENCY SIGNAL, not by key presence (the old
+  //    "written in lockstep" premise is gone — it was false whenever
+  //    saveToStorage threw (quota) while saveNativeState succeeded, and the
+  //    stamping was asymmetric). Both writers now stamp the SAME snapshot with
+  //    ONE `lastSaved` (see the persistence effect), so `lastSaved` means
+  //    "when this document version was saved" identically in both copies:
+  //      - native STRICTLY NEWER than the mount-time local stamp
+  //        (`nativeState.lastSaved > localSavedAt`) is the dropped-local-write
+  //        signature (quota failure) — RESTORE_BACKUP wins even over a
+  //        pre-load edit, and the decision is logged;
+  //      - native at-or-behind the local stamp (EXACT TIES included: same
+  //        version, so local wins; LEGACY native files with stale/zero stamps
+  //        always lose — a genuinely newer legacy document loses too,
+  //        accepted and logged rather than silent) means the pre-load edit
+  //        SURVIVES and the restore is skipped, and that discard is logged
+  //        too (F-3: never a silent data drop).
+  //    After a restore, RESTORE_BACKUP stamps `lastSaved` and the next
+  //    persistence effect re-stamps BOTH copies with one shared stamp, so the
+  //    two copies stay equal (tie → local) and cannot flip the winner back
+  //    and forth on later boots;
+  //  * no pre-load edit at all: unchanged behavior, RESTORE_BACKUP wins.
+  const bootRef = useRef<{ seeded: boolean; localSavedAt: number } | null>(null);
+  if (bootRef.current === null) {
+    bootRef.current = {
+      seeded: localStorage.getItem('dovepress-state') !== null,
+      // F-2 recency signal: the stamp the stored local copy carries. The
+      // initial state is loadFromStorage()'s spread of that payload, so its
+      // `lastSaved` IS the mount-time local stamp (0 for legacy payloads).
+      localSavedAt: state.lastSaved,
+    };
+  }
   useEffect(() => {
-    const error = saveToStorage({ ...state, lastSaved: Date.now() });
+    // The native read is async: if the provider unmounts before it resolves
+    // (StrictMode remount, fast navigation), the stale continuation must not
+    // dispatch a restore or seed native storage after unmount — and the write
+    // hold must drop the queued pre-load snapshot instead of flushing it after
+    // teardown (the same `cancelled` flag is handed to loadNativeState).
+    let cancelled = false;
+    const seeded = bootRef.current?.seeded === true;
+    // An "edit" is any real document change since mount (storageError and
+    // lastSaved excluded — plumbing is never recorded).
+    const docKey = (s: typeof state): string => {
+      const { storageError: _err, lastSaved: _saved, ...doc } = s;
+      return JSON.stringify(doc);
+    };
+    // F-1 late-restore guard: when the load hold times out, snapshot the live
+    // document key AT THAT MOMENT (the hold invokes this together with its
+    // timeout diagnostic). A read that settles after the timeout must not
+    // clobber edits made after it; if the document is unchanged since the
+    // timeout, the normal merge policy below applies.
+    let timedOutDocKey: string | null = null;
+    void loadNativeState(
+      () => cancelled,
+      () => {
+        timedOutDocKey = docKey(stateRef.current);
+      },
+    )
+      .then((nativeState) => {
+        if (cancelled) return;
+        if (nativeState) {
+          // Every comparison runs against LIVE state here, at dispatch time —
+          // never the closure snapshot — so an edit racing this continuation
+          // cannot be clobbered.
+          const liveKey = docKey(stateRef.current);
+          if (timedOutDocKey !== null && liveKey !== timedOutDocKey) {
+            // The read settled after the timeout AND the user kept editing
+            // past it: those edits are the freshest data and survive. Skip the
+            // restore and save the live state natively so the freshest version
+            // is the one on disk (F-1).
+            logger.warn('STORAGE', 'Late native restore skipped (post-timeout edits kept)', {
+              nativeSavedAt: typeof nativeState.lastSaved === 'number' ? nativeState.lastSaved : 0,
+            });
+            void saveNativeState(stateRef.current);
+            return;
+          }
+          const edited = docKey(state) !== liveKey;
+          const localSavedAt = bootRef.current?.localSavedAt ?? 0;
+          const nativeSavedAt = typeof nativeState.lastSaved === 'number' ? nativeState.lastSaved : 0;
+          if (seeded && edited) {
+            if (nativeSavedAt > localSavedAt) {
+              // F-2: strictly newer native (the dropped-local-write signature)
+              // wins even over the pre-load edit; the decision is logged (F-3).
+              logger.warn('STORAGE', 'Newer native snapshot restored over pre-load edit', {
+                nativeSavedAt,
+                localSavedAt,
+              });
+            } else {
+              // Case B: the pre-load edit survives and the native snapshot is
+              // discarded — never silently (F-3): stale/legacy native stamps
+              // lose here and are logged too.
+              logger.warn('STORAGE', 'Pre-load edit kept; native snapshot discarded', {
+                nativeSavedAt,
+                localSavedAt,
+              });
+              return;
+            }
+          } else if (edited) {
+            // Case A: pre-load edits made on top of purged-localStorage
+            // defaults are superseded by the native backup — log it so the
+            // loss is visible in diagnostics instead of silent.
+            logger.warn('STORAGE', 'Pre-load edits superseded by native restore');
+          }
+          // Restore wins: replace the held pre-load snapshot with the restored
+          // state BEFORE dispatching, so a parked flush can never write the
+          // superseded snapshot over the backup it came from.
+          void saveNativeState(nativeState);
+          dispatch({ type: 'RESTORE_BACKUP', payload: nativeState });
+        } else {
+          // First native launch: seed native storage from localStorage if present.
+          // `loadFromStorage()` returns DEFAULT_STATE when nothing is stored, so
+          // gate on the raw key (captured at mount — see the merge policy above)
+          // to avoid pointlessly seeding the default.
+          if (seeded) {
+            const currentLocal = loadFromStorage();
+            void saveNativeState(currentLocal);
+          }
+        }
+      })
+      .catch(() => {
+        // Load rejection: keep the current state (no restore, no seed); the
+        // write hold is released by loadNativeState()'s settle path.
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-save on every state change (RAW dispatch: plumbing is never recorded).
+  // F-2: the snapshot is stamped ONCE and the SAME stamped snapshot goes to
+  // both writers, so `lastSaved` means "when this document version was saved"
+  // identically in the local and the native copy and the boot-time recency
+  // comparison is sound. Calling Date.now() twice (one per writer) would give
+  // the two copies different stamps and silently degrade the comparison again.
+  useEffect(() => {
+    const stamped = { ...state, lastSaved: Date.now() };
+    const error = saveToStorage(stamped);
     if (error && state.storageError?.code !== error.code) {
       rawDispatch({ type: 'SET_STORAGE_ERROR', payload: error });
     } else if (!error && state.storageError) {
       rawDispatch({ type: 'SET_STORAGE_ERROR', payload: null });
     }
+    void saveNativeState(stamped);
   }, [state]);
 
   // Publish the live stack for backup call sites that cannot reach the hook.
