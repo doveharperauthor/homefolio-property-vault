@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { hapticAction, hapticTap } from '../haptics';
 import { useAppState, useAppDispatch } from '../store';
 import type { Chapter } from '../types';
 import { toast } from 'sonner';
@@ -52,6 +53,7 @@ const SplitModal: React.FC<SplitModalProps> = ({ chapter, onClose, onSplit }) =>
       alert('Please click inside the text to choose a split point.');
       return;
     }
+    void hapticAction();
     onSplit(chapter.id, offset, newTitle.trim() || 'New Chapter');
     onClose();
   };
@@ -228,7 +230,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
         <div className="flex items-center border border-black dark:border-white shrink-0">
           <button
             disabled={isFirst}
-            onClick={() => onMoveUp(chapter.id)}
+            onClick={() => { void hapticTap(); onMoveUp(chapter.id); }}
             className="w-8 h-8 flex items-center justify-center font-bold border-r border-black dark:border-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             title="Move up"
             aria-label={`Move ${chapter.title} up`}
@@ -237,7 +239,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
           </button>
           <button
             disabled={isLast}
-            onClick={() => onMoveDown(chapter.id)}
+            onClick={() => { void hapticTap(); onMoveDown(chapter.id); }}
             className="w-8 h-8 flex items-center justify-center font-bold hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             title="Move down"
             aria-label={`Move ${chapter.title} down`}
@@ -264,7 +266,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
         </label>
         <div className="flex flex-wrap items-center gap-1">
           <button
-            onClick={() => onPolishTypography(chapter.id)}
+            onClick={() => { void hapticAction(); onPolishTypography(chapter.id); }}
             className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             title="Polish chapter typography"
           >

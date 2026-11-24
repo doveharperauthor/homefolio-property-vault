@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect } from 'react'
+import { hapticTap } from './haptics'
 import { Toaster } from 'sonner'
 import { AppProvider, useAppState, useAppDispatch } from './store'
 import { formatRelativeTime, useHistory } from './historyStore'
@@ -147,7 +148,7 @@ export function AppContent(): React.ReactElement {
             {/* Global undo / redo */}
             <button
               type="button"
-              onClick={undo}
+              onClick={() => { void hapticTap(); undo(); }}
               disabled={!undoTop}
               aria-label={undoText}
               title={undoText}
@@ -159,7 +160,7 @@ export function AppContent(): React.ReactElement {
             </button>
             <button
               type="button"
-              onClick={redo}
+              onClick={() => { void hapticTap(); redo(); }}
               disabled={!redoTop}
               aria-label={redoText}
               title={redoText}
@@ -176,7 +177,7 @@ export function AppContent(): React.ReactElement {
             {NAV_TABS.map(({ label, panel }) => (
               <button
                 key={panel}
-                onClick={() => setPanel(panel)}
+                onClick={() => { void hapticTap(); setPanel(panel); }}
                 className={[
                   'grow whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
                   activePanel === panel

@@ -1,4 +1,5 @@
 import React, { Suspense, useRef, useState } from 'react';
+import { hapticSuccess } from '../haptics';
 import { FontManager } from '../components/FontManager';
 import { toast } from 'sonner';
 import { useAppState, useAppDispatch } from '../store';
@@ -31,6 +32,7 @@ export function BackupLibraryControls() {
     try {
       const text = await file.text();
       const restored = parseProjectBackup(text);
+      void hapticSuccess();
       dispatch({ type: 'RESTORE_BACKUP', payload: restored });
       // Font faces are a bonus: a font failure must not undo a good library restore.
       try {

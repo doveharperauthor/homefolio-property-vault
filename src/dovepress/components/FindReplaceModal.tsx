@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { hapticAction } from '../haptics';
 import { toast } from 'sonner';
 import { findInChapters, replaceInChapters, type SearchMatch } from '../manuscriptSearch';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
@@ -234,7 +235,7 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
                       </p>
                       <button
                         type="button"
-                        onClick={() => handleReplaceOne(row.index)}
+                        onClick={() => { void hapticAction(); handleReplaceOne(row.index); }}
                         className={OUTLINE_BUTTON_CLASS}
                       >
                         Replace This Match
@@ -254,7 +255,7 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={handleReplaceAll}
+                  onClick={() => { void hapticAction(); handleReplaceAll(); }}
                   className={'flex-1 ' + SOLID_BUTTON_CLASS}
                 >
                   Confirm

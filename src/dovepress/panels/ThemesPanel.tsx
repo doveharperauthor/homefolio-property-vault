@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { hapticSelection, hapticTap } from '../haptics';
 import { FontManager } from '../components/FontManager';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -374,9 +375,10 @@ export default function ThemesPanel() {
                 min={10}
                 max={24}
                 value={activeTheme.bodyFontSize}
-                onChange={(e) =>
-                  update({ bodyFontSize: Number(e.target.value) })
-                }
+                onChange={(e) => {
+                  void hapticSelection();
+                  update({ bodyFontSize: Number(e.target.value) });
+                }}
                 className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
@@ -396,9 +398,10 @@ export default function ThemesPanel() {
                 min={14}
                 max={48}
                 value={activeTheme.headingFontSize}
-                onChange={(e) =>
-                  update({ headingFontSize: Number(e.target.value) })
-                }
+                onChange={(e) => {
+                  void hapticSelection();
+                  update({ headingFontSize: Number(e.target.value) });
+                }}
                 className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
@@ -409,7 +412,7 @@ export default function ThemesPanel() {
                 <button
                   type="button"
                   aria-label="Decrease line spacing"
-                  onClick={() => stepSpacing(-0.1)}
+                  onClick={() => { void hapticTap(); stepSpacing(-0.1); }}
                   className="shrink-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 text-[15px] font-bold text-black dark:text-white transition-none hover:opacity-70 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
                 >
                   ◀
@@ -438,7 +441,7 @@ export default function ThemesPanel() {
                 <button
                   type="button"
                   aria-label="Increase line spacing"
-                  onClick={() => stepSpacing(0.1)}
+                  onClick={() => { void hapticTap(); stepSpacing(0.1); }}
                   className="shrink-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 text-[15px] font-bold text-black dark:text-white transition-none hover:opacity-70 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
                 >
                   ▶
@@ -451,9 +454,10 @@ export default function ThemesPanel() {
                 max={2.5}
                 step={0.1}
                 value={activeTheme.lineSpacing}
-                onChange={(e) =>
-                  update({ lineSpacing: parseFloat(e.target.value) })
-                }
+                onChange={(e) => {
+                  void hapticSelection();
+                  update({ lineSpacing: parseFloat(e.target.value) });
+                }}
                 className="w-full accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
               <div className="flex justify-between text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
@@ -522,7 +526,7 @@ export default function ThemesPanel() {
                       key={String(opt.value)}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => update({ paragraphIndent: opt.value })}
+                      onClick={() => { void hapticTap(); update({ paragraphIndent: opt.value }); }}
                       className={`flex items-center justify-center rounded-none px-2 py-2.5 text-[13px] font-bold transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
                         i === 1 ? 'border-l border-black dark:border-white' : ''
                       } ${
@@ -632,7 +636,7 @@ export default function ThemesPanel() {
                       key={opt.value}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => update({ chapterHeadingStyle: opt.value })}
+                      onClick={() => { void hapticTap(); update({ chapterHeadingStyle: opt.value }); }}
                       className={`flex items-center justify-center rounded-none px-2 py-2.5 text-[13px] font-bold transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
                         i > 0 ? 'border-l border-black dark:border-white' : ''
                       } ${
@@ -744,9 +748,10 @@ export default function ThemesPanel() {
                       max={36}
                       step={1}
                       value={activeTheme.gutterMargin ?? 0}
-                      onChange={(e) =>
-                        update({ gutterMargin: Number(e.target.value) })
-                      }
+                      onChange={(e) => {
+                        void hapticSelection();
+                        update({ gutterMargin: Number(e.target.value) });
+                      }}
                       className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
                     />
                   </Row>

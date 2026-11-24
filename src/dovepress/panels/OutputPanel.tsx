@@ -1,4 +1,5 @@
-import { useState, useEffect, type ChangeEvent } from 'react';
+import { useState, useEffect, useRef, type ChangeEvent } from 'react';
+import { hapticError, hapticSuccess, hapticTap, hapticWarning } from '../haptics';
 import JSZip from 'jszip';
 import { useAppState, useAppDispatch } from '../store';
 import {
@@ -95,8 +96,10 @@ export default function OutputPanel() {
       await downloadBlob(blob, slugify(series.name) + '-series.zip');
       setStatus('Series exported — ' + seriesBooks.length + ' books.');
       setExported(true);
+      void hapticSuccess();
     } catch (e) {
       setError(toAppError(e, 'APP'));
+      void hapticError();
       setStatus(null);
     } finally {
       setBusy(false);
@@ -114,8 +117,10 @@ export default function OutputPanel() {
     try {
       await fn();
       setStatus(label + ' done.');
+      void hapticSuccess();
     } catch (e) {
       setError(toAppError(e, subsystem));
+      void hapticError();
       setStatus(null);
     } finally {
       setBusy(false);
@@ -147,6 +152,35 @@ export default function OutputPanel() {
     }, 'Building PDF', 'PDF');
   }
 
+  // (b) One error haptic per storage-quota dialog APPEARANCE — fired on the
+  // dialog's actual OPEN TRANSITION (previous-visible -> visible), never on
+  // mount, never on unrelated re-renders while it is open, never on close (no
+  // cleanup haptic) and never twice for one appearance:
+  //  * a fresh error while this panel is mounted fires once (false -> true);
+  //  * a REMOUNT (tab-switch away and back — App renders this panel only while
+  //    active — or StrictMode's double effect) while the same error is still
+  //    set does NOT re-fire: the previous-visible ref is initialized to the
+  //    current visibility, so there is no transition;
+  //  * close then reopen with the SAME code fires again (genuine new
+  //    appearance) — no per-code dedupe;
+  //  * switching error codes while the dialog is already open does not
+  //    re-fire: it is still one appearance.
+  // Accepted trade-off (in-session transition semantics): an error that
+  // arrives while this panel is UNMOUNTED does not buzz when the user next
+  // opens the tab (the ref initializes to visible on that mount). Deliberately
+  // NOT module-level last-buzzed-code state: that would leak across tests and
+  // app instances.
+  const storageErrorCode = state.storageError?.code;
+  const storageErrorVisible = storageErrorCode !== undefined;
+  const prevStorageErrorVisible = useRef(storageErrorVisible);
+  useEffect(() => {
+    const appeared = storageErrorVisible && !prevStorageErrorVisible.current;
+    prevStorageErrorVisible.current = storageErrorVisible;
+    if (appeared) {
+      void hapticError();
+    }
+  }, [storageErrorVisible]);
+
   async function handlePreflight() {
     setPreflightBusy(true);
     setError(null);
@@ -155,9 +189,15 @@ export default function OutputPanel() {
       const report = runPreflightInspection(state, result.pageCount);
       setPreflight(report);
       setPreflightOpen(report.status !== 'pass');
+      if (report.status === 'error') {
+        void hapticError();
+      } else if (report.status === 'warning') {
+        void hapticWarning();
+      }
       setPreflightRanForCurrentState(true);
     } catch (err) {
       setError(toAppError(err, 'PDF'));
+      void hapticError();
     } finally {
       setPreflightBusy(false);
     }
@@ -337,7 +377,7 @@ export default function OutputPanel() {
               <button
                 key={key}
                 type="button"
-                onClick={() => setTrim(key)}
+                onClick={() => { void hapticTap(); setTrim(key); }}
                 aria-pressed={trim === key}
                 aria-label={TRIM_SIZES[key].label}
                 className={`flex flex-col items-center justify-center gap-0.5 px-1 py-3 text-center hover:opacity-70 ${focus} ${
@@ -487,7 +527,7 @@ export default function OutputPanel() {
             error={state.storageError}
             primaryAction={{
               label: 'Download Emergency Backup (.dovepress)',
-              onClick: () => { void exportProjectBackup(state); },
+              onClick: () => { void exportProjectBackup(state).then(() => { void hapticSuccess(); }).catch((err: unknown) => { setError(toAppError(err instanceof Error ? err : new Error(String(err)), 'APP')); void hapticError(); }); },
             }}
             onClose={() => dispatch({ type: 'SET_STORAGE_ERROR', payload: null })}
           />
@@ -539,7 +579,7 @@ export default function OutputPanel() {
           </p>
           <button
             type="button"
-            onClick={() => { void exportProjectBackup(state); }}
+            onClick={() => { void exportProjectBackup(state).then(() => { void hapticSuccess(); }).catch((err: unknown) => { setError(toAppError(err instanceof Error ? err : new Error(String(err)), 'APP')); void hapticError(); }); }}
             className={buttonWhite}
           >
             Export .dovepress File

@@ -1,3 +1,5 @@
+import { hapticAction } from '../haptics';
+
 interface PolishConfirmModalProps {
   chapterTitle: string;
   onConfirm: () => void;
@@ -35,7 +37,7 @@ const PolishConfirmModal = ({ onConfirm, onCancel }: PolishConfirmModalProps) =>
         </div>
 
         <div className="flex flex-wrap gap-2 border-t border-black dark:border-white p-4">
-          <button type="button" onClick={onConfirm} className={SOLID_BUTTON_CLASS}>
+          <button type="button" onClick={() => { void hapticAction(); onConfirm(); }} className={SOLID_BUTTON_CLASS}>
             Confirm Format
           </button>
           <button type="button" onClick={onCancel} className={OUTLINE_BUTTON_CLASS}>
