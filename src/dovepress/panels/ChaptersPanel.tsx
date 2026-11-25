@@ -1,8 +1,9 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { hapticAction, hapticTap } from '../haptics';
 import { useAppState, useAppDispatch } from '../store';
-import type { Chapter } from '../types';
+import type { Chapter, BookPart } from '../types';
 import { toast } from 'sonner';
+import { readingSequence } from '../frontMatter';
 import { cleanTypographicText } from '../typographyCleaner';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
 import PolishConfirmModal from '../components/PolishConfirmModal';
@@ -143,6 +144,8 @@ interface ChapterRowProps {
   onAddBreakAfter: (id: string) => void;
   onPolishTypography: (id: string) => void;
   onSplitRequest: (chapter: Chapter) => void;
+  parts: BookPart[];
+  onAssignPart: (chapterId: string, partId: string | null) => void;
   highlighted: boolean;
 }
 
@@ -160,6 +163,8 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   onAddBreakAfter,
   onPolishTypography,
   onSplitRequest,
+  parts,
+  onAssignPart,
   highlighted,
 }) => {
   const [editing, setEditing] = useState(false);
@@ -191,13 +196,15 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
 
   const wc = wordCount(chapter.content);
   const readingMinutes = Math.max(1, Math.ceil(wc / 250));
+  const assignedPart = chapter.partId != null ? parts.find((p) => p.id === chapter.partId) : undefined;
 
   return (
     <div
       data-testid={`chapter-row-${chapter.id}`}
       className={
         'border border-black dark:border-white bg-white dark:bg-black p-3 flex flex-col gap-2 text-black dark:text-white transition-none' +
-        (highlighted ? ' border-2 bg-black text-white dark:bg-white dark:text-black' : '')
+        (highlighted ? ' border-2 bg-black text-white dark:bg-white dark:text-black' : '') +
+        (assignedPart ? ' ml-4' : '')
       }
     >
       {/* Header row: index · title / inline edit · reorder */}
@@ -264,6 +271,22 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
           />
           <span>Include in table of contents</span>
         </label>
+        <label className="flex items-center gap-1.5 text-[12px] text-black dark:text-white">
+          <span className="font-mono">Part:</span>
+          <select
+            value={chapter.partId ?? ''}
+            onChange={(e) => onAssignPart(chapter.id, e.target.value === '' ? null : e.target.value)}
+            aria-label={`Part for ${chapter.title}`}
+            className="h-7 px-1 text-[12px] font-bold border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            <option value="">[No Part]</option>
+            {parts.map((p) => (
+              <option key={p.id} value={p.id}>
+                Part {p.number}: {p.title.trim() || 'Untitled'}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="flex flex-wrap items-center gap-1">
           <button
             onClick={() => { void hapticAction(); onPolishTypography(chapter.id); }}
@@ -316,6 +339,243 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   );
 };
 
+// ─── Part Divider Card ───────────────────────────────────────────────────────
+
+interface PartDividerCardProps {
+  part: BookPart;
+  isFirst: boolean;
+  isLast: boolean;
+  chapterCount: number;
+  onRename: (id: string, title: string) => void;
+  onEditSubtitle: (id: string, subtitle: string) => void;
+  onMoveUp: (id: string) => void;
+  onMoveDown: (id: string) => void;
+  onDeleteRequest: (part: BookPart) => void;
+}
+
+const PartDividerCard: React.FC<PartDividerCardProps> = ({
+  part,
+  isFirst,
+  isLast,
+  chapterCount,
+  onRename,
+  onEditSubtitle,
+  onMoveUp,
+  onMoveDown,
+  onDeleteRequest,
+}) => {
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [editTitle, setEditTitle] = useState(part.title);
+  const [editingSubtitle, setEditingSubtitle] = useState(false);
+  const [editSubtitle, setEditSubtitle] = useState(part.subtitle ?? '');
+
+  const btnClass =
+    'h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white transition-none disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed';
+
+  const inputClass =
+    'h-8 px-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+
+  const commitTitle = () => {
+    const trimmed = editTitle.trim();
+    if (!trimmed) {
+      setEditTitle(part.title);
+      setEditingTitle(false);
+      return;
+    }
+    if (trimmed !== part.title.trim()) onRename(part.id, trimmed);
+    setEditingTitle(false);
+  };
+
+  const commitSubtitle = () => {
+    const trimmed = editSubtitle.trim();
+    if (trimmed !== (part.subtitle ?? '').trim()) onEditSubtitle(part.id, trimmed);
+    setEditingSubtitle(false);
+  };
+
+  return (
+    <div
+      data-testid={`part-divider-${part.id}`}
+      className="border-2 border-black dark:border-white bg-[#F4F4F4] dark:bg-[#1A1A1A] p-3 flex flex-col gap-2 text-black dark:text-white"
+    >
+      <div className="text-[12px] font-mono font-bold">// PART {part.number}</div>
+      {editingTitle ? (
+        <input
+          autoFocus
+          value={editTitle}
+          onChange={(e) => setEditTitle(e.target.value)}
+          onBlur={commitTitle}
+          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === 'Enter') commitTitle();
+            else if (e.key === 'Escape') {
+              setEditTitle(part.title);
+              setEditingTitle(false);
+            }
+          }}
+          className={inputClass}
+          aria-label={`Part ${part.number} title`}
+        />
+      ) : (
+        <button
+          type="button"
+          title="Click to rename"
+          onClick={() => {
+            setEditTitle(part.title);
+            setEditingTitle(true);
+          }}
+          className="truncate text-[15px] font-bold text-left transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+        >
+          {part.title.trim() || 'Untitled'}
+        </button>
+      )}
+      {editingSubtitle ? (
+        <input
+          autoFocus
+          value={editSubtitle}
+          placeholder="Subtitle (optional)"
+          onChange={(e) => setEditSubtitle(e.target.value)}
+          onBlur={commitSubtitle}
+          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === 'Enter') commitSubtitle();
+            else if (e.key === 'Escape') {
+              setEditSubtitle(part.subtitle ?? '');
+              setEditingSubtitle(false);
+            }
+          }}
+          className={inputClass}
+          aria-label={`Part ${part.number} subtitle`}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setEditSubtitle(part.subtitle ?? '');
+            setEditingSubtitle(true);
+          }}
+          className="text-[13px] text-left opacity-60 transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+        >
+          {(part.subtitle ?? '').trim() ? part.subtitle : 'Add subtitle'}
+        </button>
+      )}
+      <div className="text-[12px] font-mono opacity-60">
+        {chapterCount} chapter{chapterCount === 1 ? '' : 's'}
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          onClick={() => {
+            setEditTitle(part.title);
+            setEditingTitle(true);
+          }}
+          className={btnClass}
+        >
+          Rename
+        </button>
+        <button type="button" onClick={() => onDeleteRequest(part)} className={btnClass}>
+          Delete Part
+        </button>
+        <button
+          type="button"
+          disabled={isFirst}
+          onClick={() => onMoveUp(part.id)}
+          aria-label={`Move Part ${part.number} up`}
+          className={btnClass}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          disabled={isLast}
+          onClick={() => onMoveDown(part.id)}
+          aria-label={`Move Part ${part.number} down`}
+          className={btnClass}
+        >
+          ↓
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// ─── Delete Part Modal ───────────────────────────────────────────────────────
+
+interface DeletePartModalProps {
+  part: BookPart;
+  chapterCount: number;
+  onKeep: () => void;
+  onDeleteAll: () => void;
+  onClose: () => void;
+}
+
+const DeletePartModal: React.FC<DeletePartModalProps> = ({
+  part,
+  chapterCount,
+  onKeep,
+  onDeleteAll,
+  onClose,
+}) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const primaryClass =
+    'w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 hover:opacity-60 transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+  const secondaryClass =
+    'w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+  const closeClass =
+    'h-7 w-7 text-[16px] font-bold leading-none border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+
+  return (
+    <div
+      role="presentation"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]"
+      onClick={(e: React.MouseEvent<HTMLDivElement>) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Delete Part ${part.number}`}
+        className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white"
+      >
+        <div className="p-4 border-b border-black dark:border-white flex items-center justify-between gap-2">
+          <h2 className="text-[16px] font-bold">Delete Part {part.number}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className={closeClass}>
+            ×
+          </button>
+        </div>
+        <div className="p-4 flex flex-col gap-3 overflow-y-auto">
+          <p className="text-[15px] font-bold">
+            Delete "{part.title.trim() || 'Untitled'}"?
+          </p>
+          <p className="text-[15px] opacity-60">
+            {chapterCount > 0
+              ? `${chapterCount} chapter${chapterCount === 1 ? '' : 's'} assigned to this part.`
+              : 'No chapters are assigned to this part.'}
+          </p>
+        </div>
+        <div className="p-4 border-t border-black dark:border-white flex flex-col gap-2">
+          <button type="button" onClick={onKeep} className={primaryClass}>
+            Keep chapters as standalone
+          </button>
+          {chapterCount > 0 ? (
+            <button type="button" onClick={onDeleteAll} className={secondaryClass}>
+              Delete all chapters in part
+            </button>
+          ) : null}
+          <button type="button" onClick={onClose} className={secondaryClass}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ─── ChaptersPanel ───────────────────────────────────────────────────────────
 
 const ChaptersPanel: React.FC = () => {
@@ -323,6 +583,7 @@ const ChaptersPanel: React.FC = () => {
   const dispatch = useAppDispatch();
   const [splitTarget, setSplitTarget] = useState<Chapter | null>(null);
   const [polishTarget, setPolishTarget] = useState<Chapter | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BookPart | null>(null);
   const [lastAction, setLastAction] = useState<{
     description: string;
     snapshot: Chapter[];
@@ -338,6 +599,7 @@ const ChaptersPanel: React.FC = () => {
   }, []);
 
   const chapters: Chapter[] = [...(state.chapters ?? [])].sort((a, b) => a.order - b.order);
+  const parts: BookPart[] = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
 
   const captureAction = useCallback(
     (description: string) => {
@@ -393,6 +655,74 @@ const ChaptersPanel: React.FC = () => {
       flashRow(moved.id);
     },
     [chapters, dispatch, captureAction, flashRow]
+  );
+
+  const handleAddPart = useCallback(() => {
+    dispatch({ type: 'ADD_PART', payload: { title: `Part ${parts.length + 1}` } });
+  }, [parts.length, dispatch]);
+
+  const handleUpdatePartTitle = useCallback(
+    (id: string, title: string) => {
+      dispatch({ type: 'UPDATE_PART', payload: { id, patch: { title } } });
+    },
+    [dispatch]
+  );
+
+  const handleUpdatePartSubtitle = useCallback(
+    (id: string, subtitle: string) => {
+      dispatch({ type: 'UPDATE_PART', payload: { id, patch: { subtitle } } });
+    },
+    [dispatch]
+  );
+
+  const handleMovePartUp = useCallback(
+    (id: string) => {
+      const idx = parts.findIndex((p) => p.id === id);
+      if (idx <= 0) return;
+      const ids = parts.map((p) => p.id);
+      const tmp = ids[idx - 1];
+      ids[idx - 1] = ids[idx] as string;
+      ids[idx] = tmp as string;
+      dispatch({ type: 'REORDER_PARTS', payload: { newOrder: ids } });
+    },
+    [parts, dispatch]
+  );
+
+  const handleMovePartDown = useCallback(
+    (id: string) => {
+      const idx = parts.findIndex((p) => p.id === id);
+      if (idx < 0 || idx >= parts.length - 1) return;
+      const ids = parts.map((p) => p.id);
+      const tmp = ids[idx];
+      ids[idx] = ids[idx + 1] as string;
+      ids[idx + 1] = tmp as string;
+      dispatch({ type: 'REORDER_PARTS', payload: { newOrder: ids } });
+    },
+    [parts, dispatch]
+  );
+
+  const handleAssignPart = useCallback(
+    (chapterId: string, partId: string | null) => {
+      dispatch({ type: 'ASSIGN_CHAPTER_PART', payload: { chapterId, partId } });
+    },
+    [dispatch]
+  );
+
+  const handleConfirmDeletePart = useCallback(
+    (keep: boolean) => {
+      if (!deleteTarget) return;
+      const live = parts.find((p) => p.id === deleteTarget.id);
+      if (!live) {
+        setDeleteTarget(null);
+        return;
+      }
+      dispatch({ type: 'DELETE_PART', payload: { id: live.id, deleteChapters: !keep } });
+      toast.success(
+        keep ? 'Deleted part, chapters kept as standalone' : 'Deleted part and its chapters',
+      );
+      setDeleteTarget(null);
+    },
+    [deleteTarget, parts, dispatch]
   );
 
   const handleToggleToc = useCallback(
@@ -503,6 +833,12 @@ const ChaptersPanel: React.FC = () => {
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[22px] font-black tracking-tight leading-none uppercase text-black dark:text-white">Chapters</h2>
+          <button
+            onClick={handleAddPart}
+            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            [+ ADD PART]
+          </button>
           {lastAction !== null && (
             <button
               onClick={handleUndoAction}
@@ -519,31 +855,50 @@ const ChaptersPanel: React.FC = () => {
         <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Chapters: {chapters.length}</p>
       </div>
 
-      {chapters.length === 0 ? (
+      {chapters.length === 0 && parts.length === 0 ? (
         <div className="flex-1 flex items-center justify-center border border-black dark:border-white bg-white dark:bg-black p-4 text-[14px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] text-center">
           No chapters yet. Paste or upload your manuscript in the Manuscript tab.
         </div>
       ) : (
         <div className="flex flex-col gap-2 overflow-y-auto flex-1">
-          {chapters.map((chapter, idx) => (
-            <ChapterRow
-              key={chapter.id}
-              chapter={chapter}
-              index={idx}
-              isFirst={idx === 0}
-              isLast={idx === chapters.length - 1}
-              onMoveUp={handleMoveUp}
-              onMoveDown={handleMoveDown}
-              onToggleToc={handleToggleToc}
-              onRename={handleRename}
-              onDelete={handleDelete}
-              onMergeWithNext={handleMergeWithNext}
-              onAddBreakAfter={handleAddBreakAfter}
-              onPolishTypography={handlePolishTypography}
-              onSplitRequest={setSplitTarget}
-              highlighted={chapter.id === highlightedId}
-            />
-          ))}
+          {readingSequence(state)
+            .filter((item) => item.kind === 'part' || item.kind === 'chapter')
+            .map((item) =>
+              item.kind === 'part' ? (
+                <PartDividerCard
+                  key={item.part.id}
+                  part={item.part}
+                  isFirst={parts.findIndex((p) => p.id === item.part.id) === 0}
+                  isLast={parts.findIndex((p) => p.id === item.part.id) === parts.length - 1}
+                  chapterCount={chapters.filter((c) => c.partId === item.part.id).length}
+                  onRename={handleUpdatePartTitle}
+                  onEditSubtitle={handleUpdatePartSubtitle}
+                  onMoveUp={handleMovePartUp}
+                  onMoveDown={handleMovePartDown}
+                  onDeleteRequest={setDeleteTarget}
+                />
+              ) : (
+                <ChapterRow
+                  key={item.chapter.id}
+                  chapter={item.chapter}
+                  index={chapters.findIndex((c) => c.id === item.chapter.id)}
+                  isFirst={chapters.findIndex((c) => c.id === item.chapter.id) === 0}
+                  isLast={chapters.findIndex((c) => c.id === item.chapter.id) === chapters.length - 1}
+                  parts={parts}
+                  onAssignPart={handleAssignPart}
+                  onMoveUp={handleMoveUp}
+                  onMoveDown={handleMoveDown}
+                  onToggleToc={handleToggleToc}
+                  onRename={handleRename}
+                  onDelete={handleDelete}
+                  onMergeWithNext={handleMergeWithNext}
+                  onAddBreakAfter={handleAddBreakAfter}
+                  onPolishTypography={handlePolishTypography}
+                  onSplitRequest={setSplitTarget}
+                  highlighted={item.chapter.id === highlightedId}
+                />
+              ),
+            )}
         </div>
       )}
 
@@ -560,6 +915,15 @@ const ChaptersPanel: React.FC = () => {
           chapterTitle={polishTarget.title}
           onConfirm={handleConfirmPolish}
           onCancel={() => setPolishTarget(null)}
+        />
+      )}
+      {deleteTarget !== null && (
+        <DeletePartModal
+          part={deleteTarget}
+          chapterCount={chapters.filter((c) => c.partId === deleteTarget.id).length}
+          onKeep={() => handleConfirmDeletePart(true)}
+          onDeleteAll={() => handleConfirmDeletePart(false)}
+          onClose={() => setDeleteTarget(null)}
         />
       )}
     </div>

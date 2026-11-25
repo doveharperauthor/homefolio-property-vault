@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
 import type { ThemeSettings, ViewMode, DeviceMode, AppState } from '../types';
-import { readingSequence } from '../frontMatter';
+import { readingSequence, effectiveFrontMatter } from '../frontMatter';
 import type { ReadingItem } from '../frontMatter';
+import { plainTitle } from '../chapterFormat';
 import { InlineText } from '../components/InlineMarkdown';
 import { isSceneBreakLine } from '../chapterDetector';
 
@@ -89,7 +90,7 @@ function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNod
   return nodes;
 }
 
-import { chapterHeadingLines } from '../chapterFormat';
+import { chapterHeadingLines, toRoman } from '../chapterFormat';
 
 function ChapterRenderer({
   content,
@@ -171,12 +172,100 @@ function ChapterRenderer({
   );
 }
 
+export function readingItemLabel(item: ReadingItem): string {
+  if (item.kind === 'title') return 'Title page';
+  if (item.kind === 'half-title') return 'Half-title page';
+  if (item.kind === 'matter') return item.page.label;
+  if (item.kind === 'part')
+    return `Part ${item.part.number}: ${plainTitle(item.part.title.trim()) || 'Untitled'}`;
+  return plainTitle(item.chapter.title);
+}
+
 function renderSequenceItem(
   item: ReadingItem,
   theme: ThemeSettings,
   viewMode: ViewMode,
-  state: AppState
+  state: AppState,
+  pageHeightPx: number = Infinity
 ): React.ReactNode {
+  // Percentage padding/margins resolve against the container WIDTH, so all
+  // vertical placement here is computed in pixels from the real page height.
+  // Infinity (auto-height modes) falls back to 800px, matching the existing
+  // fullscreen scale fallback.
+  const pageH = Number.isFinite(pageHeightPx) ? pageHeightPx : 800;
+  if (item.kind === 'half-title') {
+    return (
+      <div style={{ textAlign: 'center', paddingTop: `${pageH * 0.35}px` }}>
+        <h1
+          style={{
+            fontFamily: theme.headingFont,
+            color: theme.textColor,
+            fontSize: `${theme.bodyFontSize * 2}px`,
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            letterSpacing: '0.08em',
+            lineHeight: 1.2,
+          }}
+        >
+          {(effectiveFrontMatter(state).title || '').trim() || 'Untitled'}
+        </h1>
+      </div>
+    );
+  }
+
+  if (item.kind === 'part') {
+    const part = item.part;
+    return (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          minHeight: `${pageH}px`,
+          textAlign: 'center',
+        }}
+      >
+        <p
+          style={{
+            fontFamily: 'monospace',
+            color: theme.textColor,
+            fontSize: `${Math.max(11, theme.bodyFontSize - 3)}px`,
+            letterSpacing: '0.3em',
+            textTransform: 'uppercase',
+            marginBottom: '1em',
+          }}
+        >
+          Part {toRoman(part.number)}
+        </p>
+        <h1
+          style={{
+            fontFamily: theme.headingFont,
+            color: theme.textColor,
+            fontSize: `${theme.headingFontSize}px`,
+            fontWeight: 700,
+            lineHeight: 1.2,
+            marginBottom: part.subtitle ? '0.5em' : 0,
+          }}
+        >
+          {part.title.trim() || 'Untitled'}
+        </h1>
+        {part.subtitle ? (
+          <p
+            style={{
+              fontFamily: theme.bodyFont,
+              color: theme.textColor,
+              fontSize: `${theme.bodyFontSize}px`,
+              fontStyle: 'italic',
+              lineHeight: 1.5,
+            }}
+          >
+            {part.subtitle}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
   if (item.kind === 'title') {
     return (
       <div style={{ textAlign: 'center', paddingTop: '4em' }}>
@@ -299,7 +388,11 @@ function Toast({ message, onDismiss }: ToastProps) {
 
 // ── Main panel ────────────────────────────────────────────────────────────────
 
-export default function PreviewPanel() {
+export default function PreviewPanel({
+  onPositionChange,
+}: {
+  onPositionChange?: (title: string, percent: number) => void;
+}) {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const [toast, setToast] = useState<string | null>(null);
@@ -353,6 +446,18 @@ export default function PreviewPanel() {
   const safeIndex = Math.min(Math.max(pageIndex, 0), lastIndex);
   const current = sequence[safeIndex] ?? null;
   const nextItem = sequence[safeIndex + 1] ?? null;
+  const progressPercent =
+    sequence.length === 0
+      ? 0
+      : sequence.length === 1
+        ? 100
+        : Math.min(100, Math.max(0, Math.round((safeIndex / (sequence.length - 1)) * 100)));
+  const progressItemNumber = sequence.length === 0 ? 0 : safeIndex + 1;
+  const currentTitle = current ? readingItemLabel(current) : 'No items';
+
+  React.useEffect(() => {
+    onPositionChange?.(currentTitle, progressPercent);
+  }, [onPositionChange, currentTitle, progressPercent]);
 
   React.useEffect(() => {
     if (pageIndex > lastIndex) setPageIndex(lastIndex);
@@ -469,11 +574,7 @@ export default function PreviewPanel() {
         >
           {sequence.map((item, i) => (
             <option key={i} value={i}>
-              {item.kind === 'title'
-                ? 'Title page'
-                : item.kind === 'matter'
-                  ? item.page.label
-                  : item.chapter.title}
+              {readingItemLabel(item)}
             </option>
           ))}
         </select>
@@ -531,7 +632,7 @@ export default function PreviewPanel() {
             {/* Left page */}
             <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
               {current ? (
-                renderSequenceItem(current, theme, viewMode, state)
+                renderSequenceItem(current, theme, viewMode, state, naturalH)
               ) : (
                 <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
                   No chapters yet. Import or write a manuscript first.
@@ -543,7 +644,7 @@ export default function PreviewPanel() {
             {/* Right page — empty for now */}
             <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
               {nextItem ? (
-                renderSequenceItem(nextItem, theme, viewMode, state)
+                renderSequenceItem(nextItem, theme, viewMode, state, naturalH)
               ) : (
                 <p
                   style={{
@@ -559,7 +660,7 @@ export default function PreviewPanel() {
             </div>
           </>
         ) : current ? (
-          renderSequenceItem(current, theme, viewMode, state)
+          renderSequenceItem(current, theme, viewMode, state, naturalH)
         ) : (
           <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
             No chapters yet. Import or write a manuscript first.
@@ -635,6 +736,14 @@ export default function PreviewPanel() {
             }}
           >
             {renderFrame()}
+          </div>
+        </div>
+        <div className="flex flex-col gap-1 border-t border-black dark:border-white pt-3">
+          <p className="text-[12px] font-mono text-black dark:text-white">
+            ITEM {progressItemNumber} OF {sequence.length} · {progressPercent}% PROOFED
+          </p>
+          <div className="h-[2px] w-full bg-black/20 dark:bg-white/20">
+            <div className="h-[2px] bg-black dark:bg-white" style={{ width: `${progressPercent}%` }} />
           </div>
         </div>
 
@@ -713,6 +822,14 @@ export default function PreviewPanel() {
               {renderViewButtons(barToggleBase)}
             </div>
             <div className="flex flex-wrap items-center gap-2">{renderPageControls()}</div>
+            <div className="flex min-w-[160px] flex-1 flex-col gap-1 px-2">
+              <p className="text-[12px] font-mono text-white">
+                ITEM {progressItemNumber} OF {sequence.length} · {progressPercent}% PROOFED
+              </p>
+              <div className="h-[2px] w-full bg-white/20">
+                <div className="h-[2px] bg-white" style={{ width: `${progressPercent}%` }} />
+              </div>
+            </div>
             <button
               type="button"
               aria-label="Exit fullscreen"

@@ -687,6 +687,60 @@ export default function ThemesPanel() {
                 className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
               />
             </Row>
+            <Row label="Table of contents — include">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex items-center gap-2 text-[13px] text-black dark:text-white disabled:opacity-40">
+                  <input
+                    type="checkbox"
+                    disabled={!(activeTheme.includeVisualToc ?? true)}
+                    checked={activeTheme.tocIncludeParts ?? true}
+                    onChange={(e) => update({ tocIncludeParts: e.target.checked })}
+                    className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none disabled:opacity-40 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                  />
+                  <span>Include Parts in TOC</span>
+                </label>
+                <label className="flex items-center gap-2 text-[13px] text-black dark:text-white disabled:opacity-40">
+                  <input
+                    type="checkbox"
+                    disabled={!(activeTheme.includeVisualToc ?? true)}
+                    checked={activeTheme.tocIncludeChapters ?? true}
+                    onChange={(e) => update({ tocIncludeChapters: e.target.checked })}
+                    className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none disabled:opacity-40 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                  />
+                  <span>Include Chapters in TOC</span>
+                </label>
+                <label className="flex items-center gap-2 text-[13px] text-black dark:text-white disabled:opacity-40">
+                  <input
+                    type="checkbox"
+                    disabled={!(activeTheme.includeVisualToc ?? true)}
+                    checked={activeTheme.tocIncludeFrontMatter ?? true}
+                    onChange={(e) => update({ tocIncludeFrontMatter: e.target.checked })}
+                    className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none disabled:opacity-40 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                  />
+                  <span>Include Front Matter in TOC</span>
+                </label>
+                <label className="flex items-center gap-2 text-[13px] text-black dark:text-white disabled:opacity-40">
+                  <input
+                    type="checkbox"
+                    disabled={!(activeTheme.includeVisualToc ?? true)}
+                    checked={activeTheme.tocIncludeBackMatter ?? true}
+                    onChange={(e) => update({ tocIncludeBackMatter: e.target.checked })}
+                    className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none disabled:opacity-40 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                  />
+                  <span>Include Back Matter in TOC</span>
+                </label>
+                <label className="flex items-center gap-2 text-[13px] text-black dark:text-white disabled:opacity-40">
+                  <input
+                    type="checkbox"
+                    disabled={!(activeTheme.includeVisualToc ?? true)}
+                    checked={activeTheme.tocIncludeSubheadings ?? false}
+                    onChange={(e) => update({ tocIncludeSubheadings: e.target.checked })}
+                    className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none disabled:opacity-40 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                  />
+                  <span>Include Subheadings (H2) in TOC</span>
+                </label>
+              </div>
+            </Row>
 
             {/* Running header */}
             <Toggle

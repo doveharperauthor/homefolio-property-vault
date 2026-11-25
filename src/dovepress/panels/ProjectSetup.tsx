@@ -457,6 +457,25 @@ export default function ProjectSetup() {
               >
                 Create Copyright Page
               </button>
+              <div className="border border-black dark:border-white bg-white dark:bg-black p-4 flex flex-col gap-2">
+                <p className="text-[15px] font-bold text-black dark:text-white">HALF-TITLE PAGE</p>
+                <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                  Inserts a traditional opening recto page bearing only the book title in restrained typography before the full title page.
+                </p>
+                <button
+                  type="button"
+                  className={buttonWhite}
+                  aria-pressed={fm.includeHalfTitle ?? false}
+                  onClick={() =>
+                    dispatch({
+                      type: 'SET_HALF_TITLE',
+                      payload: { enabled: !(fm.includeHalfTitle ?? false) },
+                    })
+                  }
+                >
+                  {(fm.includeHalfTitle ?? false) ? '[ON]' : '[OFF]'}
+                </button>
+              </div>
               <CustomFields placement="front" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, false)} />
               <CustomFields placement="back" fields={fm.customFields ?? []} onChange={(f) => setFm({ customFields: f })} onTogglePlacement={(f) => togglePlacement(f, false)} />
               <select

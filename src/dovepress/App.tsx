@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect } from 'react'
+import React, { Suspense, useCallback, useEffect, useState } from 'react'
 import { hapticTap } from './haptics'
 import { Toaster } from 'sonner'
 import { AppProvider, useAppState, useAppDispatch } from './store'
@@ -101,6 +101,14 @@ export function AppContent(): React.ReactElement {
     [dispatch],
   )
 
+  const [previewPosition, setPreviewPosition] = useState<{ title: string; percent: number } | null>(null)
+
+  const handlePreviewPosition = useCallback((title: string, percent: number) => {
+    setPreviewPosition((prev) =>
+      prev && prev.title === title && prev.percent === percent ? prev : { title, percent },
+    )
+  }, [])
+
   const activePanel = state.activePanel
   const series = activeSeries(state)
   const book = state.books.find((b) => b.id === state.activeBookId)
@@ -198,7 +206,9 @@ export function AppContent(): React.ReactElement {
             className="border-b border-black dark:border-white bg-[#F4F4F4] dark:bg-[#111111] px-4 py-1.5 flex items-center justify-between text-[12px] font-mono leading-none"
           >
             <span className="min-w-0 truncate">
-              {chapterCount} CHAPTERS · {totalWords.toLocaleString()} WORDS
+              {activePanel === 'preview' && previewPosition
+                ? `${previewPosition.title} · ${previewPosition.percent}%`
+                : `${chapterCount} CHAPTERS · ${totalWords.toLocaleString()} WORDS`}
             </span>
             <span className="flex shrink-0 items-center gap-2">
               <span className="max-w-[140px] truncate">{activeThemeName}</span>
@@ -226,7 +236,7 @@ export function AppContent(): React.ReactElement {
             {activePanel === 'chapters' && <ChaptersPanel />}
             {activePanel === 'themes' && <ThemesPanel />}
             {activePanel === 'cover' && <CoverPanel />}
-            {activePanel === 'preview' && <PreviewPanel />}
+            {activePanel === 'preview' && <PreviewPanel onPositionChange={handlePreviewPosition} />}
             {activePanel === 'export' && <OutputPanel />}
           </Suspense>
         </main>

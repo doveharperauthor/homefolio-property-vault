@@ -443,6 +443,56 @@ export default function OutputPanel() {
             />
             Include a printed Contents page
           </label>
+          <div className="flex flex-col gap-2">
+            <p className="text-[15px] font-bold text-black dark:text-white">Table of contents — include</p>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center gap-2 text-[13px] text-black dark:text-white">
+                <input
+                  type="checkbox"
+                  checked={theme?.tocIncludeParts ?? true}
+                  onChange={(e) => updateTheme({ tocIncludeParts: e.target.checked })}
+                  className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white"
+                />
+                <span>Parts</span>
+              </label>
+              <label className="flex items-center gap-2 text-[13px] text-black dark:text-white">
+                <input
+                  type="checkbox"
+                  checked={theme?.tocIncludeChapters ?? true}
+                  onChange={(e) => updateTheme({ tocIncludeChapters: e.target.checked })}
+                  className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white"
+                />
+                <span>Chapters</span>
+              </label>
+              <label className="flex items-center gap-2 text-[13px] text-black dark:text-white">
+                <input
+                  type="checkbox"
+                  checked={theme?.tocIncludeFrontMatter ?? true}
+                  onChange={(e) => updateTheme({ tocIncludeFrontMatter: e.target.checked })}
+                  className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white"
+                />
+                <span>Front matter</span>
+              </label>
+              <label className="flex items-center gap-2 text-[13px] text-black dark:text-white">
+                <input
+                  type="checkbox"
+                  checked={theme?.tocIncludeBackMatter ?? true}
+                  onChange={(e) => updateTheme({ tocIncludeBackMatter: e.target.checked })}
+                  className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white"
+                />
+                <span>Back matter</span>
+              </label>
+              <label className="flex items-center gap-2 text-[13px] text-black dark:text-white">
+                <input
+                  type="checkbox"
+                  checked={theme?.tocIncludeSubheadings ?? false}
+                  onChange={(e) => updateTheme({ tocIncludeSubheadings: e.target.checked })}
+                  className="h-5 w-5 rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white"
+                />
+                <span>Subheadings (H2)</span>
+              </label>
+            </div>
+          </div>
         </div>
 
         {showPreflightDialog && (
