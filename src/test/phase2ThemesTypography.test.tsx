@@ -329,3 +329,70 @@ describe('Phase 2.4 — font import scoping', () => {
     expect(screen.getByText(/Import \.ttf/i)).toBeTruthy();
   });
 });
+
+describe('ThemesPanel TOC matrix (N5/N7)', () => {
+  const MATRIX_LABELS = [
+    'Include Parts in TOC',
+    'Include Chapters in TOC',
+    'Include Front Matter in TOC',
+    'Include Back Matter in TOC',
+    'Include Subheadings (H2) in TOC',
+  ] as const;
+
+  function getMasterCheckbox(): HTMLInputElement {
+    const viaLabel: HTMLElement | null = screen.queryByLabelText(
+      /Include a printed Contents page/i,
+    );
+    if (viaLabel instanceof HTMLInputElement) return viaLabel;
+    const labelText = screen.getByText(/Include a printed Contents page/i);
+    const container =
+      labelText.closest('div') ?? labelText.parentElement ?? document.body;
+    const input = container.querySelector('input[type="checkbox"]');
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error('Master "Include a printed Contents page" checkbox not found');
+    }
+    return input;
+  }
+
+  function getMatrixCheckbox(label: string): HTMLInputElement {
+    const el = screen.getByLabelText(label);
+    if (!(el instanceof HTMLInputElement)) {
+      throw new Error(`Expected a checkbox for "${label}"`);
+    }
+    return el;
+  }
+
+  it('N5: matrix toggle labels match the spec text exactly', async () => {
+    renderPanel();
+    // The TOC matrix only renders inside the custom-theme builder: a preset
+    // is locked, so the panel must be in custom mode first.
+    await enterCustomMode();
+    for (const label of MATRIX_LABELS) {
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(getMatrixCheckbox(label)).toBeTruthy();
+    }
+  });
+
+  it('N7: matrix toggles are disabled while the master switch is off', async () => {
+    renderPanel();
+    // The TOC matrix only renders inside the custom-theme builder: a preset
+    // is locked, so the panel must be in custom mode first.
+    await enterCustomMode();
+    const master = getMasterCheckbox();
+    // Default theme has includeVisualToc true; make sure we start from ON.
+    if (!master.checked) fireEvent.click(master);
+    for (const label of MATRIX_LABELS) {
+      expect(getMatrixCheckbox(label).disabled).toBe(false);
+    }
+
+    fireEvent.click(master);
+    for (const label of MATRIX_LABELS) {
+      expect(getMatrixCheckbox(label).disabled).toBe(true);
+    }
+
+    fireEvent.click(master);
+    for (const label of MATRIX_LABELS) {
+      expect(getMatrixCheckbox(label).disabled).toBe(false);
+    }
+  });
+});

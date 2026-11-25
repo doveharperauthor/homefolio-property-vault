@@ -5,7 +5,7 @@
 
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
-import type { AppState, Chapter, ThemeSettings } from './types';
+import type { AppState, BookPart, Chapter, ThemeSettings } from './types';
 import {
   withEffectiveFrontMatter,
   orderedMatter,
@@ -209,6 +209,13 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     '.dedication { text-align: center; font-style: italic; margin-top: 30%; }',
     '.copyright { font-size: 0.85em; }',
     'img.cover { max-width: 100%; max-height: 100%; }',
+    '.halftitle { text-align: center; margin-top: 35vh; text-transform: uppercase; letter-spacing: 0.08em; }',
+    '.halftitle h1 { font-size: 2em; }',
+    '.part-page { break-before: always; page-break-before: always; text-align: center; margin-top: 30vh; }',
+    '.part-roman { font-family: monospace; letter-spacing: 0.3em; text-transform: uppercase; margin: 0 0 1em 0; }',
+    '.part-title { font-size: 1.8em; font-weight: bold; margin: 0 0 0.5em 0; }',
+    '.part-subtitle { font-style: italic; margin: 0; }',
+    'h2.subhead { font-size: 1.2em; text-align: left; margin: 1.5em 0 0.5em 0; }',
   ]
     .filter(Boolean)
     .join('\n');
@@ -235,10 +242,24 @@ function chapterXhtml(chapter: Chapter, theme: ThemeSettings, index: number): st
     ? '<p class="subtitle">' + markdownToHtmlInline(chapter.subtitle) + '</p>\n'
     : '';
   const paras = splitParagraphs(chapter.content);
+  let subheadCount = 0;
   const body = paras
     .map((p, i) => {
       if (isSceneBreak(p)) {
         return '<p class="scene-break">' + escapeXml(theme.sceneBreakOrnament || p) + '</p>';
+      }
+      const trimmed = p.trim();
+      if (trimmed.startsWith('## ') && !trimmed.startsWith('### ')) {
+        // First line is the subheading; any following lines stay a paragraph.
+        const firstBreak = trimmed.indexOf('\n');
+        const headLine = firstBreak === -1 ? trimmed : trimmed.slice(0, firstBreak);
+        const rest = firstBreak === -1 ? '' : trimmed.slice(firstBreak + 1).trim();
+        const headText = plainTitle(headLine).replace(/`/g, '').trim();
+        if (!headText) return '';
+        subheadCount += 1;
+        const anchor = 'ch' + (index + 1) + '-h' + subheadCount;
+        const head = '<h2 class="subhead" id="' + anchor + '">' + escapeXml(headText) + '</h2>';
+        return rest ? head + '\n<p>' + markdownToHtmlInline(rest) + '</p>' : head;
       }
       const cls: string[] = [];
       if (i === 0) cls.push('first');
@@ -261,6 +282,90 @@ function chapterXhtml(chapter: Chapter, theme: ThemeSettings, index: number): st
   );
 }
 
+export interface SubheadingEntry {
+  text: string;
+  anchor: string;
+}
+
+/**
+ * `## ` headings from a chapter's markdown, in order, as plain text with
+ * stable anchors. `### ` and deeper headings are ignored; a bare `## `
+ * with no text creates no entry; links, bold/italic and inline code are
+ * stripped to plain text (via plainTitle + backtick removal). Only headings
+ * that begin a paragraph (first line or preceded by a blank line) are
+ * counted, matching the anchors chapterXhtml renders.
+ */
+export function extractSubheadings(content: string, chapterIndex: number): SubheadingEntry[] {
+  const entries: SubheadingEntry[] = [];
+  let n = 0;
+  let atParagraphStart = true;
+  for (const rawLine of content.split('\n')) {
+    const line = rawLine.trim();
+    const blank = line === '';
+    if (atParagraphStart && !blank && line.startsWith('## ') && !line.startsWith('### ')) {
+      const text = plainTitle(line).replace(/`/g, '').trim();
+      if (text) {
+        n += 1;
+        entries.push({ text, anchor: 'ch' + (chapterIndex + 1) + '-h' + n });
+      }
+    }
+    atParagraphStart = blank;
+  }
+  return entries;
+}
+
+/** Deterministic 6-hex-char hash (FNV-1a, 32-bit) for sanitised part ids. */
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0').slice(0, 6);
+}
+
+/** File-safe part id for EPUB filenames: UUIDs pass through unchanged. */
+export function sanitizePartId(id: string): string {
+  const clean = id.replace(/[^a-zA-Z0-9_-]/g, '-');
+  // Clean ids pass through exactly (UUIDs unchanged). When sanitisation
+  // changes the id, append a hash of the RAW id so distinct raw ids can
+  // never collide ('a.b' vs 'a-b'); an all-invalid id becomes 'part-<hash>',
+  // never bare 'part'.
+  if (clean === id) return clean;
+  // No alphanumeric characters at all ('!!!' -> '---', '' -> ''): the id
+  // carries no information, so fall back to 'part-<hash>'.
+  if (!/[a-zA-Z0-9]/.test(clean)) return 'part-' + fnv1aHex(id);
+  return clean + '-' + fnv1aHex(id);
+}
+
+export function partHref(partId: string): string {
+  return 'part-' + sanitizePartId(partId) + '.xhtml';
+}
+
+/** Half-title page: the book title only, uppercase, no author or ornaments. */
+export function halfTitleXhtml(title: string): string {
+  return simpleXhtml(
+    title,
+    '<div class="halftitle"><h1>' + escapeXml(title) + '</h1></div>',
+  );
+}
+
+/** Part divider page: PART {ROMAN} overline, title, optional subtitle. */
+export function partXhtml(part: BookPart): string {
+  const title = part.title.trim() || 'Untitled';
+  const subtitle = (part.subtitle ?? '').trim();
+  return simpleXhtml(
+    'Part ' + toRoman(part.number),
+    '<div class="part-page"><p class="part-roman">Part ' +
+      escapeXml(toRoman(part.number)) +
+      '</p><h1 class="part-title">' +
+      escapeXml(title) +
+      '</h1>' +
+      (subtitle ? '<p class="part-subtitle">' + escapeXml(subtitle) + '</p>' : '') +
+      '</div>',
+  );
+}
+
 function simpleXhtml(title: string, bodyHtml: string): string {
   return (
     '<?xml version="1.0" encoding="utf-8"?>\n' +
@@ -275,13 +380,29 @@ function simpleXhtml(title: string, bodyHtml: string): string {
 
 import { readingSequence } from './frontMatter';
 
-function visualTocXhtml(title: string, entries: { href: string; label: string }[]): string {
-  return simpleXhtml(
-    'Contents',
-    '<h1>Contents</h1><ol>' +
-      entries.map((e) => '<li><a href="' + e.href + '">' + escapeXml(e.label) + '</a></li>').join('') +
-      '</ol>',
-  );
+export interface TocEntry {
+  href: string;
+  label: string;
+  children?: TocEntry[];
+}
+
+function visualTocXhtml(title: string, entries: TocEntry[]): string {
+  const renderList = (list: TocEntry[]): string =>
+    '<ol>' +
+    list
+      .map(
+        (e) =>
+          '<li><a href="' +
+          e.href +
+          '">' +
+          escapeXml(e.label) +
+          '</a>' +
+          (e.children && e.children.length > 0 ? renderList(e.children) : '') +
+          '</li>',
+      )
+      .join('') +
+    '</ol>';
+  return simpleXhtml('Contents', '<h1>Contents</h1>' + renderList(entries));
 }
 
 export async function buildEpub(rawState: AppState): Promise<Blob> {
@@ -293,6 +414,8 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
+  const parts = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
+  const includeHalfTitle = state.frontMatter.includeHalfTitle ?? false;
   // Empty book: no chapters AND no author-written custom matter pages.
   // Built-in front-matter text (dedication/copyright/about) alone does
   // not count — but a custom page (e.g. a newsletter back-matter page)
@@ -332,28 +455,86 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     manifest.push('<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>');
     spine.push('<itemref idref="cover"/>');
   }
+  if (includeHalfTitle) {
+    manifest.push('<item id="halftitle" href="halftitle.xhtml" media-type="application/xhtml+xml"/>');
+    spine.push('<itemref idref="halftitle"/>');
+  }
   manifest.push('<item id="titlepage" href="title.xhtml" media-type="application/xhtml+xml"/>');
   spine.push('<itemref idref="titlepage"/>');
   const matterFiles = [...matter.front, ...backMatter].map((p, i) => ({ page: p, id: 'matter' + i, href: 'matter-' + i + '.xhtml' }));
-  const visualTocEntries: { href: string; label: string }[] = [];
-  if (theme.includeVisualToc) {
+  const tocIncludeParts = theme.tocIncludeParts ?? true;
+  const tocIncludeChapters = theme.tocIncludeChapters ?? true;
+  const tocIncludeFrontMatter = theme.tocIncludeFrontMatter ?? true;
+  const tocIncludeBackMatter = theme.tocIncludeBackMatter ?? true;
+  const tocIncludeSubheadings = theme.tocIncludeSubheadings ?? false;
+  // The visual Contents page exists only when the master switch is on AND
+  // at least one granularity flag selects something.
+  const tocOn =
+    theme.includeVisualToc &&
+    (tocIncludeParts || tocIncludeChapters || tocIncludeFrontMatter || tocIncludeBackMatter || tocIncludeSubheadings);
+  const tocEntries: TocEntry[] = [];
+  if (tocOn) {
     manifest.push('<item id="vtoc" href="toc.xhtml" media-type="application/xhtml+xml"/>');
     spine.push('<itemref idref="vtoc"/>');
-    visualTocEntries.push({ href: 'title.xhtml', label: plainTitle(title) });
+  }
+  tocEntries.push({ href: 'title.xhtml', label: plainTitle(title) });
+  if (tocIncludeFrontMatter) {
     for (const m of matterFiles.slice(0, matter.front.length)) {
-      visualTocEntries.push({ href: m.href, label: plainTitle(m.page.label) });
+      tocEntries.push({ href: m.href, label: plainTitle(m.page.label) });
     }
-    chapters.forEach((ch, i) => {
-      if (!isTocChapter(ch)) return;
-      visualTocEntries.push({
-        href: 'chapter-' + (i + 1) + '.xhtml',
-        label: plainTitle(
-          chapterHeadingLines(ch.title, i + 1, theme.chapterNumberFormat).join(' — '),
-        ),
-      });
-    });
+  }
+  const chapterEntry = (ch: Chapter, i: number): TocEntry => {
+    const entry: TocEntry = {
+      href: 'chapter-' + (i + 1) + '.xhtml',
+      label: plainTitle(
+        chapterHeadingLines(ch.title, i + 1, theme.chapterNumberFormat).join(' — '),
+      ),
+    };
+    if (tocIncludeSubheadings) {
+      const subs = extractSubheadings(ch.content, i);
+      if (subs.length > 0) {
+        entry.children = subs.map((s) => ({
+          href: 'chapter-' + (i + 1) + '.xhtml#' + s.anchor,
+          label: s.text,
+        }));
+      }
+    }
+    return entry;
+  };
+  // Nav/ncx nesting follows the shared linear stream (readingSequence): a chapter
+  // nests under its EFFECTIVE part (the divider most recently emitted before it),
+  // never its raw partId; standalone chapters stay top-level; zero-chapter parts
+  // get a bare node at their stream position (children are attached lazily so
+  // parts without nested chapters keep the bare format).
+  let currentPartNode: TocEntry | null = null;
+  for (const item of readingSequence(state)) {
+    if (item.kind === 'part') {
+      currentPartNode = null;
+      if (!tocIncludeParts) continue;
+      const part = parts.find((p) => p.id === item.part.id);
+      if (!part) continue;
+      const node: TocEntry = {
+        href: partHref(part.id),
+        label: 'Part ' + toRoman(part.number) + ': ' + plainTitle(part.title.trim() || 'Untitled'),
+      };
+      tocEntries.push(node);
+      currentPartNode = node;
+    } else if (item.kind === 'chapter') {
+      const ch = item.chapter;
+      const i = chapters.indexOf(ch);
+      if (!tocIncludeChapters || !isTocChapter(ch)) continue;
+      const entry = chapterEntry(ch, i);
+      if (currentPartNode !== null && ch.partId !== null) {
+        if (!currentPartNode.children) currentPartNode.children = [];
+        currentPartNode.children.push(entry);
+      } else {
+        tocEntries.push(entry);
+      }
+    }
+  }
+  if (tocIncludeBackMatter) {
     for (const m of matterFiles.slice(matter.front.length)) {
-      visualTocEntries.push({ href: m.href, label: plainTitle(m.page.label) });
+      tocEntries.push({ href: m.href, label: plainTitle(m.page.label) });
     }
   }
   const pushMatter = (list: typeof matterFiles) =>
@@ -362,11 +543,30 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
       spine.push('<itemref idref="' + m.id + '"/>');
     });
   pushMatter(matterFiles.slice(0, matter.front.length));
-  chapters.forEach((_ch, i) => {
-    const id = 'ch' + (i + 1);
-    manifest.push('<item id="' + id + '" href="chapter-' + (i + 1) + '.xhtml" media-type="application/xhtml+xml"/>');
+  const emittedPartIds = new Set<string>();
+  const pushPart = (part: BookPart) => {
+    const href = partHref(part.id);
+    const id = 'part-' + sanitizePartId(part.id);
+    manifest.push('<item id="' + id + '" href="' + href + '" media-type="application/xhtml+xml"/>');
     spine.push('<itemref idref="' + id + '"/>');
-  });
+    emittedPartIds.add(part.id);
+  };
+  // The middle of the spine is the shared linear part/chapter stream, so dividers
+  // sit immediately before their first chapter and zero-chapter parts land in
+  // their stream position (rule 3).
+  for (const item of readingSequence(state)) {
+    if (item.kind === 'part') {
+      const part = parts.find((p) => p.id === item.part.id);
+      if (!part || emittedPartIds.has(part.id)) continue;
+      pushPart(part);
+    } else if (item.kind === 'chapter') {
+      const ch = item.chapter;
+      const i = chapters.indexOf(ch);
+      const id = 'ch' + (i + 1);
+      manifest.push('<item id="' + id + '" href="chapter-' + (i + 1) + '.xhtml" media-type="application/xhtml+xml"/>');
+      spine.push('<itemref idref="' + id + '"/>');
+    }
+  }
   pushMatter(matterFiles.slice(matter.front.length));
   const coreManifestCount = manifest.length;
 
@@ -381,33 +581,63 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     '<meta property="dcterms:modified">' + now + '</meta>\n' +
     '</metadata>\n<manifest>\n' + manifest.join('\n') + '\n</manifest>\n<spine toc="ncx">\n' + spine.join('\n') + '\n</spine>\n</package>';
 
-  const navPoints = chapters
-    .flatMap((ch, i) =>
-      isTocChapter(ch)
-        ? ['<li><a href="chapter-' + (i + 1) + '.xhtml">' + escapeXml(plainTitle(ch.title)) + '</a></li>']
-        : [],
-    )
-    .join('\n');
+  // Navigation TOC shares the tocEntries tree; when everything is toggled
+  // off it falls back to a minimal valid nav (Title only).
+  const navTree: TocEntry[] = tocOn
+    ? tocEntries
+    : [{ href: 'title.xhtml', label: plainTitle(title) }];
+  const renderNavList = (list: TocEntry[]): string =>
+    '<ol>' +
+    list
+      .map(
+        (e) =>
+          '<li><a href="' +
+          e.href +
+          '">' +
+          escapeXml(e.label) +
+          '</a>' +
+          (e.children && e.children.length > 0 ? renderNavList(e.children) : '') +
+          '</li>',
+      )
+      .join('') +
+    '</ol>';
+  const navPoints = renderNavList(navTree);
   const nav =
-    '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><h1>Contents</h1><ol>\n' +
+    '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><h1>Contents</h1>\n' +
     navPoints +
-    '\n</ol></nav></body></html>';
+    '\n</nav></body></html>';
 
-  const ncxPoints = chapters
-    .flatMap((ch, i) =>
-      isTocChapter(ch)
-        ? [
-            '<navPoint id="np' + (i + 1) + '" playOrder="' + (i + 1) + '"><navLabel><text>' +
-            escapeXml(plainTitle(ch.title)) +
-            '</text></navLabel><content src="chapter-' + (i + 1) + '.xhtml"/></navPoint>',
-          ]
-        : [],
-    )
-    .join('\n');
+  let ncxOrder = 0;
+  let ncxMaxDepth = 1;
+  const renderNcxList = (list: TocEntry[], depth: number): string => {
+    ncxMaxDepth = Math.max(ncxMaxDepth, depth);
+    return list
+      .map((e) => {
+        ncxOrder += 1;
+        const id = 'np' + ncxOrder;
+        const open =
+          '<navPoint id="' +
+          id +
+          '" playOrder="' +
+          ncxOrder +
+          '"><navLabel><text>' +
+          escapeXml(e.label) +
+          '</text></navLabel><content src="' +
+          e.href +
+          '"/>';
+        const children =
+          e.children && e.children.length > 0 ? renderNcxList(e.children, depth + 1) : '';
+        return open + children + '</navPoint>';
+      })
+      .join('\n');
+  };
+  const ncxPoints = renderNcxList(navTree, 1);
   const ncx =
     '<?xml version="1.0" encoding="utf-8"?>\n<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="' +
     escapeXml(uuid) +
-    '"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>' +
+    '"/><meta name="dtb:depth" content="' +
+    ncxMaxDepth +
+    '"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>' +
     escapeXml(title) +
     '</text></docTitle><navMap>\n' +
     ncxPoints +
@@ -462,8 +692,10 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
       '<div class="title-page"><h1>' + escapeXml(title) + '</h1><p>' + escapeXml(author) + '</p></div>',
     ),
   );
+  if (includeHalfTitle) oebps.file('halftitle.xhtml', halfTitleXhtml(title));
+  for (const part of parts) oebps.file(partHref(part.id), partXhtml(part));
   for (const m of matterFiles) oebps.file(m.href, matterXhtml(m.page));
-  if (theme.includeVisualToc) oebps.file('toc.xhtml', visualTocXhtml(title, visualTocEntries));
+  if (tocOn) oebps.file('toc.xhtml', visualTocXhtml(title, tocEntries));
   chapters.forEach((ch, i) => {
     oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme, i));
   });
@@ -912,7 +1144,7 @@ function drawLinkedText(
   return cursorY;
 }
 
-import { chapterHeadingLines } from './chapterFormat';
+import { chapterHeadingLines, toRoman } from './chapterFormat';
 
 /** Fill in defaults for theme fields that older saved projects may lack. */
 export function normalizeTheme(theme: ThemeSettings): ThemeSettings {
@@ -1023,11 +1255,178 @@ export function needsRectoBlank(pageNum: number, rectoOn: boolean): boolean {
  * margin + 60, 20pt per entry, last usable y = pageH - margin), or the
  * page numbers it produces will not match the real layout.
  */
-export function visualTocPageCount(entryCount: number, pageH: number, margin: number): number {
+export interface PdfTocEntry {
+  label: string;
+  page: number;
+  /** 0 = flush left, 1 = chapter under a part, 2 = subheading. */
+  level: 0 | 1 | 2;
+  style: 'title' | 'matter' | 'part' | 'chapter' | 'subhead';
+}
+
+/**
+ * The print TOC entry list, shared by both PDF passes: pass 1 calls this
+ * with an empty pageMap and uses only the length (to reserve virtual TOC
+ * pages); pass 2 calls it with the real pageMap and renders the entries.
+ * Returns [] when the TOC is off (master switch off, or all five
+ * granularity flags off) — callers must gate on length, never reserve or
+ * render for an empty list. Subheading page numbers are their chapter's
+ * start page (the layout pass does not report per-heading pages).
+ */
+export function pdfTocEntries(
+  state: AppState,
+  theme: ThemeSettings,
+  pageMap: Map<string, number>,
+): PdfTocEntry[] {
+  const tocIncludeParts = theme.tocIncludeParts ?? true;
+  const tocIncludeChapters = theme.tocIncludeChapters ?? true;
+  const tocIncludeFrontMatter = theme.tocIncludeFrontMatter ?? true;
+  const tocIncludeBackMatter = theme.tocIncludeBackMatter ?? true;
+  const tocIncludeSubheadings = theme.tocIncludeSubheadings ?? false;
+  if (!theme.includeVisualToc) return [];
+  if (
+    !tocIncludeParts &&
+    !tocIncludeChapters &&
+    !tocIncludeFrontMatter &&
+    !tocIncludeBackMatter &&
+    !tocIncludeSubheadings
+  ) {
+    return [];
+  }
+  const parts = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
+  const chapters = sortedChapters(state);
+  const sortedIndexOf = new Map(chapters.map((c, i) => [c.id, i]));
+  const frontIds = new Set(orderedMatter(state.frontMatter).front.map((p) => p.id));
+  const entries: PdfTocEntry[] = [];
+  entries.push({
+    label: plainTitle(bookTitle(state)),
+    page: pageMap.get('title') ?? 1,
+    level: 0,
+    style: 'title',
+  });
+  let chapterCount = 0;
+  // Rule 2: a chapter's effective part is the divider most recently seen in the
+  // stream (tracked here by its id).
+  let lastPartId: string | null = null;
+  for (const item of readingSequence(state)) {
+    if (item.kind === 'half-title') continue;
+    if (item.kind === 'title') continue; // already the first entry
+    if (item.kind === 'part') {
+      lastPartId = item.part.id;
+      if (!tocIncludeParts) continue;
+      const part = item.part;
+      entries.push({
+        label: 'PART ' + toRoman(part.number) + ': ' + plainTitle(part.title.trim() || 'Untitled'),
+        page: pageMap.get('part:' + part.id) ?? 1,
+        level: 0,
+        style: 'part',
+      });
+      continue;
+    }
+    if (item.kind === 'matter') {
+      const mp = item.page;
+      const isFront = frontIds.has(mp.id);
+      if (isFront && !tocIncludeFrontMatter) continue;
+      if (!isFront && !tocIncludeBackMatter) continue;
+      entries.push({ label: mp.label, page: pageMap.get('matter:' + mp.id) ?? 1, level: 0, style: 'matter' });
+      continue;
+    }
+    // Chapter item.
+    const ch = item.chapter;
+    chapterCount += 1;
+    if (!tocIncludeChapters || !isTocChapter(ch)) continue;
+    const partId = ch.partId ?? null;
+    // Level 1 iff the chapter has a raw partId AND the most recently seen part
+    // item exists (its EFFECTIVE part); standalone chapters stay level 0.
+    const lastPartExists = lastPartId !== null && parts.some((p) => p.id === lastPartId);
+    const inPart = partId !== null && tocIncludeParts && lastPartExists;
+    const chapterPage = pageMap.get('chapter:' + ch.id) ?? 1;
+    entries.push({
+      label: plainTitle(
+        chapterHeadingLines(ch.title, chapterCount, theme.chapterNumberFormat ?? 'words-title').join(' — '),
+      ),
+      page: chapterPage,
+      level: inPart ? 1 : 0,
+      style: 'chapter',
+    });
+    if (tocIncludeSubheadings) {
+      const subs = extractSubheadings(ch.content, sortedIndexOf.get(ch.id) ?? 0);
+      for (const s of subs) {
+        entries.push({ label: s.text, page: chapterPage, level: 2, style: 'subhead' });
+      }
+    }
+  }
+  return entries;
+}
+
+/**
+ * Wrap a print-TOC label into lines and count the dot leaders for its last
+ * line (S10). `measureText` must measure in the font/size the line will be
+ * drawn in. Lines are wrapped to `availW - wrapNumW - GAP`, where wrapNumW
+ * is the page-number width reserved for wrapping: pass 1 and pass 2 must
+ * pass the SAME wrap width (the width of '9999') because pass 1 cannot know
+ * real page numbers yet — a shared reservation is what makes the line counts
+ * agree (FM-X). `numW` is the real number width and only affects the dot
+ * count, never the wrap, so dots stay exact while lines stay identical
+ * between passes. `dots` is 0 when there is no room; never negative.
+ */
+export function layoutTocLeader(
+  label: string,
+  availW: number,
+  numW: number,
+  measureText: (text: string) => number,
+  wrapNumW: number = numW,
+): { lines: string[]; dots: number } {
+  const GAP = 8;
+  const dotW = Math.max(measureText('.'), 0.01);
+  const maxLineW = Math.max(0, availW - wrapNumW - GAP);
+  const words = label.split(/\s+/).filter((w) => w !== '');
+  const lines: string[] = [];
+  let cur = '';
+  const flush = () => {
+    lines.push(cur);
+    cur = '';
+  };
+  for (const word of words) {
+    let rest = word;
+    while (rest !== '') {
+      const candidate = cur === '' ? rest : cur + ' ' + rest;
+      if (measureText(candidate) <= maxLineW) {
+        cur = candidate;
+        rest = '';
+      } else if (cur === '') {
+        // One word alone exceeds the line: break it mid-word
+        // (splitTextToSize behaviour) instead of overflowing.
+        if (maxLineW <= 0) {
+          cur = rest;
+          rest = '';
+        } else {
+          let lo = 1;
+          let hi = rest.length;
+          while (lo < hi) {
+            const mid = Math.ceil((lo + hi) / 2);
+            if (measureText(rest.slice(0, mid)) <= maxLineW) lo = mid;
+            else hi = mid - 1;
+          }
+          cur = rest.slice(0, lo);
+          rest = rest.slice(lo);
+        }
+        flush();
+      } else {
+        flush();
+      }
+    }
+  }
+  if (cur !== '' || lines.length === 0) lines.push(cur);
+  const lastW = measureText(lines[lines.length - 1] ?? '');
+  const dots = Math.max(0, Math.floor((availW - lastW - numW - GAP) / dotW));
+  return { lines, dots };
+}
+
+export function visualTocPageCount(rowCount: number, pageH: number, margin: number): number {
   const firstY = margin + 60;
   const lineH = 20;
   const entriesPerPage = Math.max(1, Math.floor((pageH - margin - firstY) / lineH));
-  return Math.max(1, Math.ceil(entryCount / entriesPerPage));
+  return Math.max(1, Math.ceil(rowCount / entriesPerPage));
 }
 
 function renderMatterPdf(
@@ -1193,6 +1592,9 @@ export async function buildPdf(
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
   const size = TRIM_SIZES[trim];
+  const parts = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
+  const includeHalfTitle = state.frontMatter.includeHalfTitle ?? false;
+  const emittedPartIds = new Set<string>();
   // Same empty-book rule as buildEpub: no chapters AND no author-written
   // custom matter pages (see buildEpub).
   const hasCustomContent = (state.frontMatter.customFields ?? []).some((f) => f.value.trim() !== '');
@@ -1395,6 +1797,21 @@ export async function buildPdf(
     newPage();
   }
 
+  // Half-title page: recto, title only, then a mandatory blank verso.
+  if (includeHalfTitle) {
+    if (pageNum % 2 === 0) newPage(); // advance to a recto page (skipped page stays blank)
+    pageMap.set('halftitle', pageNum);
+    const prevChrome: boolean = chromeOn;
+    chromeOn = false;
+    doc.setFont(headFont, 'bold');
+    doc.setFontSize(28);
+    doc.text(title.toUpperCase(), pageW / 2, pageH * 0.35, { align: 'center', maxWidth: tw() });
+    finishPage();
+    chromeOn = prevChrome;
+    newPage(); // blank verso (no finishPage, so no chrome)
+    newPage(); // advance past the blank verso so the title page lands on a recto
+  }
+
   // Title page
   pageMap.set('title', pageNum);
   doc.setFont(headFont, 'bold');
@@ -1419,27 +1836,124 @@ export async function buildPdf(
   // page numbers in pageMap are already final and the TOC needs no shift.
   // Without this, the TOC flips a chapter from an even to an odd start
   // page and every TOC number after it lands one page late.
-  if (theme.includeVisualToc ?? true) {
-    const tocPages = visualTocPageCount(
-      readingSequence(state).filter((item) => item.kind !== 'chapter' || isTocChapter(item.chapter))
-        .length,
-      pageH,
-      margin,
-    );
+  // Virtual TOC pages: pass 2 renders pdfTocEntries(state, theme, pageMap)
+  // here. Reserving the same line count keeps chapter start pages — and
+  // recto parity — identical between the two passes. The list is built from
+  // an empty pageMap here; only its rendered line count matters.
+  // The reservation is counted in RENDERED LINES, not entries (S10 / FM-X):
+  // long labels wrap onto several lines in pass 2, so reserving by entry
+  // count would undercount and shift every chapter start page after the
+  // TOC. Lines are measured here with the same layoutTocLeader helper and
+  // the same per-entry font/size as pass 2. The page-number width reserved
+  // for wrapping is the width of '9999' in both passes — pass 1 cannot know
+  // real page numbers yet, and a shared reservation is what makes the two
+  // passes agree exactly.
+  const tocEntriesForMeasure = pdfTocEntries(state, theme, new Map());
+  if (tocEntriesForMeasure.length > 0) {
+    const savedFont = doc.getFont();
+    const savedSize = doc.getFontSize();
+    let tocLineCount = 0;
+    for (const e of tocEntriesForMeasure) {
+      const indent = e.level === 1 ? 12 : e.level === 2 ? 24 : 0;
+      const availW = tw() - indent;
+      if (e.style === 'part') {
+        doc.setFont(headFont, 'bold');
+        doc.setFontSize(12);
+        tocLineCount += layoutTocLeader(
+          e.label.toUpperCase(),
+          availW,
+          doc.getTextWidth('9999'),
+          (s) => doc.getTextWidth(s),
+        ).lines.length;
+      } else {
+        doc.setFont(bodyFont, 'normal');
+        doc.setFontSize(e.style === 'subhead' ? 9 : 11);
+        tocLineCount += layoutTocLeader(
+          e.label,
+          availW,
+          doc.getTextWidth('9999'),
+          (s) => doc.getTextWidth(s),
+        ).lines.length;
+      }
+    }
+    doc.setFont(savedFont.fontName ?? 'helvetica', savedFont.fontStyle ?? 'normal');
+    doc.setFontSize(savedSize);
+    const tocPages = visualTocPageCount(tocLineCount, pageH, margin);
     for (let k = 0; k < tocPages; k++) newPage();
   }
 
-  // First, render chapters to learn their start pages.
-  for (let i = 0; i < chapters.length; i++) {
-    const ch = chapters[i];
-    if (!ch) continue;
-    // Recto chapter starts: insert an unnumbered blank verso if needed.
-    if (needsRectoBlank(pageNum, theme.rectoChapterStarts ?? false)) newPage();
-    pageMap.set('chapter:' + ch.id, pageNum);
-    renderChapter(ch, i);
-    finishPage();
-    // Start each chapter on a fresh page, except after the last one.
-    if (i !== chapters.length - 1) newPage();
+  // First, render chapters to learn their start pages. ONE loop over the shared
+  // linear part/chapter stream (readingSequence) so pass 1, pass 2 and the
+  // printed TOC agree on every divider position (FM-A).
+  const partChapterItems = readingSequence(state).filter(
+    (item) => item.kind === 'part' || item.kind === 'chapter',
+  );
+  // FM-D: track whether the current page is still blank. The front matter ends
+  // leaving a fresh page, so the flag starts true (initializing it false would
+  // add a blank page before the first divider and shift page numbers).
+  let freshPage = true;
+  for (let s = 0; s < partChapterItems.length; s++) {
+    const item = partChapterItems[s];
+    if (!item) continue;
+    if (item.kind === 'part') {
+      const part = parts.find((p) => p.id === item.part.id);
+      if (!part || emittedPartIds.has(part.id)) continue;
+      emittedPartIds.add(part.id);
+      // A divider only advances when the page already holds content.
+      if (!freshPage) {
+        newPage();
+        freshPage = true;
+      }
+      if (pageNum % 2 === 0) newPage(); // divider starts on a recto page
+      freshPage = true;
+      pageMap.set('part:' + part.id, pageNum);
+      const prevChrome: boolean = chromeOn;
+      chromeOn = false;
+      const partTitle = part.title.trim() || 'Untitled';
+      const partSubtitle = (part.subtitle ?? '').trim();
+      doc.setFont(headFont, 'normal');
+      doc.setFontSize(12);
+      doc.text('PART ' + toRoman(part.number), pageW / 2, pageH * 0.38, { align: 'center' });
+      doc.setFont(headFont, 'bold');
+      doc.setFontSize(theme.headingFontSize * 0.75);
+      doc.text(partTitle, pageW / 2, pageH * 0.38 + 36, { align: 'center', maxWidth: tw() });
+      if (partSubtitle) {
+        doc.setFont(bodyFont, 'italic');
+        doc.setFontSize(12);
+        doc.text(partSubtitle, pageW / 2, pageH * 0.38 + 60, { align: 'center', maxWidth: tw() });
+      }
+      finishPage();
+      chromeOn = prevChrome;
+      freshPage = false;
+      newPage(); // blank verso (no finishPage, so no chrome)
+      freshPage = true;
+      // Second advance only when a chapter follows: another divider brings its
+      // own fresh-page check + recto rule, and a trailing divider is followed by
+      // the back-matter loop's leading newPage().
+      const next = partChapterItems[s + 1];
+      if (next && next.kind === 'chapter') {
+        newPage(); // advance past the blank verso so the chapter starts on a recto
+        freshPage = true;
+      }
+    } else if (item.kind === 'chapter') {
+      const ch = item.chapter;
+      // Heading numbering uses the index over sorted chapters, not stream position.
+      const i = chapters.indexOf(ch);
+      // Recto chapter starts: insert an unnumbered blank verso if needed.
+      if (needsRectoBlank(pageNum, theme.rectoChapterStarts ?? false)) {
+        newPage();
+        freshPage = true;
+      }
+      pageMap.set('chapter:' + ch.id, pageNum);
+      renderChapter(ch, i);
+      finishPage();
+      freshPage = false;
+      // Start each chapter on a fresh page, except after the last stream item.
+      if (s !== partChapterItems.length - 1) {
+        newPage();
+        freshPage = true;
+      }
+    }
   }
 
   // Back matter — mirrors renderFullPdf so the recorded pages match.
@@ -1483,6 +1997,9 @@ async function renderFullPdf(
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
   const matter = orderedMatter(state.frontMatter);
+  const parts = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
+  const includeHalfTitle = state.frontMatter.includeHalfTitle ?? false;
+  const emittedPartIds = new Set<string>();
   const size = TRIM_SIZES[trim];
   const pageW = size.wPt;
   const pageH = size.hPt;
@@ -1587,6 +2104,20 @@ async function renderFullPdf(
     newPage();
   }
 
+  // Half-title page: recto, title only, then a mandatory blank verso.
+  if (includeHalfTitle) {
+    if (pageNum % 2 === 0) newPage(); // advance to a recto page (skipped page stays blank)
+    const prevChrome: boolean = chromeOn;
+    chromeOn = false;
+    doc.setFont(headFont, 'bold');
+    doc.setFontSize(28);
+    doc.text(title.toUpperCase(), pageW / 2, pageH * 0.35, { align: 'center', maxWidth: tw() });
+    finishPage();
+    chromeOn = prevChrome;
+    newPage(); // blank verso (no finishPage, so no chrome)
+    newPage(); // advance past the blank verso so the title page lands on a recto
+  }
+
   doc.setFont(headFont, 'bold');
   doc.setFontSize(28);
   doc.text(title, pageW / 2, pageH * 0.4, { align: 'center', maxWidth: tw() });
@@ -1604,95 +2135,173 @@ async function renderFullPdf(
   }
 
   // Visual table of contents. Page numbers come from pass 1, which already
-  // advanced past virtual TOC pages, so pageMap holds final numbers and no
-  // shift is applied here.
-  if (theme.includeVisualToc) {
-    const entries: { label: string; page: number }[] = [];
-    let chapterIndex = 0;
-    for (const item of readingSequence(state)) {
-      if ('chapter' in item && item.chapter) {
-        const ch = item.chapter;
-        const label = chapterHeadingLines(
-          ch.title,
-          chapterIndex + 1,
-          theme.chapterNumberFormat ?? 'words-title',
-        ).join(' — ');
-        chapterIndex++;
-        if (!isTocChapter(ch)) continue;
-        entries.push({ label, page: pageMap.get('chapter:' + ch.id) ?? 1 });
-      } else if ('page' in item && item.page) {
-        const mp = item.page;
-        entries.push({ label: mp.label, page: pageMap.get('matter:' + mp.id) ?? 1 });
-      } else {
-        entries.push({ label: title, page: pageMap.get('title') ?? 1 });
-      }
-    }
+  // advanced past virtual TOC pages (same entry list, same count), so
+  // pageMap holds final numbers and no shift is applied here.
+  const pdfEntries = pdfTocEntries(state, theme, pageMap);
+  if (pdfEntries.length > 0) {
     const firstY = margin + 60;
     const lineH = 20;
     doc.setFont(headFont, 'bold');
     doc.setFontSize(18);
     doc.text('Contents', lm(), margin + 20);
-    doc.setFont(bodyFont, 'normal');
-    doc.setFontSize(11);
     let tocY = firstY;
-    for (const e of entries) {
-      if (tocY + lineH > pageH - margin) {
-        finishPage();
-        newPage();
-        tocY = firstY;
-      }
+    for (const e of pdfEntries) {
+      const indent = e.level === 1 ? 12 : e.level === 2 ? 24 : 0;
+      const availW = tw() - indent;
       const num = String(e.page);
-      const labelW = doc.getTextWidth(e.label);
-      const numW = doc.getTextWidth(num);
-      const dotW = Math.max(doc.getTextWidth('.'), 0.01);
-      const dots = Math.max(2, Math.floor((tw() - labelW - numW - 8) / dotW));
-      doc.text(e.label, lm(), tocY);
-      doc.text('.'.repeat(dots), lm() + labelW + 4, tocY);
-      doc.text(num, pageW - rm(), tocY, { align: 'right' });
-      tocY += lineH;
+      if (e.style === 'part') {
+        // Parts: bold uppercase, page number, no dot leaders — but long
+        // labels still wrap (same helper, dots ignored).
+        doc.setFont(headFont, 'bold');
+        doc.setFontSize(12);
+        const numW = doc.getTextWidth(num);
+        const wrapNumW = Math.max(numW, doc.getTextWidth('9999'));
+        const { lines } = layoutTocLeader(
+          e.label.toUpperCase(),
+          availW,
+          numW,
+          (s) => doc.getTextWidth(s),
+          wrapNumW,
+        );
+        for (const line of lines) {
+          if (tocY + lineH > pageH - margin) {
+            finishPage();
+            newPage();
+            tocY = firstY;
+          }
+          doc.text(line, lm() + indent, tocY);
+          doc.text(num, pageW - rm(), tocY, { align: 'right' });
+          tocY += lineH;
+        }
+      } else {
+        doc.setFont(bodyFont, 'normal');
+        doc.setFontSize(e.style === 'subhead' ? 9 : 11);
+        const numW = doc.getTextWidth(num);
+        const wrapNumW = Math.max(numW, doc.getTextWidth('9999'));
+        const { lines, dots } = layoutTocLeader(
+          e.label,
+          availW,
+          numW,
+          (s) => doc.getTextWidth(s),
+          wrapNumW,
+        );
+        for (let li = 0; li < lines.length; li++) {
+          if (tocY + lineH > pageH - margin) {
+            finishPage();
+            newPage();
+            tocY = firstY;
+          }
+          const line = lines[li] ?? '';
+          const last = li === lines.length - 1;
+          doc.text(line, lm() + indent, tocY);
+          if (last && dots > 0) {
+            doc.text('.'.repeat(dots), lm() + indent + doc.getTextWidth(line) + 4, tocY);
+          }
+          if (last) doc.text(num, pageW - rm(), tocY, { align: 'right' });
+          tocY += lineH;
+        }
+      }
     }
     finishPage();
     newPage();
   }
 
-  for (let i = 0; i < chapters.length; i++) {
-    const ch = chapters[i];
-    if (!ch) continue;
-    // Recto chapter starts: insert an unnumbered blank verso if needed.
-    if (needsRectoBlank(pageNum, theme.rectoChapterStarts ?? false)) newPage();
-    currentChapterTitle = plainTitle(ch.title);
-    const headingSize = theme.headingFontSize * 0.75;
-    const alignLeft = theme.chapterHeadingStyle === 'left';
-    const headX = alignLeft ? lm() : pageW / 2;
-    const headAlign: 'left' | 'center' = alignLeft ? 'left' : 'center';
-    doc.setFont(headFont, 'bold');
-    doc.setFontSize(headingSize);
-    const headingY = margin + 40;
-    if (theme.chapterHeadingStyle === 'ornate') {
+  // ONE loop over the shared linear part/chapter stream (readingSequence), kept
+  // paging-identical to pass 1 (FM-A).
+  const partChapterItems = readingSequence(state).filter(
+    (item) => item.kind === 'part' || item.kind === 'chapter',
+  );
+  // FM-D: track whether the current page is still blank. The front matter ends
+  // leaving a fresh page, so the flag starts true (initializing it false would
+  // add a blank page before the first divider and shift page numbers).
+  let freshPage = true;
+  for (let s = 0; s < partChapterItems.length; s++) {
+    const item = partChapterItems[s];
+    if (!item) continue;
+    if (item.kind === 'part') {
+      const part = parts.find((p) => p.id === item.part.id);
+      if (!part || emittedPartIds.has(part.id)) continue;
+      emittedPartIds.add(part.id);
+      // A divider only advances when the page already holds content.
+      if (!freshPage) {
+        newPage();
+        freshPage = true;
+      }
+      if (pageNum % 2 === 0) newPage(); // divider starts on a recto page
+      freshPage = true;
+      const prevChrome: boolean = chromeOn;
+      chromeOn = false;
+      const partTitle = part.title.trim() || 'Untitled';
+      const partSubtitle = (part.subtitle ?? '').trim();
+      doc.setFont(headFont, 'normal');
       doc.setFontSize(12);
-      doc.text('— ❦ —', pageW / 2, headingY - 30, { align: 'center' });
-    }
-    const lines = chapterHeadingLines(
-      ch.title,
-      i + 1,
-      theme.chapterNumberFormat ?? 'words-title',
-    );
-    const numberLine = lines.length === 2 ? lines[0] : undefined;
-    const titleText = (lines.length === 2 ? lines[1] : lines[0]) ?? ch.title;
-    let y = headingY;
-    if (numberLine !== undefined) {
+      doc.text('PART ' + toRoman(part.number), pageW / 2, pageH * 0.38, { align: 'center' });
       doc.setFont(headFont, 'bold');
-      doc.setFontSize(headingSize * 0.5);
-      doc.text(numberLine, headX, y, { align: headAlign });
-      y += headingSize * 0.5 * 1.4;
+      doc.setFontSize(theme.headingFontSize * 0.75);
+      doc.text(partTitle, pageW / 2, pageH * 0.38 + 36, { align: 'center', maxWidth: tw() });
+      if (partSubtitle) {
+        doc.setFont(bodyFont, 'italic');
+        doc.setFontSize(12);
+        doc.text(partSubtitle, pageW / 2, pageH * 0.38 + 60, { align: 'center', maxWidth: tw() });
+      }
+      finishPage();
+      chromeOn = prevChrome;
+      freshPage = false;
+      newPage(); // blank verso (no finishPage, so no chrome)
+      freshPage = true;
+      // Second advance only when a chapter follows (see pass 1).
+      const next = partChapterItems[s + 1];
+      if (next && next.kind === 'chapter') {
+        newPage(); // advance past the blank verso so the chapter starts on a recto
+        freshPage = true;
+      }
+    } else if (item.kind === 'chapter') {
+      const ch = item.chapter;
+      // Heading numbering uses the index over sorted chapters, not stream position.
+      const i = chapters.indexOf(ch);
+      // Recto chapter starts: insert an unnumbered blank verso if needed.
+      if (needsRectoBlank(pageNum, theme.rectoChapterStarts ?? false)) {
+        newPage();
+        freshPage = true;
+      }
+      currentChapterTitle = plainTitle(ch.title);
+      const headingSize = theme.headingFontSize * 0.75;
+      const alignLeft = theme.chapterHeadingStyle === 'left';
+      const headX = alignLeft ? lm() : pageW / 2;
+      const headAlign: 'left' | 'center' = alignLeft ? 'left' : 'center';
+      doc.setFont(headFont, 'bold');
+      doc.setFontSize(headingSize);
+      const headingY = margin + 40;
+      if (theme.chapterHeadingStyle === 'ornate') {
+        doc.setFontSize(12);
+        doc.text('— ❦ —', pageW / 2, headingY - 30, { align: 'center' });
+      }
+      const lines = chapterHeadingLines(
+        ch.title,
+        i + 1,
+        theme.chapterNumberFormat ?? 'words-title',
+      );
+      const numberLine = lines.length === 2 ? lines[0] : undefined;
+      const titleText = (lines.length === 2 ? lines[1] : lines[0]) ?? ch.title;
+      let y = headingY;
+      if (numberLine !== undefined) {
+        doc.setFont(headFont, 'bold');
+        doc.setFontSize(headingSize * 0.5);
+        doc.text(numberLine, headX, y, { align: headAlign });
+        y += headingSize * 0.5 * 1.4;
+      }
+      doc.setFont(headFont, 'bold');
+      doc.setFontSize(headingSize);
+      y = drawStyledHeading(doc, titleText, headX, y, tw(), headFont, headingSize, headAlign);
+      y = drawChapterEpigraph(doc, ch, y, tw(), pageW, bodyFont, theme);
+      renderBody(ch.content, y + 24);
+      finishPage();
+      freshPage = false;
+      if (s !== partChapterItems.length - 1) {
+        newPage();
+        freshPage = true;
+      }
     }
-    doc.setFont(headFont, 'bold');
-    doc.setFontSize(headingSize);
-    y = drawStyledHeading(doc, titleText, headX, y, tw(), headFont, headingSize, headAlign);
-    y = drawChapterEpigraph(doc, ch, y, tw(), pageW, bodyFont, theme);
-    renderBody(ch.content, y + 24);
-    finishPage();
-    if (i !== chapters.length - 1) newPage();
   }
 
   currentChapterTitle = null;
