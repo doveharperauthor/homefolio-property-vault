@@ -209,7 +209,7 @@ export type ReadingItem =
   | { kind: 'title' }
   | { kind: 'matter'; page: MatterPage }
   | { kind: 'part'; part: BookPart }
-  | { kind: 'chapter'; chapter: Chapter };
+  | { kind: 'chapter'; chapter: Chapter; effectivePart: BookPart | null };
 
 /** Full preview/export reading order: title, front matter, chapters, back matter, series page last. */
 export function readingSequence(state: AppState): ReadingItem[] {
@@ -231,9 +231,11 @@ export function readingSequence(state: AppState): ReadingItem[] {
   //    part has a GREATER `order`, or — when no such chapter exists — at the end
   //    of the chapter stream, before back matter.
   const emittedPartIds = new Set<string>();
+  let currentEffectivePart: BookPart | null = null;
   const emitPart = (part: BookPart): void => {
     if (emittedPartIds.has(part.id)) return;
     emittedPartIds.add(part.id);
+    currentEffectivePart = part;
     items.push({ kind: 'part', part });
   };
   const zeroChapterParts = parts.filter(
@@ -250,7 +252,7 @@ export function readingSequence(state: AppState): ReadingItem[] {
       // Rule 1: divider immediately before this part's first chapter.
       emitPart(part);
     }
-    items.push({ kind: 'chapter', chapter });
+    items.push({ kind: 'chapter', chapter, effectivePart: currentEffectivePart });
   }
   // Rule 3 tail: zero-chapter parts with no qualifying chapter.
   for (const part of zeroChapterParts) emitPart(part);

@@ -146,6 +146,7 @@ interface ChapterRowProps {
   onSplitRequest: (chapter: Chapter) => void;
   parts: BookPart[];
   onAssignPart: (chapterId: string, partId: string | null) => void;
+  effectivePart: BookPart | null;
   highlighted: boolean;
 }
 
@@ -165,6 +166,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   onSplitRequest,
   parts,
   onAssignPart,
+  effectivePart,
   highlighted,
 }) => {
   const [editing, setEditing] = useState(false);
@@ -196,7 +198,6 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
 
   const wc = wordCount(chapter.content);
   const readingMinutes = Math.max(1, Math.ceil(wc / 250));
-  const assignedPart = chapter.partId != null ? parts.find((p) => p.id === chapter.partId) : undefined;
 
   return (
     <div
@@ -204,7 +205,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
       className={
         'border border-black dark:border-white bg-white dark:bg-black p-3 flex flex-col gap-2 text-black dark:text-white transition-none' +
         (highlighted ? ' border-2 bg-black text-white dark:bg-white dark:text-black' : '') +
-        (assignedPart ? ' ml-4' : '')
+        (effectivePart ? ' ml-4' : '')
       }
     >
       {/* Header row: index · title / inline edit · reorder */}
@@ -288,6 +289,11 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
           </select>
         </label>
         <div className="flex flex-wrap items-center gap-1">
+          {effectivePart && (
+            <div className="text-[12px] font-bold text-black dark:text-white px-2 py-1 border border-black dark:border-white bg-[rgba(0,0,0,0.05)] dark:bg-[rgba(255,255,255,0.05)]">
+              Part {effectivePart.number}
+            </div>
+          )}
           <button
             onClick={() => { void hapticAction(); onPolishTypography(chapter.id); }}
             className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
@@ -368,6 +374,8 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
   const [editTitle, setEditTitle] = useState(part.title);
   const [editingSubtitle, setEditingSubtitle] = useState(false);
   const [editSubtitle, setEditSubtitle] = useState(part.subtitle ?? '');
+  const isCommittingTitleRef = useRef(false);
+  const isCommittingSubtitleRef = useRef(false);
 
   const btnClass =
     'h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white transition-none disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed';
@@ -376,6 +384,9 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
     'h-8 px-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
   const commitTitle = () => {
+    if (isCommittingTitleRef.current) return;
+    isCommittingTitleRef.current = true;
+    
     const trimmed = editTitle.trim();
     if (!trimmed) {
       setEditTitle(part.title);
@@ -387,6 +398,9 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
   };
 
   const commitSubtitle = () => {
+    if (isCommittingSubtitleRef.current) return;
+    isCommittingSubtitleRef.current = true;
+    
     const trimmed = editSubtitle.trim();
     if (trimmed !== (part.subtitle ?? '').trim()) onEditSubtitle(part.id, trimmed);
     setEditingSubtitle(false);
@@ -407,6 +421,7 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
           onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
             if (e.key === 'Enter') commitTitle();
             else if (e.key === 'Escape') {
+              isCommittingTitleRef.current = false;
               setEditTitle(part.title);
               setEditingTitle(false);
             }
@@ -419,6 +434,7 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
           type="button"
           title="Click to rename"
           onClick={() => {
+            isCommittingTitleRef.current = false;
             setEditTitle(part.title);
             setEditingTitle(true);
           }}
@@ -437,6 +453,7 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
           onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
             if (e.key === 'Enter') commitSubtitle();
             else if (e.key === 'Escape') {
+              isCommittingSubtitleRef.current = false;
               setEditSubtitle(part.subtitle ?? '');
               setEditingSubtitle(false);
             }
@@ -448,6 +465,7 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
         <button
           type="button"
           onClick={() => {
+            isCommittingSubtitleRef.current = false;
             setEditSubtitle(part.subtitle ?? '');
             setEditingSubtitle(true);
           }}
@@ -463,6 +481,7 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
         <button
           type="button"
           onClick={() => {
+            isCommittingTitleRef.current = false;
             setEditTitle(part.title);
             setEditingTitle(true);
           }}
@@ -600,6 +619,7 @@ const ChaptersPanel: React.FC = () => {
 
   const chapters: Chapter[] = [...(state.chapters ?? [])].sort((a, b) => a.order - b.order);
   const parts: BookPart[] = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
+  const sequence = readingSequence(state);
 
   const captureAction = useCallback(
     (description: string) => {
@@ -861,7 +881,7 @@ const ChaptersPanel: React.FC = () => {
         </div>
       ) : (
         <div className="flex flex-col gap-2 overflow-y-auto flex-1">
-          {readingSequence(state)
+          {sequence
             .filter((item) => item.kind === 'part' || item.kind === 'chapter')
             .map((item) =>
               item.kind === 'part' ? (
@@ -870,7 +890,7 @@ const ChaptersPanel: React.FC = () => {
                   part={item.part}
                   isFirst={parts.findIndex((p) => p.id === item.part.id) === 0}
                   isLast={parts.findIndex((p) => p.id === item.part.id) === parts.length - 1}
-                  chapterCount={chapters.filter((c) => c.partId === item.part.id).length}
+                  chapterCount={sequence.filter((s) => s.kind === 'chapter' && s.effectivePart?.id === item.part.id).length}
                   onRename={handleUpdatePartTitle}
                   onEditSubtitle={handleUpdatePartSubtitle}
                   onMoveUp={handleMovePartUp}
@@ -895,6 +915,7 @@ const ChaptersPanel: React.FC = () => {
                   onAddBreakAfter={handleAddBreakAfter}
                   onPolishTypography={handlePolishTypography}
                   onSplitRequest={setSplitTarget}
+                  effectivePart={item.effectivePart ?? null}
                   highlighted={item.chapter.id === highlightedId}
                 />
               ),

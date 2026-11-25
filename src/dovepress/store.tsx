@@ -189,7 +189,8 @@ function loadFromStorage(): AppState {
       // BEFORE returning the repaired state, mirroring the parse-throw path.
       if (repairDroppedParts || repairNulledOrphans) {
         try {
-          localStorage.setItem(`DOVEPRESS_CORRUPTED_BACKUP_${Date.now()}`, raw);
+          const backupKey = `DOVEPRESS_CORRUPTED_BACKUP_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          localStorage.setItem(backupKey, raw);
         } catch {
           // Backup write failed (quota / unavailable) — ignore, keep original blob
         }
@@ -239,7 +240,8 @@ function loadFromStorage(): AppState {
   } catch (err) {
     if (raw !== null) {
       try {
-        localStorage.setItem(`DOVEPRESS_CORRUPTED_BACKUP_${Date.now()}`, raw);
+        const backupKey = `DOVEPRESS_CORRUPTED_BACKUP_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem(backupKey, raw);
       } catch {
         // Backup write failed (quota / unavailable) — ignore, keep original blob
       }
