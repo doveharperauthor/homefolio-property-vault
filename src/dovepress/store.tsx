@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import {
   AppState,
+  BookPart,
   FrontMatter,
   Chapter,
   CoverImage,
@@ -24,7 +25,7 @@ import {
 import { DEFAULT_THEMES } from './themes';
 import { logger } from './logger';
 import { loadNativeState, saveNativeState } from './nativeStorage';
-import { AppError, ERR_STORAGE_QUOTA_EXCEEDED } from './errors';
+import { AppError, ERR_STORAGE_QUOTA_EXCEEDED, ERR_STORAGE_SAVE_FAILED } from './errors';
 import {
   HISTORY_MAX,
   HistoryContext,
@@ -47,6 +48,12 @@ export type AppAction =
   | { type: 'ADD_CHAPTER'; payload: Chapter }
   | { type: 'DELETE_CHAPTER'; payload: { id: string } }
   | { type: 'REORDER_CHAPTERS'; payload: { newOrder: string[] } }
+  | { type: 'ADD_PART'; payload: { title: string; subtitle?: string } }
+  | { type: 'UPDATE_PART'; payload: { id: string; patch: Partial<BookPart> } }
+  | { type: 'DELETE_PART'; payload: { id: string; deleteChapters?: boolean } }
+  | { type: 'REORDER_PARTS'; payload: { newOrder: string[] } }
+  | { type: 'ASSIGN_CHAPTER_PART'; payload: { chapterId: string; partId: string | null } }
+  | { type: 'SET_HALF_TITLE'; payload: { enabled: boolean } }
   | { type: 'SET_COVER'; payload: CoverImage }
   | { type: 'REMOVE_COVER' }
   | { type: 'SET_ACTIVE_THEME'; payload: { id: ThemeId } }
@@ -104,8 +111,10 @@ const DEFAULT_STATE: AppState = {
     dedication: '',
     copyrightText: '',
     aboutAuthor: '',
+    includeHalfTitle: false,
   },
   chapters: [],
+  parts: [],
   cover: null,
   themes: DEFAULT_THEMES,
   activeThemeId: 'modern-minimal',
@@ -152,10 +161,39 @@ function loadFromStorage(): AppState {
           ? { ...t, id: migrateThemeId(t.id), name: t.name === 'Clean' ? 'Modern Minimal' : t.name }
           : t
       );
+      // Corrupt-but-parseable saves: keep only part entries that are objects with a
+      // string id and string title, then renumber at load — never persist the rest.
+      const rawParts: unknown[] = Array.isArray(parsed.parts) ? parsed.parts : [];
+      const normalizedParts: BookPart[] = rawParts
+        .filter(
+          (p): p is BookPart =>
+            typeof p === 'object' &&
+            p !== null &&
+            typeof (p as { id?: unknown }).id === 'string' &&
+            typeof (p as { title?: unknown }).title === 'string',
+        )
+        .map((p, idx) => ({ ...p, number: idx + 1, order: idx }));
+      // Repair flags: a raw part was dropped by the malformed-part filter, or
+      // a chapter's partId will be nulled as orphan below. Theme migration
+      // and default-filling are NOT repair — they never set these flags.
+      const repairDroppedParts = rawParts.length > 0 && normalizedParts.length < rawParts.length;
+      const repairNulledOrphans = (parsed.chapters ?? []).some(
+        (ch) => ch.partId != null && !normalizedParts.some((p) => p.id === ch.partId),
+      );
       // Ensure DEFAULT_THEMES are always present (merge in any missing built-ins)
       const builtInIds = new Set(DEFAULT_THEMES.map((t) => t.id));
       const storedIds = new Set(parsedThemes.map((t) => t.id));
       const missingBuiltIns = DEFAULT_THEMES.filter((t) => !storedIds.has(t.id));
+      // A repair happened (a raw part was dropped, or a chapter's partId was
+      // nulled as orphan): keep the exact raw blob under a timestamped key
+      // BEFORE returning the repaired state, mirroring the parse-throw path.
+      if (repairDroppedParts || repairNulledOrphans) {
+        try {
+          localStorage.setItem(`DOVEPRESS_CORRUPTED_BACKUP_${Date.now()}`, raw);
+        } catch {
+          // Backup write failed (quota / unavailable) — ignore, keep original blob
+        }
+      }
       return {
         ...DEFAULT_STATE,
         ...parsed,
@@ -168,7 +206,32 @@ function loadFromStorage(): AppState {
               ? null
               : migrateThemeId(b.themeOverride),
         })),
-        themes: [...missingBuiltIns, ...parsedThemes.filter((t) => !builtInIds.has(t.id) || storedIds.has(t.id))],
+        parts: normalizedParts,
+        // Orphan partIds (no matching part) normalize to null at load; absent/null = standalone.
+        chapters: (parsed.chapters ?? []).map((ch) =>
+          ch.partId != null && !normalizedParts.some((p) => p.id === ch.partId)
+            ? { ...ch, partId: null }
+            : ch,
+        ),
+        // Deep-merge nested frontMatter defaults; includeHalfTitle defaults to false.
+        frontMatter: {
+          ...DEFAULT_STATE.frontMatter,
+          ...(parsed.frontMatter ?? {}),
+          includeHalfTitle: parsed.frontMatter?.includeHalfTitle ?? false,
+        },
+        themes: [
+          ...missingBuiltIns,
+          ...parsedThemes
+            .filter((t) => !builtInIds.has(t.id) || storedIds.has(t.id))
+            .map((t) => ({
+              ...t,
+              tocIncludeParts: t.tocIncludeParts ?? true,
+              tocIncludeChapters: t.tocIncludeChapters ?? true,
+              tocIncludeFrontMatter: t.tocIncludeFrontMatter ?? true,
+              tocIncludeBackMatter: t.tocIncludeBackMatter ?? true,
+              tocIncludeSubheadings: t.tocIncludeSubheadings ?? false,
+            })),
+        ],
         // Older saves have no darkMode field — normalize to light mode, never undefined.
         darkMode: parsed.darkMode ?? false,
       };
@@ -208,7 +271,7 @@ function saveToStorage(state: AppState): AppError | null {
     logger.error('STORAGE', 'Failed to save manuscript to local storage', {
       error: err instanceof Error ? err.message : String(err),
     });
-    return null;
+    return ERR_STORAGE_SAVE_FAILED(err instanceof Error ? err.message : String(err));
   }
 }
 
@@ -254,6 +317,101 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         chapters: reordered.map((ch, idx) => ({ ...ch, order: idx })),
       };
     }
+
+    case 'ADD_PART': {
+      const parts = state.parts ?? [];
+      const newPart: BookPart = {
+        id: crypto.randomUUID(),
+        title: action.payload.title,
+        number: parts.length + 1,
+        order: parts.length,
+        ...(action.payload.subtitle !== undefined ? { subtitle: action.payload.subtitle } : {}),
+      };
+      return {
+        ...state,
+        // #15: renumber after add so number === order + 1 for every part in array order.
+        parts: [...parts, newPart].map((p, idx) => ({ ...p, number: idx + 1, order: idx })),
+      };
+    }
+
+    case 'UPDATE_PART': {
+      const parts = state.parts ?? [];
+      const { id, patch } = action.payload;
+      if (!parts.some((p) => p.id === id)) return state;
+      const updated = parts.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              title: patch.title ?? p.title,
+              ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle } : {}),
+            }
+          : p,
+      );
+      return {
+        ...state,
+        // number/order are derived — ignore any patched values and renumber.
+        parts: updated.map((p, idx) => ({ ...p, number: idx + 1, order: idx })),
+      };
+    }
+
+    case 'DELETE_PART': {
+      const parts = state.parts ?? [];
+      const id = action.payload.id;
+      if (!parts.some((p) => p.id === id)) return state;
+      const remaining = parts
+        .filter((p) => p.id !== id)
+        .map((p, idx) => ({ ...p, number: idx + 1, order: idx }));
+      // deleteChapters === true removes the assigned chapters; otherwise they are
+      // unassigned (partId set to exactly null).
+      const nextChapters =
+        action.payload.deleteChapters === true
+          ? state.chapters.filter((ch) => ch.partId !== id)
+          : state.chapters.map((ch) => (ch.partId === id ? { ...ch, partId: null } : ch));
+      return {
+        ...state,
+        parts: remaining,
+        chapters: nextChapters,
+      };
+    }
+
+    case 'REORDER_PARTS': {
+      const parts = state.parts ?? [];
+      const newOrder = action.payload.newOrder;
+      const currentIds = parts.map((p) => p.id);
+      const validOrder =
+        newOrder.length === parts.length &&
+        new Set(newOrder).size === newOrder.length &&
+        newOrder.every((id) => currentIds.includes(id));
+      if (!validOrder) return state;
+      const orderMap = new Map(newOrder.map((id, idx) => [id, idx]));
+      const reordered = [...parts]
+        .sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0))
+        .map((p, idx) => ({ ...p, number: idx + 1, order: idx }));
+      return {
+        ...state,
+        parts: reordered,
+      };
+    }
+
+    case 'ASSIGN_CHAPTER_PART': {
+      const { chapterId, partId } = action.payload;
+      const parts = state.parts ?? [];
+      if (!state.chapters.some((ch) => ch.id === chapterId)) return state;
+      if (partId !== null && !parts.some((p) => p.id === partId)) return state;
+      return {
+        ...state,
+        chapters: state.chapters.map((ch) => (ch.id === chapterId ? { ...ch, partId } : ch)),
+      };
+    }
+
+    case 'SET_HALF_TITLE':
+      return {
+        ...state,
+        frontMatter: {
+          ...state.frontMatter,
+          includeHalfTitle: action.payload.enabled,
+        },
+      };
 
     case 'SET_COVER':
       return { ...state, cover: action.payload };
@@ -334,14 +492,40 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'LOAD_SAMPLE':
       return { ...state, ...action.payload };
 
-    case 'RESTORE_BACKUP':
+    case 'RESTORE_BACKUP': {
+      // Same load-time normalization, inlined for the restore path: validate/renumber
+      // parts and clear orphan partIds on chapters before handing the state back.
+      // Legacy backups carry no `parts` key at all — in that case restore exactly as
+      // before (consumers treat `state.parts ?? []` as "no parts").
+      const hasParts = Array.isArray(action.payload.parts);
+      const rawParts: unknown[] = hasParts ? (action.payload.parts as unknown[]) : [];
+      const normalizedParts: BookPart[] = rawParts
+        .filter(
+          (p): p is BookPart =>
+            typeof p === 'object' &&
+            p !== null &&
+            typeof (p as { id?: unknown }).id === 'string' &&
+            typeof (p as { title?: unknown }).title === 'string',
+        )
+        .map((p, idx) => ({ ...p, number: idx + 1, order: idx }));
       return {
         ...action.payload,
+        ...(hasParts
+          ? {
+              parts: normalizedParts,
+              chapters: (action.payload.chapters ?? []).map((ch) =>
+                ch.partId != null && !normalizedParts.some((p) => p.id === ch.partId)
+                  ? { ...ch, partId: null }
+                  : ch,
+              ),
+            }
+          : {}),
         setupDone: true,
         lastSaved: Date.now(),
         // Legacy backups predate dark mode — restore them in light mode.
         darkMode: action.payload.darkMode ?? false,
       };
+    }
 
     case 'HISTORY_RESTORE':
       // Plain state replacement. Never RESTORE_BACKUP: undo must not force
@@ -410,6 +594,28 @@ export function labelForAction(action: AppAction, state: AppState): string | nul
 
     case 'REORDER_CHAPTERS':
       return 'Reordered chapters';
+
+    case 'ADD_PART':
+      return 'Added part';
+
+    case 'UPDATE_PART':
+      return 'Edited part';
+
+    case 'DELETE_PART':
+      return action.payload.deleteChapters
+        ? 'Deleted part and its chapters'
+        : 'Deleted part (chapters kept)';
+
+    case 'REORDER_PARTS':
+      return 'Reordered parts';
+
+    case 'ASSIGN_CHAPTER_PART':
+      return action.payload.partId === null
+        ? 'Removed chapter from part'
+        : 'Assigned chapter to part';
+
+    case 'SET_HALF_TITLE':
+      return action.payload.enabled ? 'Enabled half-title page' : 'Disabled half-title page';
 
     case 'SET_COVER':
       return 'Changed cover';

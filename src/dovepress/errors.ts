@@ -52,6 +52,18 @@ export function ERR_STORAGE_QUOTA_EXCEEDED(): AppError {
   );
 }
 
+export function ERR_STORAGE_SAVE_FAILED(technicalDetails?: string): AppError {
+  return new AppError(
+    'ERR_STORAGE_SAVE_FAILED',
+    'Could not save your manuscript',
+    'DovePress could not save your manuscript because the save failed for an unexpected reason.',
+    'Download the emergency.dovepress backup from the Output tab now, then reload the page — your work is still in memory until you close the tab.',
+    'STORAGE',
+    'fatal',
+    technicalDetails,
+  );
+}
+
 /**
  * IndexedDB font-binary storage is full. Separate from
  * ERR_STORAGE_QUOTA_EXCEEDED (localStorage manuscript saves): different

@@ -1,4 +1,4 @@
-import type { AppState, BookSettings, Chapter, CustomField, FrontMatter, SeriesSettings, SharedFrontMatter } from './types';
+import type { AppState, BookPart, BookSettings, Chapter, CustomField, FrontMatter, SeriesSettings, SharedFrontMatter } from './types';
 
 export const EMPTY_SHARED: SharedFrontMatter = {
   author: '',
@@ -205,18 +205,55 @@ export function createReviewPromptPage(bookTitle: string, reviewUrl: string): Cu
 }
 
 export type ReadingItem =
+  | { kind: 'half-title' }
   | { kind: 'title' }
   | { kind: 'matter'; page: MatterPage }
+  | { kind: 'part'; part: BookPart }
   | { kind: 'chapter'; chapter: Chapter };
 
 /** Full preview/export reading order: title, front matter, chapters, back matter, series page last. */
 export function readingSequence(state: AppState): ReadingItem[] {
   const fm = effectiveFrontMatter(state);
   const { front, back } = orderedMatter(fm);
-  const items: ReadingItem[] = [{ kind: 'title' }];
+  const items: ReadingItem[] = [];
+  if (fm.includeHalfTitle) items.push({ kind: 'half-title' });
+  items.push({ kind: 'title' });
   for (const page of front) items.push({ kind: 'matter', page });
-  const chapters = [...state.chapters].sort((a, b) => a.order - b.order);
-  for (const chapter of chapters) items.push({ kind: 'chapter', chapter });
+  const parts = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
+  const chapters = [...(state.chapters ?? [])].sort((a, b) => a.order - b.order);
+  // ONE shared linear part/chapter stream. Rules:
+  // 1. A part divider is emitted immediately before its first chapter in `order`
+  //    order.
+  // 2. A chapter's effective part is the divider most recently emitted before it,
+  //    so consumers group purely by stream position (raw partId is assignment
+  //    only); standalone chapters (partId null) stay top-level.
+  // 3. Zero-chapter parts are emitted immediately before the first chapter whose
+  //    part has a GREATER `order`, or — when no such chapter exists — at the end
+  //    of the chapter stream, before back matter.
+  const emittedPartIds = new Set<string>();
+  const emitPart = (part: BookPart): void => {
+    if (emittedPartIds.has(part.id)) return;
+    emittedPartIds.add(part.id);
+    items.push({ kind: 'part', part });
+  };
+  const zeroChapterParts = parts.filter(
+    (part) => !chapters.some((chapter) => (chapter.partId ?? null) === part.id),
+  );
+  for (const chapter of chapters) {
+    const partId = chapter.partId ?? null;
+    const part = partId === null ? undefined : parts.find((p) => p.id === partId);
+    if (part) {
+      // Rule 3: pending zero-chapter parts with a smaller `order` come first.
+      for (const zero of zeroChapterParts) {
+        if (zero.order < part.order) emitPart(zero);
+      }
+      // Rule 1: divider immediately before this part's first chapter.
+      emitPart(part);
+    }
+    items.push({ kind: 'chapter', chapter });
+  }
+  // Rule 3 tail: zero-chapter parts with no qualifying chapter.
+  for (const part of zeroChapterParts) emitPart(part);
   for (const page of back) items.push({ kind: 'matter', page });
   const series = seriesPage(state);
   if (series) items.push({ kind: 'matter', page: series });

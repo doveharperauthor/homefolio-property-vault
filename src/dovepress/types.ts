@@ -10,6 +10,7 @@ export interface FrontMatter {
   dedication: string;
   copyrightText: string;
   aboutAuthor: string;
+  includeHalfTitle?: boolean; // default false
   customFields?: CustomField[];
   /** Order of front/back pages around CHAPTERS_MARKER; pages above it are front matter, below it back matter. */
   pageOrder?: string[];
@@ -45,6 +46,14 @@ export interface FormattedSpan {
   url?: string;
 }
 
+export interface BookPart {
+  id: string;
+  title: string;
+  number: number; // 1-indexed
+  subtitle?: string;
+  order: number;
+}
+
 export interface Chapter {
   id: string;
   title: string;
@@ -56,6 +65,7 @@ export interface Chapter {
   subtitle?: string;
   /** Include this chapter in tables of contents; absent or true means included. */
   includeInToc?: boolean;
+  partId?: string | null; // null or undefined = standalone chapter not belonging to a part
 }
 
 export interface CoverImage {
@@ -83,6 +93,11 @@ export interface ThemeSettings {
   gutterMargin: number; // pt, print-PDF inside (spine) margin; 0 = off
   rectoChapterStarts: boolean;
   includeVisualToc: boolean;
+  tocIncludeParts?: boolean; // default true
+  tocIncludeChapters?: boolean; // default true
+  tocIncludeFrontMatter?: boolean; // default true
+  tocIncludeBackMatter?: boolean; // default true
+  tocIncludeSubheadings?: boolean; // default false
   runningHeader: boolean;
   runningFooter: boolean;
   pageNumbers: boolean;
@@ -130,6 +145,7 @@ import type { AppError } from './errors';
 export interface AppState {
   frontMatter: FrontMatter;
   chapters: Chapter[];
+  parts?: BookPart[]; // array of parts in the active book
   cover: CoverImage | null;
   themes: ThemeSettings[];
   activeThemeId: ThemeId;
