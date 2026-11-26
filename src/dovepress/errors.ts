@@ -80,6 +80,50 @@ export function ERR_FONT_STORAGE_LIMIT(): AppError {
   );
 }
 
+export function ERR_IMAGE_OPTIMIZE_FAILED(fileName: string, reason: string): AppError {
+  return new AppError(
+    'ERR_IMAGE_OPTIMIZE_FAILED',
+    'Image Could Not Be Optimized',
+    `DovePress could not process the image "${fileName}" for use in the book: ${reason}`,
+    'Try a different image file, or re-export this image from its original app as a JPEG or PNG and add it again.',
+    'MEDIA',
+    'recoverable',
+  );
+}
+
+export function ERR_IMAGE_STORAGE_QUOTA(fileName: string): AppError {
+  return new AppError(
+    'ERR_IMAGE_STORAGE_QUOTA',
+    'Browser Storage Limit Reached',
+    `DovePress could not store the image "${fileName}" because the browser's storage quota for this site has been reached.`,
+    'Free browser storage for this site (clear site data for DovePress or close other storage-heavy tabs) or remove unused images from the book, then add this image again.',
+    'MEDIA',
+    'recoverable',
+  );
+}
+
+export function ERR_IMAGE_NOT_FOUND(id: string): AppError {
+  return new AppError(
+    'ERR_IMAGE_NOT_FOUND',
+    'Image Not Found',
+    `DovePress could not find the stored image with id "${id}". A placeholder will be shown in its place.`,
+    'Re-add the missing image to the book, or remove the image reference if it is no longer needed.',
+    'MEDIA',
+    'warning',
+  );
+}
+
+export function ERR_IMAGE_UNSUPPORTED_FORMAT(format: string): AppError {
+  return new AppError(
+    'ERR_IMAGE_UNSUPPORTED_FORMAT',
+    'Unsupported Image Format',
+    `DovePress does not support the image format "${format}". Only JPEG, PNG, and WebP images are supported.`,
+    'Convert the image to JPEG, PNG, or WebP and add it again.',
+    'MEDIA',
+    'recoverable',
+  );
+}
+
 export function ERR_IMPORT_EMPTY_FILE(): AppError {
   return new AppError(
     'ERR_IMPORT_EMPTY_FILE',

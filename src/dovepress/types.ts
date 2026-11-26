@@ -68,11 +68,36 @@ export interface Chapter {
   partId?: string | null; // null or undefined = standalone chapter not belonging to a part
 }
 
+export type ImageAlignment = 'center' | 'left' | 'right' | 'full';
+
+export interface ImageMetadata {
+  id: string;
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  width: number;
+  height: number;
+  byteLength: number;
+  aspectRatio: number;
+  addedAt: number;
+}
+
+export interface StoredImageRecord extends ImageMetadata {
+  data: ArrayBuffer;
+}
+
+export interface InlineImageToken {
+  imageId: string;
+  altText: string;
+  caption?: string;
+  alignment: ImageAlignment;
+}
+
 export interface CoverImage {
-  dataUrl: string; // base64 data URL
+  imageId: string;
   fileName: string;
   width: number;
   height: number;
+  dataUrl?: string; // legacy fallback only
 }
 
 export type ThemeId = 'modern-minimal' | 'serif-modern' | 'romance' | string; // string for custom
@@ -110,6 +135,8 @@ export interface ThemeSettings {
   marginBottom: number;
   marginLeft: number;
   marginRight: number;
+  sceneBreakType?: 'text' | 'image'; // default 'text'
+  sceneBreakImageId?: string;
 }
 
 export interface SeriesSettings {

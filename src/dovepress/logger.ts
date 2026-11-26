@@ -13,7 +13,8 @@ export type LogSubsystem =
   | 'FONTS'
   | 'APP'
   | 'IOS_BRIDGE'
-  | 'NATIVE_CRASH';
+  | 'NATIVE_CRASH'
+  | 'MEDIA';
 
 export interface LogErrorInfo {
   name: string;
