@@ -5,7 +5,7 @@
 
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
-import type { AppState, BookPart, Chapter, ThemeSettings } from './types';
+import type { AppState, BookPart, Chapter, ThemeSettings, CoverImage } from './types';
 import {
   withEffectiveFrontMatter,
   orderedMatter,
@@ -16,9 +16,33 @@ import {
 } from './frontMatter';
 import { FONT_FILES } from './fontCatalog';
 import { DEFAULT_THEMES } from './themes';
-import { markdownToHtmlInline, parseInlineFormatting } from './markdownInline';
+import { markdownToHtmlInline, parseInlineFormatting, extractInlineImageTokens, parseInlineImageToken } from './markdownInline';
 import { plainTitle } from './chapterFormat';
 import { isSceneBreakLine } from './chapterDetector';
+import { getImageDataUrl, getImageRecord } from './imageStorage';
+
+const IMAGE_EXT_BY_MIME: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+function sanitizeImageManifestId(id: string): string {
+  return id.replace(/[^A-Za-z0-9_-]/g, '-');
+}
+
+// Resolves a cover's displayable data: URL regardless of whether the binary
+// lives in image storage (current shape) or still as an inline dataUrl
+// (legacy / migration-failed fallback). Never throws — a missing/unreadable
+// stored record simply falls back to any inline dataUrl, then to null.
+async function resolveCoverDataUrl(cover: CoverImage | null): Promise<string | null> {
+  if (!cover) return null;
+  if (cover.imageId) {
+    const resolved = await getImageDataUrl(cover.imageId);
+    if (resolved) return resolved;
+  }
+  return cover.dataUrl ?? null;
+}
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -208,6 +232,16 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     '.title-page h1 { font-size: 2em; }',
     '.dedication { text-align: center; font-style: italic; margin-top: 30%; }',
     '.copyright { font-size: 0.85em; }',
+    'figure { margin: 1.5em 0; text-align: center; }',
+    'figure.fig-center { text-align: center; }',
+    'figure.fig-left { float: left; margin: 0.5em 1.2em 0.5em 0; max-width: 45%; }',
+    'figure.fig-right { float: right; margin: 0.5em 0 0.5em 1.2em; max-width: 45%; }',
+    'figure.fig-full { width: 100%; margin: 2em 0; }',
+    'figure img { max-width: 100%; height: auto; }',
+    'figcaption { font-size: 0.8em; font-style: italic; margin-top: 0.4em; }',
+    'figure.fig-scene { text-align: center; margin: 1.5em 0; }',
+    'figure.fig-scene img { max-width: 160px; height: auto; }',
+    '.image-missing { border: 1px solid currentColor; padding: 1em; text-align: center; font-style: italic; margin: 1.5em 0; }',
     'img.cover { max-width: 100%; max-height: 100%; }',
     '.halftitle { text-align: center; margin-top: 35vh; text-transform: uppercase; letter-spacing: 0.08em; }',
     '.halftitle h1 { font-size: 2em; }',
@@ -221,7 +255,12 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     .join('\n');
 }
 
-function chapterXhtml(chapter: Chapter, theme: ThemeSettings, index: number): string {
+function chapterXhtml(
+  chapter: Chapter,
+  theme: ThemeSettings,
+  index: number,
+  images: Map<string, string | null> = new Map(),
+): string {
   const lines = chapterHeadingLines(
     chapter.title,
     index + 1,
@@ -246,9 +285,28 @@ function chapterXhtml(chapter: Chapter, theme: ThemeSettings, index: number): st
   const body = paras
     .map((p, i) => {
       if (isSceneBreak(p)) {
+        if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
+          const sceneHref = images.get(theme.sceneBreakImageId);
+          if (sceneHref) {
+            return '<figure class="fig-scene"><img src="' + sceneHref + '" alt="Scene break ornament" /></figure>';
+          }
+        }
         return '<p class="scene-break">' + escapeXml(theme.sceneBreakOrnament || p) + '</p>';
       }
       const trimmed = p.trim();
+      const imageToken = parseInlineImageToken(trimmed);
+      if (imageToken) {
+        const href = images.get(imageToken.imageId);
+        const escapedAlt = escapeXml(imageToken.altText || '');
+        if (href) {
+          const align = imageToken.alignment || 'center';
+          const captionHtml = imageToken.caption
+            ? '<figcaption>' + escapeXml(imageToken.caption) + '</figcaption>'
+            : '';
+          return '<figure class="fig-' + align + '"><img src="' + href + '" alt="' + escapedAlt + '" />' + captionHtml + '</figure>';
+        }
+        return '<div class="image-missing"><p>' + escapedAlt + '</p></div>';
+      }
       if (trimmed.startsWith('## ') && !trimmed.startsWith('### ')) {
         // First line is the subheading; any following lines stay a paragraph.
         const firstBreak = trimmed.indexOf('\n');
@@ -422,7 +480,8 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   // is real content and must still export.
   const hasCustomContent = (state.frontMatter.customFields ?? []).some((f) => f.value.trim() !== '');
   if (chapters.length === 0 && !hasCustomContent) throw ERR_EXPORT_NO_CONTENT();
-  let cover = state.cover ? parseCover(state.cover.dataUrl) : null;
+  const resolvedCoverDataUrl = await resolveCoverDataUrl(state.cover);
+  let cover = resolvedCoverDataUrl ? parseCover(resolvedCoverDataUrl) : null;
   if (cover) {
     try {
       base64ToUint8(cover.base64); // validate: atob throws on malformed Base64
@@ -568,6 +627,49 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     }
   }
   pushMatter(matterFiles.slice(matter.front.length));
+
+  // Harvest every image id referenced anywhere in the book so we can bundle
+  // each stored binary exactly once; missing ids degrade to a placeholder at
+  // render time rather than throwing. Binaries are collected here and written
+  // into the OEBPS folder later (oebps does not exist yet at this point).
+  const referencedImageIds = new Map<string, true>();
+  for (const ch of chapters) {
+    for (const tok of extractInlineImageTokens(ch.content)) {
+      if (!referencedImageIds.has(tok.imageId)) referencedImageIds.set(tok.imageId, true);
+    }
+  }
+  for (const m of matterFiles) {
+    if (m.page.kind !== 'copyright' && m.page.kind !== 'dedication') {
+      for (const tok of extractInlineImageTokens(m.page.value)) {
+        if (!referencedImageIds.has(tok.imageId)) referencedImageIds.set(tok.imageId, true);
+      }
+    }
+  }
+  if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
+    if (!referencedImageIds.has(theme.sceneBreakImageId)) referencedImageIds.set(theme.sceneBreakImageId, true);
+  }
+
+  const imageHrefs = new Map<string, string | null>();
+  const harvestedImages = new Map<string, { href: string; data: ArrayBuffer }>();
+  for (const id of referencedImageIds.keys()) {
+    const record = await getImageRecord(id);
+    if (!record) {
+      imageHrefs.set(id, null);
+      continue;
+    }
+    const ext = IMAGE_EXT_BY_MIME[record.mimeType];
+    if (!ext) {
+      logger.warn('EPUB', 'Unsupported image mime type, skipping', { id, mimeType: record.mimeType });
+      imageHrefs.set(id, null);
+      continue;
+    }
+    const href = 'images/' + id + '.' + ext;
+    harvestedImages.set(id, { href, data: record.data });
+    const sanitizedId = sanitizeImageManifestId(id);
+    manifest.push('<item id="img-' + sanitizedId + '" href="' + href + '" media-type="' + record.mimeType + '"/>');
+    imageHrefs.set(id, href);
+  }
+
   const coreManifestCount = manifest.length;
 
   const opf =
@@ -675,6 +777,9 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   }
   oebps.file('content.opf', opf.replace('</manifest>', manifest.slice(coreManifestCount).join('\n') + '</manifest>'));
   oebps.file('style.css', epubCss(theme, fontCss.join('\n')));
+  for (const { href, data } of harvestedImages.values()) {
+    oebps.file(href, data);
+  }
   if (cover) {
     oebps.file('cover.' + cover.ext, base64ToUint8(cover.base64));
     oebps.file(
@@ -694,22 +799,41 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
   );
   if (includeHalfTitle) oebps.file('halftitle.xhtml', halfTitleXhtml(title));
   for (const part of parts) oebps.file(partHref(part.id), partXhtml(part));
-  for (const m of matterFiles) oebps.file(m.href, matterXhtml(m.page));
+  for (const m of matterFiles) oebps.file(m.href, matterXhtml(m.page, imageHrefs));
   if (tocOn) oebps.file('toc.xhtml', visualTocXhtml(title, tocEntries));
   chapters.forEach((ch, i) => {
-    oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme, i));
+    oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme, i, imageHrefs));
   });
 
   return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
 }
 
-function matterXhtml(p: MatterPage): string {
+function matterXhtml(p: MatterPage, images: Map<string, string | null> = new Map()): string {
   if (p.kind === 'copyright') return simpleXhtml('Copyright', '<div class="copyright"><p>' + matterInlineHtml(p.value) + '</p></div>');
   if (p.kind === 'dedication') return simpleXhtml('Dedication', '<div class="dedication"><p>' + matterInlineHtml(p.value) + '</p></div>');
   return simpleXhtml(
     p.label || 'Note',
     '<div class="copyright">' + (p.label ? '<h2>' + escapeXml(p.label) + '</h2>' : '') +
-      p.value.split(/\n+/).map((l) => '<p>' + matterInlineHtml(l) + '</p>').join('') + '</div>',
+      p.value
+        .split(/\n+/)
+        .map((l) => {
+          const trimmed = l.trim();
+          const imageToken = parseInlineImageToken(trimmed);
+          if (imageToken) {
+            const href = images.get(imageToken.imageId);
+            const escapedAlt = escapeXml(imageToken.altText || '');
+            if (href) {
+              const align = imageToken.alignment || 'center';
+              const captionHtml = imageToken.caption
+                ? '<figcaption>' + escapeXml(imageToken.caption) + '</figcaption>'
+                : '';
+              return '<figure class="fig-' + align + '"><img src="' + href + '" alt="' + escapedAlt + '" />' + captionHtml + '</figure>';
+            }
+            return '<div class="image-missing"><p>' + escapedAlt + '</p></div>';
+          }
+          return '<p>' + matterInlineHtml(l) + '</p>';
+        })
+        .join('') + '</div>',
   );
 }
 
@@ -719,6 +843,13 @@ function segmentUrl(seg: LinkSegment): string | undefined {
   if (seg.url) return seg.url;
   if (seg.isUrl || seg.kind === 'url') return seg.text;
   return undefined;
+}
+
+export interface ResolvedPdfImage {
+  dataUrl: string;
+  format: 'JPEG' | 'PNG';
+  widthPt: number;
+  heightPt: number;
 }
 
 export interface StyledParagraphOptions {
@@ -737,6 +868,8 @@ export interface StyledParagraphOptions {
   justify?: boolean;    // full justification of non-final lines (default true)
   finishPage: () => void;
   newPage: () => void;
+  images?: Map<string, ResolvedPdfImage | null>;
+  sceneBreakImageId?: string;
 }
 
 interface StyledToken { text: string; style: string; url?: string }
@@ -765,15 +898,96 @@ export function renderStyledParagraphs(
   const naturalSpaceWidth = widthOf('normal', ' ');
   const breakPage = () => { opts.finishPage(); opts.newPage(); y = opts.margin; };
 
+  const scaleImageToWidth = (img: ResolvedPdfImage, targetW: number): { w: number; h: number } => {
+    const ratio = img.widthPt > 0 ? img.heightPt / img.widthPt : 1;
+    let w = targetW;
+    let h = w * ratio;
+    const maxH = pageH - 2 * margin - 20;
+    if (h > maxH) { h = maxH; w = ratio > 0 ? h / ratio : w; }
+    return { w, h };
+  };
+  const alignedImageWidth = (alignment: string, img: ResolvedPdfImage): number => {
+    if (alignment === 'full') return maxWidth;
+    if (alignment === 'center') return Math.min(maxWidth * 0.8, img.widthPt);
+    return maxWidth * 0.45;
+  };
+  // Wrap a caption to the text width (max 3 lines, ellipsis on the last) so
+  // a long caption never runs off the page edge. Line count feeds totalH,
+  // so pass 1 and pass 2 stay identical.
+  const wrapCaption = (caption: string, size: number): string[] => {
+    doc.setFont(bodyFont, 'italic');
+    doc.setFontSize(size);
+    const lines = doc.splitTextToSize(caption, maxWidth) as string[];
+    if (lines.length <= 3) return lines;
+    const kept = lines.slice(0, 3);
+    let last = kept[2] ?? '';
+    while (last.length > 0 && doc.getTextWidth(last + '…') > maxWidth) {
+      last = last.replace(/\s*\S*$/, '');
+    }
+    kept[2] = last + '…';
+    return kept;
+  };
+  const drawCaptionLines = (lines: string[], topY: number, size: number): void => {
+    doc.setFont(bodyFont, 'italic');
+    doc.setFontSize(size);
+    lines.forEach((line, k) => {
+      doc.text(line, x + maxWidth / 2, topY + size * 1.5 * (k + 1), { align: 'center' });
+    });
+  };
+
   let firstPara = true;
   for (const para of splitParagraphs(content)) {
     if (isSceneBreakLine(para)) {
       y += lh;
       if (y + lh > pageH - margin) breakPage();
+      const sceneImg = opts.sceneBreakImageId ? opts.images?.get(opts.sceneBreakImageId) : undefined;
+      if (sceneImg) {
+        const targetW = Math.min(160, maxWidth * 0.5);
+        const { w: imgW, h: imgH } = scaleImageToWidth(sceneImg, targetW);
+        const totalH = imgH + 12;
+        if (y + totalH > pageH - margin) breakPage();
+        const imgX = x + (maxWidth - imgW) / 2;
+        doc.addImage(sceneImg.dataUrl, sceneImg.format, imgX, y, imgW, imgH);
+        y += totalH;
+        firstPara = false;
+        continue;
+      }
       doc.setFont(bodyFont, 'normal');
       doc.setFontSize(bodySize);
       doc.text(opts.sceneBreakOrnament || para, x + maxWidth / 2, y, { align: 'center' });
       y += lh;
+      firstPara = false;
+      continue;
+    }
+
+    const imageToken = parseInlineImageToken(para.trim());
+    if (imageToken) {
+      const resolvedImg = opts.images?.get(imageToken.imageId);
+      const captionSize = bodySize * 0.8;
+      const captionLines = imageToken.caption ? wrapCaption(imageToken.caption, captionSize) : [];
+      const captionH = captionLines.length > 0 ? captionLines.length * captionSize * 1.5 + 8 : 0;
+      if (resolvedImg) {
+        const targetW = alignedImageWidth(imageToken.alignment, resolvedImg);
+        const { w: imgW, h: imgH } = scaleImageToWidth(resolvedImg, targetW);
+        const totalH = imgH + captionH + 12;
+        if (y + totalH > pageH - margin) breakPage();
+        let imgX = x;
+        if (imageToken.alignment === 'center') imgX = x + (maxWidth - imgW) / 2;
+        else if (imageToken.alignment === 'right') imgX = x + maxWidth - imgW;
+        doc.addImage(resolvedImg.dataUrl, resolvedImg.format, imgX, y, imgW, imgH);
+        if (captionLines.length > 0) drawCaptionLines(captionLines, y + imgH, captionSize);
+        y += totalH;
+      } else {
+        const placeholderH = 48;
+        const totalH = placeholderH + captionH + 12;
+        if (y + totalH > pageH - margin) breakPage();
+        doc.rect(x, y, maxWidth, placeholderH);
+        doc.setFont(bodyFont, 'italic');
+        doc.setFontSize(bodySize);
+        doc.text(imageToken.altText, x + maxWidth / 2, y + placeholderH / 2, { align: 'center' });
+        if (captionLines.length > 0) drawCaptionLines(captionLines, y + placeholderH, captionSize);
+        y += totalH;
+      }
       firstPara = false;
       continue;
     }
@@ -1591,6 +1805,31 @@ export async function buildPdf(
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
+  // Chapters-only harvest: matter-page image tokens are out of scope here
+  // (EPUB already handles generic matter page content).
+  const pdfImageIds = new Set<string>();
+  for (const chapter of chapters) {
+    for (const token of extractInlineImageTokens(chapter.content)) {
+      pdfImageIds.add(token.imageId);
+    }
+  }
+  if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
+    pdfImageIds.add(theme.sceneBreakImageId);
+  }
+  const resolvedImages = new Map<string, ResolvedPdfImage | null>();
+  for (const imageId of pdfImageIds) {
+    const record = await getImageRecord(imageId);
+    if (record && (record.mimeType === 'image/jpeg' || record.mimeType === 'image/png')) {
+      resolvedImages.set(imageId, {
+        dataUrl: 'data:' + record.mimeType + ';base64,' + arrayBufferToBase64(record.data),
+        format: record.mimeType === 'image/jpeg' ? 'JPEG' : 'PNG',
+        widthPt: record.width * 0.75,
+        heightPt: record.height * 0.75,
+      });
+    } else {
+      resolvedImages.set(imageId, null);
+    }
+  }
   const size = TRIM_SIZES[trim];
   const parts = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
   const includeHalfTitle = state.frontMatter.includeHalfTitle ?? false;
@@ -1726,6 +1965,10 @@ export async function buildPdf(
       firstLineSmallCaps: theme.firstLineSmallCaps,
       paragraphIndent: theme.paragraphIndent,
       sceneBreakOrnament: theme.sceneBreakOrnament, justify: true, finishPage, newPage,
+      images: resolvedImages,
+      ...(theme.sceneBreakType === 'image' && theme.sceneBreakImageId
+        ? { sceneBreakImageId: theme.sceneBreakImageId }
+        : {}),
     });
     return y;
   }
@@ -1780,15 +2023,16 @@ export async function buildPdf(
 
   // Cover page
   if (state.cover) {
-    const cover = parseCover(state.cover.dataUrl);
-    if (cover) {
+    const resolvedCoverDataUrlThrowaway = await resolveCoverDataUrl(state.cover);
+    const cover = resolvedCoverDataUrlThrowaway ? parseCover(resolvedCoverDataUrlThrowaway) : null;
+    if (cover && resolvedCoverDataUrlThrowaway) {
       try {
         const format = cover.ext === 'png' ? 'PNG' : 'JPEG';
         const imgW = pageW * 0.8;
         const imgH = imgW * (state.cover.height / Math.max(state.cover.width, 1));
         const h = Math.min(imgH, pageH * 0.8);
         const w = h * (state.cover.width / Math.max(state.cover.height, 1));
-        doc.addImage(state.cover.dataUrl, format, (pageW - w) / 2, (pageH - h) / 2, w, h);
+        doc.addImage(resolvedCoverDataUrlThrowaway, format, (pageW - w) / 2, (pageH - h) / 2, w, h);
       } catch {
         warnings.push('Cover image could not be placed in the PDF.');
       }
@@ -1977,7 +2221,7 @@ export async function buildPdf(
   }
   // Re-run the same layout on doc2 by swapping the active doc.
   // (We do this by re-executing the same code path via a shared helper.)
-  const result = await renderFullPdf(doc2, state, theme, trim, pageMap, bodyFont, headFont, warnings);
+  const result = await renderFullPdf(doc2, state, theme, trim, pageMap, bodyFont, headFont, warnings, resolvedImages);
   void doc;
   return result;
 }
@@ -1991,6 +2235,7 @@ async function renderFullPdf(
   bodyFont: string,
   headFont: string,
   warnings: string[],
+  images: Map<string, ResolvedPdfImage | null>,
 ): Promise<PdfResult> {
   const theme = normalizeTheme(themeIn);
   const title = bookTitle(state);
@@ -2081,21 +2326,26 @@ async function renderFullPdf(
       firstLineSmallCaps: theme.firstLineSmallCaps,
       paragraphIndent: theme.paragraphIndent,
       sceneBreakOrnament: theme.sceneBreakOrnament, justify: true, finishPage, newPage,
+      images,
+      ...(theme.sceneBreakType === 'image' && theme.sceneBreakImageId
+        ? { sceneBreakImageId: theme.sceneBreakImageId }
+        : {}),
     });
     return y;
   }
 
   chromeOn = false;
   if (state.cover) {
-    const cover = parseCover(state.cover.dataUrl);
-    if (cover) {
+    const resolvedCoverDataUrlReal = await resolveCoverDataUrl(state.cover);
+    const cover = resolvedCoverDataUrlReal ? parseCover(resolvedCoverDataUrlReal) : null;
+    if (cover && resolvedCoverDataUrlReal) {
       try {
         const format = cover.ext === 'png' ? 'PNG' : 'JPEG';
         const imgH = pageH * 0.8;
         const imgW = imgH * (state.cover.width / Math.max(state.cover.height, 1));
         const w = Math.min(imgW, pageW * 0.8);
         const h = w * (state.cover.height / Math.max(state.cover.width, 1));
-        doc.addImage(state.cover.dataUrl, format, (pageW - w) / 2, (pageH - h) / 2, w, h);
+        doc.addImage(resolvedCoverDataUrlReal, format, (pageW - w) / 2, (pageH - h) / 2, w, h);
       } catch {
         warnings.push('Cover image could not be placed in the PDF.');
       }
@@ -2405,7 +2655,8 @@ export async function buildProjectZip(state: AppState): Promise<Blob> {
   const { cover, ...rest } = state;
   zip.file('dovepress-project.json', JSON.stringify(rest, null, 2));
   if (cover) {
-    const parsed = parseCover(cover.dataUrl);
+    const resolvedCoverDataUrl = await resolveCoverDataUrl(cover);
+    const parsed = resolvedCoverDataUrl ? parseCover(resolvedCoverDataUrl) : null;
     if (parsed) {
       zip.file('cover.' + parsed.ext, base64ToUint8(parsed.base64));
       zip.file(

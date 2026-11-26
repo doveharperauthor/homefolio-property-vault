@@ -3,7 +3,7 @@ import { hapticSuccess } from '../haptics';
 import { FontManager } from '../components/FontManager';
 import { toast } from 'sonner';
 import { useAppState, useAppDispatch } from '../store';
-import { exportProjectBackup, parseProjectBackup, parseProjectBackupFile, restoreCustomFontsFromBackup } from '../backup';
+import { exportProjectBackup, parseProjectBackup, parseProjectBackupFile, restoreCustomFontsFromBackup, restoreImagesFromBackup } from '../backup';
 import { useHistory } from '../historyStore';
 import { logger } from '../logger';
 import type { CustomField, FrontMatter, SharedFrontMatter } from '../types';
@@ -40,6 +40,9 @@ export function BackupLibraryControls() {
         if (envelope.customFonts?.length) {
           await restoreCustomFontsFromBackup(envelope.customFonts);
           dispatch({ type: 'REFRESH_CUSTOM_FONTS' });
+        }
+        if (envelope.images?.length) {
+          await restoreImagesFromBackup(envelope.images);
         }
         // Undo history is a bonus too: a bad history never fails a good restore.
         try {

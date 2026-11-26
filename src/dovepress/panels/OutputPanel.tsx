@@ -17,6 +17,8 @@ import { exportProjectBackup } from '../backup';
 import { runPreflightInspection, type PreflightReport } from '../preflight';
 import type { ThemeSettings } from '../types';
 import { ERR_BACKUP_CORRUPT, toAppError, type AppError } from '../errors';
+import { saveImageRecord } from '../imageStorage';
+import { base64ToArrayBufferChunked } from '../coverMigration';
 import { ErrorAlert, ErrorDialog } from '../components/ErrorDialog';
 import { logger, type LogSubsystem } from '../logger';
 
@@ -233,16 +235,37 @@ export default function OutputPanel() {
         const meta = JSON.parse(await coverMetaFile.async('text')) as { ext: string; fileName: string; width: number; height: number };
         const imgFile = zip.file('cover.' + meta.ext);
         if (imgFile) {
-          const base64 = await imgFile.async('base64');
-          dispatch({
-            type: 'SET_COVER',
-            payload: {
-              dataUrl: 'data:image/' + (meta.ext === 'png' ? 'png' : 'jpeg') + ';base64,' + base64,
+          try {
+            const base64 = await imgFile.async('base64');
+            const bytes = base64ToArrayBufferChunked(base64);
+            const mimeType = meta.ext === 'png' ? 'image/png' : 'image/jpeg';
+            const imageId = 'img_cover_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+            await saveImageRecord({
+              id: imageId,
               fileName: meta.fileName,
+              mimeType,
               width: meta.width,
               height: meta.height,
-            },
-          });
+              byteLength: bytes.byteLength,
+              aspectRatio: meta.width / Math.max(meta.height, 1),
+              addedAt: Date.now(),
+              data: bytes,
+            });
+            dispatch({
+              type: 'SET_COVER',
+              payload: {
+                imageId,
+                fileName: meta.fileName,
+                width: meta.width,
+                height: meta.height,
+              },
+            });
+          } catch (err) {
+            logger.error('MEDIA', 'Restored project cover image could not be saved; rest of project restored', {
+              error: err instanceof Error ? err.message : String(err),
+            });
+            setError(toAppError(err, 'MEDIA'));
+          }
         }
       }
       setStatus('Project restored from backup.');

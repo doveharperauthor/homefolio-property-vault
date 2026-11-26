@@ -1,0 +1,1156 @@
+// fake-indexeddb FIRST, per repo precedent (see customFontStorage.test.ts).
+import 'fake-indexeddb/auto';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  deleteImageRecord,
+  getImageBlob,
+  getImageRecord,
+  getImageUrl,
+  listAllImageMetadata,
+  saveImageRecord,
+} from '../dovepress/imageStorage';
+import {
+  chooseEncodingFormat,
+  computeScaledDimensions,
+  formatBytes,
+  optimizeImage,
+} from '../dovepress/imageOptimizer';
+import {
+  ERR_IMAGE_NOT_FOUND,
+  ERR_IMAGE_OPTIMIZE_FAILED,
+  ERR_IMAGE_STORAGE_QUOTA,
+  ERR_IMAGE_UNSUPPORTED_FORMAT,
+} from '../dovepress/errors';
+import JSZip from 'jszip';
+import React from 'react';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { appReducer } from '../dovepress/store';
+import { buildEpub, buildProjectZip, renderStyledParagraphs } from '../dovepress/export';
+import type { ResolvedPdfImage } from '../dovepress/export';
+import {
+  parseProjectBackupFile,
+  restoreImagesFromBackup,
+  serializeProjectBackupWithFonts,
+} from '../dovepress/backup';
+import { DEFAULT_THEMES } from '../dovepress/themes';
+import { ChapterImageFigure } from '../dovepress/components/ChapterImageFigure';
+import { hasLegacyCoverDataUrl, migrateLegacyCover } from '../dovepress/coverMigration';
+import {
+  INLINE_IMAGE_PATTERN,
+  parseInlineImageToken,
+  extractInlineImageTokens,
+  formatInlineImageToken,
+  appendImageTokenToChapter,
+} from '../dovepress/markdownInline';
+import InsertImageModal from '../dovepress/components/InsertImageModal';
+import type { AppState, CoverImage, StoredImageRecord } from '../dovepress/types';
+
+/** Deletes the real fake-indexeddb database between tests so records don't leak across tests. */
+async function resetMediaDatabase(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const req = indexedDB.deleteDatabase('dovepress_media');
+    req.onsuccess = () => resolve();
+    req.onerror = () => resolve();
+    req.onblocked = () => resolve();
+  });
+}
+
+function makeRecord(overrides: Partial<StoredImageRecord> = {}): StoredImageRecord {
+  const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  return {
+    id: 'img-1',
+    fileName: 'photo.jpg',
+    mimeType: 'image/jpeg',
+    width: 800,
+    height: 600,
+    byteLength: bytes.byteLength,
+    aspectRatio: 800 / 600,
+    addedAt: Date.now(),
+    data: bytes.buffer,
+    ...overrides,
+  };
+}
+
+describe('imageStorage', () => {
+  beforeEach(async () => {
+    await resetMediaDatabase();
+  });
+
+  it('round-trips bytes exactly through save and getImageRecord', async () => {
+    const record = makeRecord();
+    await saveImageRecord(record);
+    const loaded = await getImageRecord(record.id);
+    expect(loaded).not.toBeNull();
+    expect(new Uint8Array(loaded!.data)).toEqual(new Uint8Array(record.data));
+    expect(loaded!.mimeType).toBe('image/jpeg');
+  });
+
+  it('returns null from getImageRecord when the id is absent', async () => {
+    const loaded = await getImageRecord('does-not-exist');
+    expect(loaded).toBeNull();
+  });
+
+  it('getImageBlob returns a Blob with the record mimeType', async () => {
+    const record = makeRecord({ id: 'img-blob', mimeType: 'image/png' });
+    await saveImageRecord(record);
+    const blob = await getImageBlob(record.id);
+    expect(blob).not.toBeNull();
+    expect(blob!.type).toBe('image/png');
+  });
+
+  it('getImageUrl returns the same blob: URL string on repeat calls', async () => {
+    const record = makeRecord({ id: 'img-url' });
+    await saveImageRecord(record);
+    const first = await getImageUrl(record.id);
+    const second = await getImageUrl(record.id);
+    expect(first).not.toBeNull();
+    expect(first).toMatch(/^blob:/);
+    expect(second).toBe(first);
+  });
+
+  it('getImageUrl returns null when the record is absent', async () => {
+    const url = await getImageUrl('nope');
+    expect(url).toBeNull();
+  });
+
+  it('deleteImageRecord revokes the cached object URL and subsequent get returns null', async () => {
+    const record = makeRecord({ id: 'img-delete' });
+    await saveImageRecord(record);
+    const url = await getImageUrl(record.id);
+    expect(url).not.toBeNull();
+
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
+    await deleteImageRecord(record.id);
+    expect(revokeSpy).toHaveBeenCalledWith(url);
+    revokeSpy.mockRestore();
+
+    const loaded = await getImageRecord(record.id);
+    expect(loaded).toBeNull();
+  });
+
+  it('deleting a missing id is a no-op, not an error', async () => {
+    await expect(deleteImageRecord('never-existed')).resolves.toBeUndefined();
+  });
+
+  it('listAllImageMetadata returns metadata without data, sorted by addedAt, for multiple records', async () => {
+    const earlier = makeRecord({ id: 'img-a', fileName: 'a.jpg', addedAt: 1000 });
+    const later = makeRecord({ id: 'img-b', fileName: 'b.jpg', addedAt: 2000 });
+    // Save in reverse order to prove the sort, not insertion order.
+    await saveImageRecord(later);
+    await saveImageRecord(earlier);
+
+    const metadata = await listAllImageMetadata();
+    expect(metadata).toHaveLength(2);
+    expect(metadata.map((m) => m.id)).toEqual(['img-a', 'img-b']);
+    for (const entry of metadata) {
+      expect(entry).not.toHaveProperty('data');
+    }
+  });
+});
+
+describe('imageOptimizer: computeScaledDimensions (pure geometry)', () => {
+  it('scales a 6000x4000 landscape image to 2048x1365 (Math.round on the shorter edge)', () => {
+    const result = computeScaledDimensions(6000, 4000);
+    expect(result).toEqual({ width: 2048, height: 1365 });
+  });
+
+  it('preserves aspect ratio to the closest integer pixel (spec 0.01% is unachievable in integers at this scale: 2048/1365 errs 0.024%, and 1365 is already the closest integer to the ideal 1365.33)', () => {
+    const result = computeScaledDimensions(6000, 4000);
+    const idealHeight = (4000 * 2048) / 6000;
+    expect(Math.abs(result.height - idealHeight)).toBeLessThan(1);
+    expect(result.width).toBe(2048);
+  });
+
+  it('leaves images already under MAX_DIMENSION unchanged', () => {
+    const result = computeScaledDimensions(1024, 768);
+    expect(result).toEqual({ width: 1024, height: 768 });
+  });
+
+  it('clamps the height edge for a portrait 4000x6000 image', () => {
+    const result = computeScaledDimensions(4000, 6000);
+    expect(result.height).toBe(2048);
+    expect(result.width).toBe(1365);
+  });
+});
+
+describe('imageOptimizer: chooseEncodingFormat (pure alpha-scan decision)', () => {
+  // jsdom's stubbed canvas has no real pixel pipeline (getContext/getImageData
+  // are not implemented), so the alpha-transparency decision is tested here
+  // directly against the extracted pure function rather than through a faked
+  // canvas draw -> getImageData round trip. This is the "test the decision
+  // function you extracted" path called out in the task.
+
+  it('chooses JPEG when every pixel is fully opaque', () => {
+    // Two opaque RGBA pixels.
+    const data = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]);
+    expect(chooseEncodingFormat({ data })).toBe('image/jpeg');
+  });
+
+  it('chooses PNG when any pixel has alpha < 255', () => {
+    // First pixel opaque, second pixel partially transparent.
+    const data = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 128]);
+    expect(chooseEncodingFormat({ data })).toBe('image/png');
+  });
+});
+
+describe('imageOptimizer: optimizeImage encode path (canvas boundary stubbed here only)', () => {
+  const originalGetContext = HTMLCanvasElement.prototype.getContext;
+  const originalToBlob = HTMLCanvasElement.prototype.toBlob;
+  const originalCreateImageBitmap = globalThis.createImageBitmap;
+
+  function stubCanvasForOpaqueEncode() {
+    // getContext: drawImage is a no-op; getImageData returns a small fully
+    // opaque buffer sized to the canvas's own (already-downscaled) dimensions,
+    // matching the "do the alpha scan on the downscaled canvas" requirement.
+    HTMLCanvasElement.prototype.getContext = vi.fn(function (this: HTMLCanvasElement) {
+      return {
+        drawImage: vi.fn(),
+        getImageData: () => {
+          const pixelCount = this.width * this.height;
+          const data = new Uint8ClampedArray(pixelCount * 4).fill(255);
+          return { data, width: this.width, height: this.height } as unknown as ImageData;
+        },
+      };
+    }) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+    HTMLCanvasElement.prototype.toBlob = vi.fn(function (
+      this: HTMLCanvasElement,
+      callback: (blob: Blob | null) => void,
+      type?: string,
+    ) {
+      callback(new Blob([new Uint8Array([1, 2, 3])], { type: type ?? 'image/jpeg' }));
+    }) as unknown as typeof HTMLCanvasElement.prototype.toBlob;
+  }
+
+  beforeEach(() => {
+    stubCanvasForOpaqueEncode();
+    // Fake source decode: bypass createImageBitmap entirely by making it
+    // reject so the HTMLImageElement fallback path is NOT hit either —
+    // instead we stub createImageBitmap to resolve with a fake bitmap-like
+    // object exposing width/height and a no-op close(), which is all this
+    // module needs from a real ImageBitmap for the encode path under test.
+    globalThis.createImageBitmap = vi.fn(async () => ({
+      width: 3000,
+      height: 2000,
+      close: vi.fn(),
+    })) as unknown as typeof createImageBitmap;
+  });
+
+  // Restore the real canvas boundary after EVERY test in this describe,
+  // so later describes/files never see the stubbed canvas or bitmap.
+  afterEach(() => {
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    HTMLCanvasElement.prototype.toBlob = originalToBlob;
+    globalThis.createImageBitmap = originalCreateImageBitmap;
+  });
+
+  it('encodes a 3000x2000 opaque source as JPEG at <= 2048 on the longest edge', async () => {
+    const file = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }) as unknown as File;
+    const result = await optimizeImage(file, 'big-photo.jpg');
+    expect(result.mimeType).toBe('image/jpeg');
+    expect(Math.max(result.width, result.height)).toBeLessThanOrEqual(2048);
+    expect(result.originalWidth).toBe(3000);
+    expect(result.originalHeight).toBe(2000);
+  });
+
+  it('throws ERR_IMAGE_UNSUPPORTED_FORMAT for an unsupported input type', async () => {
+    const file = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/gif' }) as unknown as File;
+    await expect(optimizeImage(file, 'anim.gif')).rejects.toMatchObject({
+      code: 'ERR_IMAGE_UNSUPPORTED_FORMAT',
+    });
+  });
+
+  it('wraps decode failures as ERR_IMAGE_OPTIMIZE_FAILED, never a raw error', async () => {
+    globalThis.createImageBitmap = vi.fn(async () => {
+      throw new Error('boom');
+    }) as unknown as typeof createImageBitmap;
+    // Force the HTMLImageElement fallback to also fail by never firing onload.
+    const originalImage = globalThis.Image;
+    globalThis.Image = class {
+      onerror: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    } as unknown as typeof Image;
+
+    const file = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }) as unknown as File;
+    await expect(optimizeImage(file, 'broken.jpg')).rejects.toMatchObject({
+      code: 'ERR_IMAGE_OPTIMIZE_FAILED',
+    });
+
+    globalThis.Image = originalImage;
+  });
+
+});
+
+describe('imageOptimizer: formatBytes', () => {
+  it('formats bytes, KB, and MB with the expected units', () => {
+    expect(formatBytes(500)).toBe('500 B');
+    expect(formatBytes(348 * 1024)).toBe('348.0KB');
+    expect(formatBytes(Math.round(6.2 * 1024 * 1024))).toBe('6.2MB');
+  });
+});
+
+describe('error catalog: MEDIA subsystem factories', () => {
+  it('ERR_IMAGE_OPTIMIZE_FAILED returns subsystem MEDIA with the expected code', () => {
+    const err = ERR_IMAGE_OPTIMIZE_FAILED('photo.jpg', 'decode failed');
+    expect(err.subsystem).toBe('MEDIA');
+    expect(err.code).toBe('ERR_IMAGE_OPTIMIZE_FAILED');
+  });
+
+  it('ERR_IMAGE_STORAGE_QUOTA names the file in its message', () => {
+    const err = ERR_IMAGE_STORAGE_QUOTA('vacation-photo.png');
+    expect(err.subsystem).toBe('MEDIA');
+    expect(err.code).toBe('ERR_IMAGE_STORAGE_QUOTA');
+    expect(err.message).toContain('vacation-photo.png');
+  });
+
+  it('ERR_IMAGE_NOT_FOUND returns subsystem MEDIA, warning severity', () => {
+    const err = ERR_IMAGE_NOT_FOUND('img-123');
+    expect(err.subsystem).toBe('MEDIA');
+    expect(err.code).toBe('ERR_IMAGE_NOT_FOUND');
+    expect(err.severity).toBe('warning');
+  });
+
+  it('ERR_IMAGE_UNSUPPORTED_FORMAT returns subsystem MEDIA with the expected code', () => {
+    const err = ERR_IMAGE_UNSUPPORTED_FORMAT('image/gif');
+    expect(err.subsystem).toBe('MEDIA');
+    expect(err.code).toBe('ERR_IMAGE_UNSUPPORTED_FORMAT');
+  });
+});
+
+describe('types: CoverImage without dataUrl type-checks', () => {
+  it('accepts a CoverImage literal with no dataUrl (tsc enforces this at compile time)', () => {
+    const cover: CoverImage = {
+      imageId: 'img-cover-1',
+      fileName: 'cover.jpg',
+      width: 1600,
+      height: 2400,
+    };
+    expect(cover.dataUrl).toBeUndefined();
+    expect(cover.imageId).toBe('img-cover-1');
+  });
+});
+
+describe('storage decoupling: binaries never land in localStorage (edge case 1a)', () => {
+  it('saving image records does not change the dovepress-state blob byte length', async () => {
+    localStorage.setItem('dovepress-state', JSON.stringify({ chapters: [], note: 'seed' }));
+    const before = localStorage.getItem('dovepress-state')!.length;
+    const big = new Uint8Array(200 * 1024).fill(7);
+    for (let i = 0; i < 3; i++) {
+      await saveImageRecord({
+        id: `img-big-${i}`,
+        fileName: `big-${i}.jpg`,
+        mimeType: 'image/jpeg',
+        width: 800,
+        height: 600,
+        byteLength: big.byteLength,
+        aspectRatio: 800 / 600,
+        addedAt: 1000 + i,
+        data: big.buffer.slice(0),
+      });
+    }
+    const after = localStorage.getItem('dovepress-state')!;
+    expect(after.length).toBe(before);
+    expect(after).toBe(JSON.stringify({ chapters: [], note: 'seed' }));
+    localStorage.removeItem('dovepress-state');
+  });
+});
+
+describe('coverMigration: legacy dataUrl cover (edge case 1b)', () => {
+  beforeEach(async () => {
+    await resetMediaDatabase();
+  });
+
+  function legacyCover(): CoverImage {
+    // Small valid base64 payload (bytes 0..9); migration only decodes bytes,
+    // it never parses image content.
+    const bytes = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const base64 = btoa(String.fromCharCode(...bytes));
+    return {
+      // Legacy shape predates the required imageId field.
+      dataUrl: `data:image/jpeg;base64,${base64}`,
+      fileName: 'old.jpg',
+      width: 100,
+      height: 100,
+    } as unknown as CoverImage;
+  }
+
+  it('migrates a legacy cover into image storage and a second call is a no-op', async () => {
+    const cover = legacyCover();
+    expect(hasLegacyCoverDataUrl(cover)).toBe(true);
+    const result = await migrateLegacyCover(cover, cover.dataUrl ?? null);
+    expect(result.status).toBe('migrated');
+    expect(result.imageId).toMatch(/^img_cover_/);
+    const stored = await getImageRecord(result.imageId!);
+    expect(stored).not.toBeNull();
+    expect(new Uint8Array(stored!.data)).toEqual(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]));
+    expect(stored!.fileName).toBe('old.jpg');
+
+    const migratedCover: CoverImage = {
+      imageId: result.imageId!,
+      fileName: 'old.jpg',
+      width: 100,
+      height: 100,
+    };
+    expect(hasLegacyCoverDataUrl(migratedCover)).toBe(false);
+    const second = await migrateLegacyCover(migratedCover, null);
+    expect(second.status).toBe('no-legacy-cover');
+  });
+
+  it('keeps the fallback on malformed base64 instead of losing the cover', async () => {
+    const cover = {
+      dataUrl: 'data:image/jpeg;base64,!!!not-base64!!!',
+      fileName: 'bad.jpg',
+      width: 100,
+      height: 100,
+    } as unknown as CoverImage;
+    const result = await migrateLegacyCover(cover, cover.dataUrl ?? null);
+    expect(result.status).toBe('failed-keeping-fallback');
+    expect(result.imageId).toBeUndefined();
+  });
+
+  it('returns no-legacy-cover when there is no cover at all', async () => {
+    const result = await migrateLegacyCover(null, null);
+    expect(result.status).toBe('no-legacy-cover');
+  });
+
+  it('migrates a legacy WebP cover instead of discarding it as unsupported', async () => {
+    const bytes = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const base64 = btoa(String.fromCharCode(...bytes));
+    const cover = {
+      dataUrl: `data:image/webp;base64,${base64}`,
+      fileName: 'old.webp',
+      width: 100,
+      height: 100,
+    } as unknown as CoverImage;
+    expect(hasLegacyCoverDataUrl(cover)).toBe(true);
+    const result = await migrateLegacyCover(cover, cover.dataUrl ?? null);
+    expect(result.status).toBe('migrated');
+    const stored = await getImageRecord(result.imageId!);
+    expect(stored).not.toBeNull();
+    expect(stored!.mimeType).toBe('image/webp');
+    expect(new Uint8Array(stored!.data)).toEqual(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]));
+  });
+});
+
+describe('store reducer: SET_COVER_IMAGE_ID', () => {
+  it('sets imageId and drops the dataUrl key, and is a no-op when cover is null', () => {
+    const withCover = {
+      cover: {
+        imageId: 'img_old',
+        fileName: 'c.jpg',
+        width: 10,
+        height: 10,
+        dataUrl: 'data:image/jpeg;base64,AAAA',
+      },
+    } as unknown as AppState;
+    const next = appReducer(withCover, { type: 'SET_COVER_IMAGE_ID', payload: { imageId: 'img_new' } });
+    expect(next.cover?.imageId).toBe('img_new');
+    expect(next.cover).not.toHaveProperty('dataUrl');
+    expect(next.cover?.fileName).toBe('c.jpg');
+
+    const withoutCover = { cover: null } as unknown as AppState;
+    const same = appReducer(withoutCover, { type: 'SET_COVER_IMAGE_ID', payload: { imageId: 'img_x' } });
+    expect(same.cover).toBeNull();
+  });
+});
+
+describe('export cover resolution via buildProjectZip', () => {
+  beforeEach(async () => {
+    await resetMediaDatabase();
+  });
+
+  it('bundles the stored cover binary when the record exists', async () => {
+    const bytes = new Uint8Array([9, 8, 7, 6]);
+    await saveImageRecord({
+      id: 'img-zip-cover',
+      fileName: 'cover.jpg',
+      mimeType: 'image/jpeg',
+      width: 100,
+      height: 150,
+      byteLength: bytes.byteLength,
+      aspectRatio: 100 / 150,
+      addedAt: 1000,
+      data: bytes.buffer,
+    });
+    const state = {
+      cover: { imageId: 'img-zip-cover', fileName: 'cover.jpg', width: 100, height: 150 },
+      frontMatter: { title: 'T' },
+    } as unknown as AppState;
+    const blob = await buildProjectZip(state);
+    const zip = await JSZip.loadAsync(blob);
+    expect(zip.file('cover.jpg')).not.toBeNull();
+    const meta = JSON.parse(await zip.file('cover.json')!.async('text')) as { fileName: string };
+    expect(meta.fileName).toBe('cover.jpg');
+    const stored = new Uint8Array(await zip.file('cover.jpg')!.async('arraybuffer'));
+    expect(stored).toEqual(bytes);
+  });
+
+  it('exports without a cover and does not throw when the record is missing', async () => {
+    const state = {
+      cover: { imageId: 'img-gone', fileName: 'gone.jpg', width: 100, height: 150 },
+      frontMatter: { title: 'T' },
+    } as unknown as AppState;
+    const blob = await buildProjectZip(state);
+    const zip = await JSZip.loadAsync(blob);
+    expect(zip.file('cover.jpg')).toBeNull();
+    expect(zip.file('cover.json')).toBeNull();
+    expect(zip.file('dovepress-project.json')).not.toBeNull();
+  });
+});
+describe('inline image tokens: parse / extract / format / append (Phase 3)', () => {
+  it('parses a full token with caption and align=left exactly', () => {
+    const token = parseInlineImageToken('![A river at dawn](image:img_abc123 "Morning light"){align=left}');
+    expect(token).toEqual({
+      imageId: 'img_abc123',
+      altText: 'A river at dawn',
+      caption: 'Morning light',
+      alignment: 'left',
+    });
+  });
+
+  it('defaults alignment to center and caption to undefined when absent', () => {
+    expect(parseInlineImageToken('![Alt](image:img_1)')).toEqual({
+      imageId: 'img_1',
+      altText: 'Alt',
+      alignment: 'center',
+    });
+    expect(parseInlineImageToken('![Alt](image:img_1 "Cap")')?.caption).toBe('Cap');
+  });
+
+  it('rejects an unknown align value instead of coercing it', () => {
+    expect(parseInlineImageToken('![Alt](image:img_1){align=diagonal}')).toBeNull();
+  });
+
+  it('rejects ordinary markdown images, plain links, and empty alt', () => {
+    expect(parseInlineImageToken('![a](http://x/y.jpg)')).toBeNull();
+    expect(parseInlineImageToken('[text](image:img_1)')).toBeNull();
+    expect(parseInlineImageToken('![](image:img_1)')).toBeNull();
+    expect(parseInlineImageToken('not a token at all')).toBeNull();
+    expect(parseInlineImageToken('![Alt](image:img_1){align=center} trailing words')).toBeNull();
+  });
+
+  it('exposes the pattern for whole-paragraph matching', () => {
+    expect(INLINE_IMAGE_PATTERN.test('![Alt](image:img_1){align=full}')).toBe(true);
+    expect(INLINE_IMAGE_PATTERN.test('![Alt](http://x/y.jpg)')).toBe(false);
+  });
+
+  it('extracts tokens paragraph by paragraph, in order, and skips embedded tokens', () => {
+    const content = [
+      'First paragraph.',
+      '',
+      '![One](image:img_a){align=left}',
+      '',
+      'Some text ![Two](image:img_b) inside a paragraph.',
+      '',
+      '![Three](image:img_c "See it")',
+    ].join('\n');
+    const tokens = extractInlineImageTokens(content);
+    expect(tokens.map((t) => t.imageId)).toEqual(['img_a', 'img_c']);
+    expect(extractInlineImageTokens('No images here.')).toEqual([]);
+  });
+
+  it('round-trips format -> parse, including a caption with a double quote', () => {
+    const token = { imageId: 'img_q', altText: 'Say it', caption: 'He said "hello"', alignment: 'right' as const };
+    const formatted = formatInlineImageToken(token);
+    expect(formatted).toBe('![Say it](image:img_q "He said \\"hello\\""){align=right}');
+    expect(parseInlineImageToken(formatted)).toEqual(token);
+  });
+
+  it('appends a token as its own paragraph with exactly one blank line', () => {
+    expect(appendImageTokenToChapter('Once upon a time.', '![A](image:img_1){align=center}')).toBe(
+      'Once upon a time.\n\n![A](image:img_1){align=center}',
+    );
+    expect(appendImageTokenToChapter('', '![A](image:img_1){align=center}')).toBe(
+      '![A](image:img_1){align=center}',
+    );
+    expect(appendImageTokenToChapter('Text.\n\n\n', '![A](image:img_1){align=center}')).toBe(
+      'Text.\n\n![A](image:img_1){align=center}',
+    );
+  });
+});
+
+describe('InsertImageModal', () => {
+  const originalGetContext = HTMLCanvasElement.prototype.getContext;
+  const originalToBlob = HTMLCanvasElement.prototype.toBlob;
+  const originalCreateImageBitmap = globalThis.createImageBitmap;
+
+  beforeEach(async () => {
+    await resetMediaDatabase();
+    // Same canvas boundary stubs as the optimizeImage tests: drawImage is a
+    // no-op, getImageData returns fully opaque pixels, toBlob yields 3 bytes.
+    HTMLCanvasElement.prototype.getContext = vi.fn(function (this: HTMLCanvasElement) {
+      return {
+        drawImage: vi.fn(),
+        getImageData: () => {
+          const pixelCount = this.width * this.height;
+          const data = new Uint8ClampedArray(pixelCount * 4).fill(255);
+          return { data, width: this.width, height: this.height } as unknown as ImageData;
+        },
+      };
+    }) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.toBlob = vi.fn(function (
+      this: HTMLCanvasElement,
+      callback: (blob: Blob | null) => void,
+      type?: string,
+    ) {
+      callback(new Blob([new Uint8Array([1, 2, 3])], { type: type ?? 'image/jpeg' }));
+    }) as unknown as typeof HTMLCanvasElement.prototype.toBlob;
+    globalThis.createImageBitmap = vi.fn(async () => ({
+      width: 3000,
+      height: 2000,
+      close: vi.fn(),
+    })) as unknown as typeof createImageBitmap;
+  });
+
+  afterEach(() => {
+    cleanup();
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    HTMLCanvasElement.prototype.toBlob = originalToBlob;
+    globalThis.createImageBitmap = originalCreateImageBitmap;
+  });
+
+  it('renders alt/caption/alignment controls with Confirm disabled and no file', () => {
+    render(<InsertImageModal chapterTitle="Chapter One" onClose={() => {}} onInsert={() => {}} />);
+    expect(screen.getByLabelText('Alt Text')).toBeInTheDocument();
+    expect(screen.getByLabelText('Caption')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'CENTER' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  });
+
+  it('selecting a file + typing alt enables Confirm and calls onInsert with a token', async () => {
+    const user = userEvent.setup();
+    const onInsert = vi.fn();
+    render(<InsertImageModal chapterTitle="Chapter One" onClose={() => {}} onInsert={onInsert} />);
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
+    await user.upload(screen.getByTestId('insert-image-file-input'), file);
+    await waitFor(() => expect(screen.getByTestId('optimize-readout')).toBeInTheDocument());
+    expect(screen.getByTestId('optimize-readout')).toHaveTextContent('Original:');
+    expect(screen.getByTestId('optimize-readout')).toHaveTextContent('Optimized:');
+    await user.type(screen.getByLabelText('Alt Text'), 'A river');
+    await user.click(screen.getByRole('button', { name: 'LEFT' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(onInsert).toHaveBeenCalledTimes(1));
+    const token = onInsert.mock.calls[0]![0] as string;
+    expect(token).toMatch(/^!\[A river\]\(image:img_[A-Za-z0-9_]+\)\{align=left\}$/);
+    // The binary was actually stored under the token's id.
+    const id = token.match(/image:(img_[A-Za-z0-9_]+)/)![1]!;
+    const stored = await getImageRecord(id);
+    expect(stored).not.toBeNull();
+    expect(stored!.fileName).toBe('photo.jpg');
+  });
+});
+
+describe('EPUB export: image bundling (Phase 4.2)', () => {
+  const FONTS_DIR = join(process.cwd(), 'public', 'fonts');
+
+  beforeAll(() => {
+    // export.ts fetches /fonts/*.ttf at runtime; serve them from disk.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const file = String(url).replace('/fonts/', '');
+        const buf = readFileSync(join(FONTS_DIR, file));
+        return new Response(buf as unknown as BodyInit, { status: 200 });
+      }),
+    );
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function makeEpubState(
+    chapters: { id: string; title: string; content: string; order: number }[],
+    themePatch: Record<string, unknown> = {},
+  ): AppState {
+    const theme = { ...DEFAULT_THEMES[0]!, ...themePatch };
+    return {
+      chapters: chapters.map((c) => ({ ...c, includeInToc: true })),
+      parts: [],
+      cover: null,
+      frontMatter: {
+        title: 'T',
+        author: 'A',
+        subtitle: '',
+        series: '',
+        volume: '',
+        copyrightYear: '',
+        dedication: '',
+        epigraph: '',
+        language: 'en',
+        customFields: [],
+      },
+      themes: [theme],
+      activeThemeId: theme.id,
+      series: [],
+      books: [],
+      activeBookId: 'default-book',
+      viewMode: 'scroll',
+      deviceMode: 'print',
+      activePanel: 'export',
+      rawText: '',
+      isSaving: false,
+      lastSaved: 0,
+      storageError: null,
+      darkMode: false,
+    } as unknown as AppState;
+  }
+
+  async function epubZip(state: AppState): Promise<JSZip> {
+    const blob = await buildEpub(state);
+    // jsdom's Blob has no arrayBuffer(); read it with a FileReader instead.
+    const ab = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
+    });
+    return JSZip.loadAsync(ab);
+  }
+
+  it('bundles a referenced image exactly once even when two chapters use it (edge case 5: dedup)', async () => {
+    await resetMediaDatabase();
+    const id = 'img_epub_shared';
+    await saveImageRecord(makeRecord({ id, mimeType: 'image/png', fileName: 'shared.png' }));
+    const token = `![Shared](image:${id}){align=center}`;
+    const zip = await epubZip(
+      makeEpubState([
+        { id: 'c1', title: 'One', content: `First body\n\n${token}\n\nMore text`, order: 0 },
+        { id: 'c2', title: 'Two', content: `Second body\n\n${token}`, order: 1 },
+      ]),
+    );
+    const imageFiles = Object.keys(zip.files).filter(
+      (n) => n.startsWith('OEBPS/images/') && !zip.files[n]!.dir,
+    );
+    expect(imageFiles).toEqual([`OEBPS/images/${id}.png`]);
+    const opf = await zip.file('OEBPS/content.opf')?.async('string');
+    expect(opf).toBeTruthy();
+    expect(opf!.match(/id="img-img_epub_shared"/g)?.length).toBe(1);
+    const ch1 = await zip.file('OEBPS/chapter-1.xhtml')?.async('string');
+    const ch2 = await zip.file('OEBPS/chapter-2.xhtml')?.async('string');
+    expect(ch1).toContain(`images/${id}.png`);
+    expect(ch2).toContain(`images/${id}.png`);
+  });
+
+  it('excludes unreferenced (orphan) images from the EPUB entirely', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_epub_orphan', mimeType: 'image/png' }));
+    const zip = await epubZip(
+      makeEpubState([{ id: 'c1', title: 'One', content: 'Plain body, no images.', order: 0 }]),
+    );
+    expect(Object.keys(zip.files).filter((n) => n.startsWith('OEBPS/images/'))).toEqual([]);
+    const opf = await zip.file('OEBPS/content.opf')?.async('string');
+    expect(opf).not.toContain('img_epub_orphan');
+  });
+
+  it('renders a placeholder for a missing image instead of failing the export (edge case 6)', async () => {
+    await resetMediaDatabase();
+    const zip = await epubZip(
+      makeEpubState([
+        { id: 'c1', title: 'One', content: 'Body\n\n![Gone](image:img_epub_missing){align=center}', order: 0 },
+      ]),
+    );
+    const ch1 = await zip.file('OEBPS/chapter-1.xhtml')?.async('string');
+    expect(ch1).toContain('image-missing');
+    expect(ch1).toContain('Gone');
+    const opf = await zip.file('OEBPS/content.opf')?.async('string');
+    expect(opf).not.toContain('img_epub_missing');
+  });
+
+  it('renders the scene-break image ornament when set, and falls back to text when its record is missing', async () => {
+    await resetMediaDatabase();
+    const id = 'img_epub_orn';
+    await saveImageRecord(makeRecord({ id, mimeType: 'image/png', fileName: 'orn.png' }));
+    const withOrn = await epubZip(
+      makeEpubState(
+        [{ id: 'c1', title: 'One', content: 'Body\n\n* * *\n\nMore body', order: 0 }],
+        { sceneBreakType: 'image', sceneBreakImageId: id },
+      ),
+    );
+    const chWith = await withOrn.file('OEBPS/chapter-1.xhtml')?.async('string');
+    expect(chWith).toContain('fig-scene');
+    expect(chWith).toContain(`images/${id}.png`);
+
+    await resetMediaDatabase();
+    const withoutOrn = await epubZip(
+      makeEpubState(
+        [{ id: 'c1', title: 'One', content: 'Body\n\n* * *\n\nMore body', order: 0 }],
+        { sceneBreakType: 'image', sceneBreakImageId: 'img_epub_gone' },
+      ),
+    );
+    const chWithout = await withoutOrn.file('OEBPS/chapter-1.xhtml')?.async('string');
+    expect(chWithout).not.toContain('fig-scene');
+    expect(chWithout).toContain('scene-break');
+  });
+
+  it('writes the figure and image-missing CSS into the EPUB stylesheet', async () => {
+    await resetMediaDatabase();
+    const zip = await epubZip(
+      makeEpubState([{ id: 'c1', title: 'One', content: 'Plain body.', order: 0 }]),
+    );
+    const css = await zip.file('OEBPS/style.css')?.async('string');
+    expect(css).toContain('figure.fig-center');
+    expect(css).toContain('figure.fig-scene');
+    expect(css).toContain('.image-missing');
+  });
+});
+
+describe('ChapterImageFigure (Phase 4.1)', () => {
+  it('renders the stored image once its URL resolves', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_fig', mimeType: 'image/png', fileName: 'fig.png' }));
+    render(
+      <ChapterImageFigure
+        token={{ imageId: 'img_fig', altText: 'A figure', alignment: 'center' }}
+      />,
+    );
+    const img = await screen.findByAltText('A figure');
+    expect(img.getAttribute('src')).toMatch(/^blob:/);
+    cleanup();
+  });
+
+  it('shows the alt text as a placeholder when the image record is missing', async () => {
+    await resetMediaDatabase();
+    render(
+      <ChapterImageFigure
+        token={{ imageId: 'img_fig_gone', altText: 'Missing figure', alignment: 'center' }}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText('Missing figure')).toBeTruthy());
+    expect(screen.queryByRole('img')).toBeNull();
+    cleanup();
+  });
+});
+
+describe('PDF export: inline images in renderStyledParagraphs (Phase 4.3)', () => {
+  type FakeDoc = Parameters<typeof renderStyledParagraphs>[0];
+  type FakeOpts = Parameters<typeof renderStyledParagraphs>[2];
+  type ImgCall = { format: string; x: number; y: number; w: number; h: number };
+  type TextCall = { str: string; x: number; y: number };
+
+  function makeFakeDoc() {
+    const images: ImgCall[] = [];
+    const texts: TextCall[] = [];
+    const rects: { x: number; y: number; w: number; h: number }[] = [];
+    const events: string[] = [];
+    const doc = {
+      setFont(_family: string, _style: string): void {},
+      setFontSize(_size: number): void {},
+      getTextWidth(text: string): number { return text.length * 6; },
+      getTextDimensions(text: string): { w: number; h: number } {
+        return { w: text.length * 6, h: 12 };
+      },
+      text(str: string, x: number, y: number, _opts?: unknown): void {
+        texts.push({ str, x, y });
+        events.push('text');
+      },
+      textWithLink(str: string, x: number, y: number, _opts?: unknown): void {
+        texts.push({ str, x, y });
+        events.push('text');
+      },
+      // Same monospace model as getTextWidth (6 units/char): word-wrap to maxWidth.
+      splitTextToSize(text: string, maxWidth: number): string[] {
+        const maxChars = Math.max(1, Math.floor(maxWidth / 6));
+        const lines: string[] = [];
+        let cur = '';
+        for (const word of text.split(/\s+/)) {
+          if (word === '') continue;
+          if (cur === '') {
+            cur = word;
+          } else if (cur.length + 1 + word.length <= maxChars) {
+            cur += ' ' + word;
+          } else {
+            lines.push(cur);
+            cur = word;
+          }
+        }
+        if (cur !== '' || lines.length === 0) lines.push(cur);
+        return lines;
+      },
+      addImage(_dataUrl: string, format: string, x: number, y: number, w: number, h: number): void {
+        images.push({ format, x, y, w, h });
+        events.push('addImage');
+      },
+      rect(x: number, y: number, w: number, h: number): void {
+        rects.push({ x, y, w, h });
+      },
+    };
+    return { doc: doc as unknown as FakeDoc, images, texts, rects, events };
+  }
+
+  function makeOpts(
+    overrides: Partial<FakeOpts> = {},
+  ): { opts: FakeOpts; pageCalls: string[]; events: string[] } {
+    const pageCalls: string[] = [];
+    const events: string[] = [];
+    const opts: FakeOpts = {
+      x: 0,
+      y: 0,
+      maxWidth: 400,
+      lineHeight: 12,
+      pageH: 1000,
+      margin: 50,
+      bodyFont: 'Test',
+      bodySize: 10,
+      dropCaps: false,
+      firstLineSmallCaps: false,
+      paragraphIndent: false,
+      sceneBreakOrnament: '***',
+      finishPage: () => { pageCalls.push('finish'); events.push('finish'); },
+      newPage: () => { pageCalls.push('new'); events.push('new'); },
+      ...overrides,
+    };
+    return { opts, pageCalls, events };
+  }
+
+  const img = (widthPt: number, heightPt: number, format: 'JPEG' | 'PNG' = 'JPEG'): ResolvedPdfImage => ({
+    dataUrl: 'data:image/jpeg;base64,AAAA',
+    format,
+    widthPt,
+    heightPt,
+  });
+
+  it('breaks to a new page BEFORE drawing an image near the bottom (edge case 4a)', () => {
+    const fake = makeFakeDoc();
+    const { opts, events } = makeOpts({
+      y: 800,
+      images: new Map([['img_pdf_bottom', img(400, 200)]]),
+    });
+    const endY = renderStyledParagraphs(
+      fake.doc,
+      '![Bottom](image:img_pdf_bottom){align=center}',
+      opts,
+    );
+    // center: imgW = min(400*0.8, 400) = 320, imgH = 160, totalH = 172;
+    // 800 + 172 = 972 > 1000 - 50, so newPage must fire; the draw landing at
+    // y == margin (50) proves the break happened BEFORE the draw.
+    expect(events.indexOf('new')).toBeGreaterThan(-1);
+    expect(fake.images).toHaveLength(1);
+    expect(fake.images[0]!.y).toBe(50); // top of the next page (margin)
+    expect(fake.images[0]!.w).toBe(320);
+    expect(fake.images[0]!.h).toBe(160);
+    expect(endY).toBe(50 + 172);
+  });
+
+  it('clamps an enormous portrait image to printable height, keeping its ratio (edge case 4b)', () => {
+    const fake = makeFakeDoc();
+    const { opts } = makeOpts({
+      images: new Map([['img_pdf_tall', img(300, 2000)]]),
+    });
+    renderStyledParagraphs(
+      fake.doc,
+      '![Tall](image:img_pdf_tall){align=full}',
+      opts,
+    );
+    expect(fake.images).toHaveLength(1);
+    // maxH = 1000 - 2*50 - 20 = 880; width scales proportionally: 880 / (2000/300) = 132.
+    expect(fake.images[0]!.h).toBe(880);
+    expect(fake.images[0]!.w).toBeCloseTo(132, 5);
+    expect(fake.images[0]!.w / fake.images[0]!.h).toBeCloseTo(300 / 2000, 5);
+  });
+
+  it('draws a placeholder with alt text and never throws for a missing image (edge case 6)', () => {
+    const fake = makeFakeDoc();
+    const { opts } = makeOpts({
+      images: new Map([['img_pdf_gone', null]]),
+    });
+    let endY = -1;
+    expect(() => {
+      endY = renderStyledParagraphs(
+        fake.doc,
+        '![Gone figure](image:img_pdf_gone){align=center}',
+        opts,
+      );
+    }).not.toThrow();
+    expect(fake.images).toHaveLength(0);
+    expect(fake.rects).toHaveLength(1);
+    expect(fake.texts.some((t) => t.str === 'Gone figure')).toBe(true);
+    expect(endY).toBe(48 + 12); // placeholder 48pt + 12pt gap
+  });
+
+  it('renders the caption centered below the image', () => {
+    const fake = makeFakeDoc();
+    const { opts } = makeOpts({
+      images: new Map([['img_pdf_cap', img(400, 200)]]),
+    });
+    renderStyledParagraphs(
+      fake.doc,
+      '![With caption](image:img_pdf_cap "A river at dawn"){align=center}',
+      opts,
+    );
+    expect(fake.images).toHaveLength(1);
+    const caption = fake.texts.find((t) => t.str === 'A river at dawn');
+    expect(caption).toBeDefined();
+    expect(caption!.y).toBeGreaterThan(fake.images[0]!.y + fake.images[0]!.h);
+    expect(caption!.x).toBe(200); // centered on maxWidth 400
+  });
+
+  it('wraps a long caption to the text width and caps it at 3 lines', () => {
+    const fake = makeFakeDoc();
+    const { opts } = makeOpts({
+      images: new Map([['img_pdf_longcap', img(400, 200)]]),
+    });
+    const longCaption =
+      'A very long caption that keeps going on and on about the river at dawn ' +
+      'with the mist and the birds and the light and everything else in the scene ' +
+      'and then it keeps going further still past the hills and the far fields ' +
+      'until there is nothing left to say about the morning at all';
+    renderStyledParagraphs(
+      fake.doc,
+      `![Long caption](image:img_pdf_longcap "${longCaption}"){align=center}`,
+      opts,
+    );
+    expect(fake.images).toHaveLength(1);
+    const captionCalls = fake.texts.filter((t) => t.str !== 'Long caption');
+    expect(captionCalls.length).toBeGreaterThan(1);
+    expect(captionCalls.length).toBeLessThanOrEqual(3);
+    // No caption line runs past the text width (400 units at 6/char = 66 chars).
+    for (const call of captionCalls) {
+      expect(call.str.length).toBeLessThanOrEqual(66);
+    }
+    expect(captionCalls[captionCalls.length - 1]!.str.endsWith('…')).toBe(true);
+  });
+
+  it('sizes images per alignment: center 80% or natural, full 100%, left/right 45%', () => {
+    const cases: { align: string; expectedW: number; expectedX: number }[] = [
+      { align: 'center', expectedW: 320, expectedX: 40 },
+      { align: 'full', expectedW: 400, expectedX: 0 },
+      { align: 'left', expectedW: 180, expectedX: 0 },
+      { align: 'right', expectedW: 180, expectedX: 220 },
+    ];
+    for (const c of cases) {
+      const fake = makeFakeDoc();
+      const { opts } = makeOpts({
+        images: new Map([['img_pdf_al', img(600, 300)]]),
+      });
+      renderStyledParagraphs(
+        fake.doc,
+        `![Aligned](image:img_pdf_al){align=${c.align}}`,
+        opts,
+      );
+      expect(fake.images).toHaveLength(1);
+      expect(fake.images[0]!.w).toBe(c.expectedW);
+      expect(fake.images[0]!.x).toBe(c.expectedX);
+      expect(fake.images[0]!.h).toBe(c.expectedW * 0.5);
+    }
+  });
+
+  it('draws the scene-break image ornament when resolved, and falls back to text when missing', () => {
+    const withImg = makeFakeDoc();
+    const { opts } = makeOpts({
+      images: new Map([['img_pdf_orn', img(200, 100)]]),
+      sceneBreakImageId: 'img_pdf_orn',
+    });
+    renderStyledParagraphs(withImg.doc, 'Body\n\n* * *\n\nMore body', opts);
+    expect(withImg.images).toHaveLength(1);
+    expect(withImg.images[0]!.w).toBeLessThanOrEqual(160);
+
+    const missing = makeFakeDoc();
+    const { opts: opts2 } = makeOpts({
+      images: new Map([['img_pdf_orn', null]]),
+      sceneBreakImageId: 'img_pdf_orn',
+    });
+    renderStyledParagraphs(missing.doc, 'Body\n\n* * *\n\nMore body', opts2);
+    expect(missing.images).toHaveLength(0);
+    expect(missing.texts.some((t) => t.str === '***')).toBe(true);
+  });
+});
+
+describe('Backup / restore: images in .dovepress files (Phase 5)', () => {
+  function makeBackupState(): AppState {
+    return {
+      chapters: [
+        {
+          id: 'c1',
+          title: 'One',
+          content: 'Body\n\n![Chapter image](image:img_bk_ch){align=center}',
+          order: 0,
+        },
+      ],
+      cover: { imageId: 'img_bk_cover', fileName: 'cover.jpg', width: 800, height: 1200 },
+      themes: [
+        {
+          ...DEFAULT_THEMES[0]!,
+          sceneBreakType: 'image',
+          sceneBreakImageId: 'img_bk_orn',
+        },
+      ],
+      activeThemeId: DEFAULT_THEMES[0]!.id,
+      frontMatter: { title: 'T' },
+    } as unknown as AppState;
+  }
+
+  it('round-trips referenced images (chapter + cover + ornament) and excludes orphans', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_bk_ch', mimeType: 'image/png' }));
+    await saveImageRecord(makeRecord({ id: 'img_bk_cover', mimeType: 'image/jpeg' }));
+    await saveImageRecord(makeRecord({ id: 'img_bk_orn', mimeType: 'image/png' }));
+    await saveImageRecord(makeRecord({ id: 'img_bk_orphan', mimeType: 'image/png' }));
+
+    const json = await serializeProjectBackupWithFonts(makeBackupState());
+    const envelope = parseProjectBackupFile(json);
+    const ids = (envelope.images ?? []).map((i) => i.id).sort();
+    expect(ids).toEqual(['img_bk_ch', 'img_bk_cover', 'img_bk_orn']);
+    const chapterEntry = envelope.images!.find((i) => i.id === 'img_bk_ch')!;
+    expect(chapterEntry.fileName).toBe('photo.jpg');
+    expect(chapterEntry.mimeType).toBe('image/png');
+
+    // Wipe the store, restore from the envelope, bytes must match exactly.
+    await resetMediaDatabase();
+    expect(await getImageRecord('img_bk_ch')).toBeNull();
+    await restoreImagesFromBackup(envelope.images!);
+    const restored = await getImageRecord('img_bk_ch');
+    expect(restored).not.toBeNull();
+    expect(new Uint8Array(restored!.data)).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+    expect(await getImageRecord('img_bk_cover')).not.toBeNull();
+    expect(await getImageRecord('img_bk_orn')).not.toBeNull();
+    expect(await getImageRecord('img_bk_orphan')).toBeNull();
+  });
+
+  it('skips a corrupt image entry and restores the rest (never fails the restore)', async () => {
+    await resetMediaDatabase();
+    await restoreImagesFromBackup([
+      {
+        id: 'img_bk_good',
+        fileName: 'good.png',
+        mimeType: 'image/png',
+        width: 10,
+        height: 10,
+        base64: btoa(String.fromCharCode(1, 2, 3, 4)),
+      },
+      {
+        id: 'img_bk_bad',
+        fileName: 'bad.png',
+        mimeType: 'image/png',
+        width: 10,
+        height: 10,
+        base64: '!!!not-base64!!!',
+      },
+      // Bad shape: no base64 at all.
+      { id: 'img_bk_shape', fileName: 'shape.png', mimeType: 'image/png', width: 10, height: 10 } as never,
+    ]);
+    const good = await getImageRecord('img_bk_good');
+    expect(good).not.toBeNull();
+    expect(new Uint8Array(good!.data)).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(await getImageRecord('img_bk_bad')).toBeNull();
+    expect(await getImageRecord('img_bk_shape')).toBeNull();
+  });
+
+  it('parses an old backup with no images key, unchanged', () => {
+    const old = JSON.stringify({
+      formatVersion: 1,
+      appName: 'DovePress',
+      exportedAt: 0,
+      state: { chapters: [], themes: [], frontMatter: {} },
+    });
+    const envelope = parseProjectBackupFile(old);
+    expect(envelope.images).toBeUndefined();
+  });
+});

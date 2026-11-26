@@ -1,7 +1,9 @@
-import type { AppState } from './types';
+import type { AppState, StoredImageRecord } from './types';
 import { getActiveHistorySnapshot, type HistoryEntry } from './historyStore';
 import { arrayBufferToBase64, downloadBlob, slugify } from './export';
 import { loadAllCustomFonts, saveCustomFont } from './customFontStorage';
+import { getImageRecord, saveImageRecord } from './imageStorage';
+import { extractInlineImageTokens } from './markdownInline';
 import { logger } from './logger';
 import type { FontFormat, FontStyleVariant } from './parsers/fontParser';
 
@@ -14,6 +16,16 @@ export interface BackupCustomFont {
   base64: string;
 }
 
+/** One stored image carried inside a `.dovepress` backup. */
+export interface BackupImageRecord {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  base64: string;
+}
+
 /** On-disk shape of a `.dovepress` project backup. */
 export interface DovePressBackupFile {
   formatVersion: 1;
@@ -23,6 +35,8 @@ export interface DovePressBackupFile {
   customFonts?: BackupCustomFont[];
   /** Undo stack at export time. Absent in backups written before Phase 4. */
   history?: HistoryEntry[];
+  /** Images referenced by chapters/cover/scene-break ornament. Absent in backups written before Phase 5. */
+  images?: BackupImageRecord[];
 }
 
 const INVALID_BACKUP_MESSAGE = 'Invalid or corrupt .dovepress backup file.';
@@ -51,6 +65,43 @@ export async function serializeProjectBackupWithFonts(
   state: AppState,
   history?: HistoryEntry[],
 ): Promise<string> {
+  // Referenced images are a bonus, like fonts: a harvest failure must not
+  // lose the fonts or fail the backup — it downloads without its images.
+  let images: BackupImageRecord[] | undefined;
+  try {
+    const ids = new Set<string>();
+    for (const chapter of state.chapters) {
+      for (const token of extractInlineImageTokens(chapter.content)) {
+        ids.add(token.imageId);
+      }
+    }
+    if (state.cover?.imageId) ids.add(state.cover.imageId);
+    const theme = state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0];
+    if (theme?.sceneBreakType === 'image' && theme.sceneBreakImageId) {
+      ids.add(theme.sceneBreakImageId);
+    }
+    const harvested: BackupImageRecord[] = [];
+    for (const id of ids) {
+      const record = await getImageRecord(id);
+      if (!record) continue;
+      harvested.push({
+        id: record.id,
+        fileName: record.fileName,
+        mimeType: record.mimeType,
+        width: record.width,
+        height: record.height,
+        base64: arrayBufferToBase64(record.data),
+      });
+    }
+    if (harvested.length > 0) images = harvested;
+  } catch (err) {
+    logger.warn(
+      'BACKUP',
+      'Referenced images could not be attached to the backup: ' +
+        (err instanceof Error ? err.message : String(err)) +
+        '. The library backup downloads without its images.',
+    );
+  }
   const records = await loadAllCustomFonts();
   const customFonts: BackupCustomFont[] = records.map((record) => ({
     family: record.family,
@@ -65,6 +116,7 @@ export async function serializeProjectBackupWithFonts(
     exportedAt: Date.now(),
     state,
     customFonts,
+    ...(images ? { images } : {}),
     ...(history && history.length > 0 ? { history } : {}),
   };
   return JSON.stringify(file, null, 2);
@@ -139,6 +191,74 @@ export async function restoreCustomFontsFromBackup(
   }
 }
 
+/** Shape-check a single bundled image entry before attempting to decode it. */
+function isValidBackupImageRecord(value: unknown): value is BackupImageRecord {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as {
+    id?: unknown;
+    fileName?: unknown;
+    mimeType?: unknown;
+    width?: unknown;
+    height?: unknown;
+    base64?: unknown;
+  };
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.fileName === 'string' &&
+    typeof candidate.mimeType === 'string' &&
+    typeof candidate.width === 'number' &&
+    typeof candidate.height === 'number' &&
+    typeof candidate.base64 === 'string'
+  );
+}
+
+/**
+ * Re-import the images carried by a backup. A single corrupt entry (bad shape
+ * or undecodable base64) is skipped so one bad image never fails the restore.
+ */
+export async function restoreImagesFromBackup(
+  images: NonNullable<DovePressBackupFile['images']>,
+): Promise<void> {
+  for (const image of images) {
+    if (!isValidBackupImageRecord(image)) {
+      logger.warn('BACKUP', 'Skipped a bundled image with an unrecognized shape.');
+      continue;
+    }
+    let data: ArrayBuffer;
+    try {
+      data = base64ToArrayBuffer(image.base64);
+    } catch (err) {
+      logger.warn(
+        'BACKUP',
+        `Skipped image "${image.fileName}": its data could not be decoded (` +
+          (err instanceof Error ? err.message : String(err)) +
+          ').',
+      );
+      continue;
+    }
+    if (
+      image.mimeType !== 'image/jpeg' &&
+      image.mimeType !== 'image/png' &&
+      image.mimeType !== 'image/webp'
+    ) {
+      logger.warn('BACKUP', `Skipped image "${image.fileName}": unsupported format "${image.mimeType}".`);
+      continue;
+    }
+    const record: StoredImageRecord = {
+      id: image.id,
+      fileName: image.fileName,
+      mimeType: image.mimeType,
+      width: image.width,
+      height: image.height,
+      byteLength: data.byteLength,
+      aspectRatio: image.width / Math.max(image.height, 1),
+      addedAt: Date.now(),
+      data,
+    };
+    await saveImageRecord(record);
+  }
+}
+
 /** History is optional (old backups) but, when present, must be well-formed. */
 function isValidHistory(value: unknown): boolean {
   if (!Array.isArray(value)) return false;
@@ -177,6 +297,7 @@ export function parseProjectBackupFile(fileContent: string): DovePressBackupFile
     appName?: unknown;
     formatVersion?: unknown;
     customFonts?: unknown;
+    images?: unknown;
     history?: unknown;
     state?: {
       chapters?: unknown;
@@ -197,6 +318,7 @@ export function parseProjectBackupFile(fileContent: string): DovePressBackupFile
     typeof state.frontMatter !== 'object' ||
     state.frontMatter === null ||
     (candidate.customFonts !== undefined && !Array.isArray(candidate.customFonts)) ||
+    (candidate.images !== undefined && !Array.isArray(candidate.images)) ||
     (candidate.history !== undefined && !isValidHistory(candidate.history))
   ) {
     throw invalidBackupError();
