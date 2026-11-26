@@ -1423,3 +1423,98 @@ describe('Polish does not corrupt image tokens (Investigation c)', () => {
     expect(result.changes).toBeGreaterThan(0);
   });
 });
+
+describe('Backup warnings + ZIP images (Opus review #1, items 3/5/6)', () => {
+  function makeWarnState(): AppState {
+    return {
+      chapters: [
+        {
+          id: 'c1',
+          title: 'One',
+          content: 'Body\n\n![Chapter image](image:img_bk_ch){align=center}',
+          order: 0,
+        },
+      ],
+      cover: { imageId: 'img_bk_cover', fileName: 'cover.jpg', width: 800, height: 1200 },
+      themes: [
+        { ...DEFAULT_THEMES[0]!, sceneBreakType: 'image', sceneBreakImageId: 'img_bk_orn' },
+        {
+          ...DEFAULT_THEMES[0]!,
+          id: 'theme-inactive',
+          sceneBreakType: 'image',
+          sceneBreakImageId: 'img_bk_inactive',
+        },
+      ],
+      activeThemeId: DEFAULT_THEMES[0]!.id,
+      frontMatter: {
+        title: 'T',
+        customFields: [
+          { id: 'cf1', label: 'Note', value: '![Matter](image:img_bk_matter){align=center}' },
+        ],
+      },
+    } as unknown as AppState;
+  }
+
+  it('harvests matter-page images and inactive-theme ornaments', async () => {
+    await resetMediaDatabase();
+    for (const id of ['img_bk_ch', 'img_bk_cover', 'img_bk_orn', 'img_bk_inactive', 'img_bk_matter']) {
+      await saveImageRecord(makeRecord({ id, mimeType: 'image/png' }));
+    }
+    const json = await serializeProjectBackupWithFonts(makeWarnState());
+    const ids = (parseProjectBackupFile(json).images ?? []).map((i) => i.id).sort();
+    expect(ids).toEqual(['img_bk_ch', 'img_bk_cover', 'img_bk_inactive', 'img_bk_matter', 'img_bk_orn']);
+  });
+
+  it('warns (and still downloads) when a referenced image record is missing', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_bk_ch', mimeType: 'image/png' }));
+    const { serializeProjectBackupWithFontsDetailed } = await import('../dovepress/backup');
+    const { json, warnings } = await serializeProjectBackupWithFontsDetailed(makeWarnState());
+    expect(parseProjectBackupFile(json).images?.map((i) => i.id)).toEqual(['img_bk_ch']);
+    expect(warnings.some((w) => w.includes('img_bk_cover'))).toBe(true);
+    expect(warnings.some((w) => w.includes('img_bk_inactive'))).toBe(true);
+  });
+
+  it('restoreImagesFromBackup counts restored vs skipped and never stops on a bad entry', async () => {
+    await resetMediaDatabase();
+    const result = await restoreImagesFromBackup([
+      { id: 'img_ok', fileName: 'ok.png', mimeType: 'image/png', width: 10, height: 10, base64: 'AAECAwQFBgc=' },
+      { id: 'img_bad', fileName: 'bad.png', mimeType: 'image/png', width: 10, height: 10, base64: '!!!not-base64!!!' },
+      { id: 'img_shape', fileName: 'shape.png', mimeType: 'image/png', width: 10, height: 10 } as never,
+    ]);
+    expect(result).toEqual({ restored: 1, skipped: 2 });
+    expect(await getImageRecord('img_ok')).not.toBeNull();
+  });
+
+  it('buildProjectZip bundles chapter images + ornament with a manifest', async () => {
+    await resetMediaDatabase();
+    for (const id of ['img_bk_ch', 'img_bk_orn']) {
+      await saveImageRecord(makeRecord({ id, mimeType: 'image/png' }));
+    }
+    const blob = await buildProjectZip(makeWarnState());
+    const ab = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
+    });
+    const zip = await JSZip.loadAsync(ab);
+    const manifest = JSON.parse(await zip.file('images.json')!.async('text')) as Array<{
+      id: string;
+      ext: string;
+    }>;
+    expect(manifest.map((m) => m.id).sort()).toEqual(['img_bk_ch', 'img_bk_orn']);
+    expect(zip.file('images/img_bk_ch.png')).not.toBeNull();
+    expect(zip.file('images/img_bk_orn.png')).not.toBeNull();
+    // Restore the bundled binaries the way OutputPanel does, and they resolve.
+    await resetMediaDatabase();
+    for (const entry of manifest) {
+      const bytes = await zip.file(`images/${entry.id}.${entry.ext}`)!.async('uint8array');
+      await saveImageRecord(
+        makeRecord({ id: entry.id, mimeType: 'image/png', data: new Uint8Array(bytes).buffer }),
+      );
+    }
+    expect(await getImageRecord('img_bk_ch')).not.toBeNull();
+    expect(await getImageRecord('img_bk_orn')).not.toBeNull();
+  });
+});

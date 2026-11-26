@@ -34,17 +34,45 @@ export function BackupLibraryControls() {
       const restored = parseProjectBackup(text);
       void hapticSuccess();
       dispatch({ type: 'RESTORE_BACKUP', payload: restored });
-      // Font faces are a bonus: a font failure must not undo a good library restore.
+      // Fonts, images, and history are three independent bonuses: a failure in
+      // one must not skip the others — each gets its own try/catch.
+      let envelope: ReturnType<typeof parseProjectBackupFile> | null = null;
       try {
-        const envelope = parseProjectBackupFile(text);
-        if (envelope.customFonts?.length) {
-          await restoreCustomFontsFromBackup(envelope.customFonts);
-          dispatch({ type: 'REFRESH_CUSTOM_FONTS' });
+        envelope = parseProjectBackupFile(text);
+      } catch (envelopeErr) {
+        logger.warn(
+          'BACKUP',
+          'Library restored, but fonts/images/history could not be read from the backup: ' +
+            (envelopeErr instanceof Error ? envelopeErr.message : String(envelopeErr)),
+        );
+      }
+      let imagesSkipped = 0;
+      if (envelope) {
+        try {
+          if (envelope.customFonts?.length) {
+            await restoreCustomFontsFromBackup(envelope.customFonts);
+            dispatch({ type: 'REFRESH_CUSTOM_FONTS' });
+          }
+        } catch (fontErr) {
+          logger.warn(
+            'BACKUP',
+            'Library restored, but its custom fonts could not be re-imported: ' +
+              (fontErr instanceof Error ? fontErr.message : String(fontErr)) +
+              '. Re-import those fonts in the Fonts panel.',
+          );
         }
-        if (envelope.images?.length) {
-          await restoreImagesFromBackup(envelope.images);
+        try {
+          if (envelope.images?.length) {
+            const result = await restoreImagesFromBackup(envelope.images);
+            imagesSkipped = result.skipped;
+          }
+        } catch (imageErr) {
+          logger.warn(
+            'BACKUP',
+            'Library restored, but its images could not be re-imported: ' +
+              (imageErr instanceof Error ? imageErr.message : String(imageErr)),
+          );
         }
-        // Undo history is a bonus too: a bad history never fails a good restore.
         try {
           if (envelope.history?.length) {
             restoreHistory(envelope.history);
@@ -57,15 +85,12 @@ export function BackupLibraryControls() {
               '. Undo starts empty.',
           );
         }
-      } catch (fontErr) {
-        logger.warn(
-          'BACKUP',
-          'Library restored, but its custom fonts could not be re-imported: ' +
-            (fontErr instanceof Error ? fontErr.message : String(fontErr)) +
-            '. Re-import those fonts in the Fonts panel.',
-        );
       }
-      toast.success('Library successfully restored.');
+      toast.success(
+        imagesSkipped > 0
+          ? `Library successfully restored. ${imagesSkipped} image${imagesSkipped === 1 ? '' : 's'} could not be restored.`
+          : 'Library successfully restored.',
+      );
     } catch (err) {
       setRestoreError(
         err instanceof SyntaxError
@@ -82,7 +107,15 @@ export function BackupLibraryControls() {
       <button
         type="button"
         className={buttonWhite}
-        onClick={() => { void exportProjectBackup(state, past); }}
+        onClick={() => {
+          void exportProjectBackup(state, past).then((result) => {
+            if (result.warnings.length > 0) {
+              toast.warning('Backup downloaded, but some images were left out', {
+                description: result.warnings.join(' '),
+              });
+            }
+          });
+        }}
       >
         Backup Library (.dovepress)
       </button>

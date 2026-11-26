@@ -3,7 +3,7 @@ import { getActiveHistorySnapshot, type HistoryEntry } from './historyStore';
 import { arrayBufferToBase64, downloadBlob, slugify } from './export';
 import { loadAllCustomFonts, saveCustomFont } from './customFontStorage';
 import { getImageRecord, saveImageRecord } from './imageStorage';
-import { extractInlineImageTokens } from './markdownInline';
+import { collectReferencedImageIds } from './imageReferences';
 import { logger } from './logger';
 import type { FontFormat, FontStyleVariant } from './parsers/fontParser';
 
@@ -60,30 +60,49 @@ export function serializeProjectBackup(state: AppState, history?: HistoryEntry[]
 /**
  * Same envelope as `serializeProjectBackup`, plus every stored custom-font face
  * base64-encoded so a backup restores typography as well as content.
+ * Delegates to `serializeProjectBackupWithFontsDetailed` for the actual work;
+ * callers that only want the JSON (the historical return type) use this.
  */
 export async function serializeProjectBackupWithFonts(
   state: AppState,
   history?: HistoryEntry[],
 ): Promise<string> {
+  const { json } = await serializeProjectBackupWithFontsDetailed(state, history);
+  return json;
+}
+
+/**
+ * Same as `serializeProjectBackupWithFonts`, but also reports what could not
+ * be included: a harvest failure (no images at all), a referenced image whose
+ * record is missing, or a record that could not be read. The backup still
+ * downloads regardless — these are warnings, not failures.
+ */
+export async function serializeProjectBackupWithFontsDetailed(
+  state: AppState,
+  history?: HistoryEntry[],
+): Promise<{ json: string; warnings: string[] }> {
+  const warnings: string[] = [];
   // Referenced images are a bonus, like fonts: a harvest failure must not
   // lose the fonts or fail the backup — it downloads without its images.
   let images: BackupImageRecord[] | undefined;
   try {
-    const ids = new Set<string>();
-    for (const chapter of state.chapters) {
-      for (const token of extractInlineImageTokens(chapter.content)) {
-        ids.add(token.imageId);
-      }
-    }
-    if (state.cover?.imageId) ids.add(state.cover.imageId);
-    const theme = state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0];
-    if (theme?.sceneBreakType === 'image' && theme.sceneBreakImageId) {
-      ids.add(theme.sceneBreakImageId);
-    }
+    const ids = collectReferencedImageIds(state);
     const harvested: BackupImageRecord[] = [];
     for (const id of ids) {
-      const record = await getImageRecord(id);
-      if (!record) continue;
+      let record;
+      try {
+        record = await getImageRecord(id);
+      } catch (err) {
+        warnings.push(
+          `Image "${id}" could not be read and was left out of the backup: ` +
+            (err instanceof Error ? err.message : String(err)),
+        );
+        continue;
+      }
+      if (!record) {
+        warnings.push(`Image "${id}" is referenced but was not found, so it is missing from this backup.`);
+        continue;
+      }
       harvested.push({
         id: record.id,
         fileName: record.fileName,
@@ -95,12 +114,12 @@ export async function serializeProjectBackupWithFonts(
     }
     if (harvested.length > 0) images = harvested;
   } catch (err) {
-    logger.warn(
-      'BACKUP',
+    const message =
       'Referenced images could not be attached to the backup: ' +
-        (err instanceof Error ? err.message : String(err)) +
-        '. The library backup downloads without its images.',
-    );
+      (err instanceof Error ? err.message : String(err)) +
+      '. This backup has no images at all, including the cover.';
+    logger.warn('BACKUP', message);
+    warnings.push(message);
   }
   const records = await loadAllCustomFonts();
   const customFonts: BackupCustomFont[] = records.map((record) => ({
@@ -119,7 +138,7 @@ export async function serializeProjectBackupWithFonts(
     ...(images ? { images } : {}),
     ...(history && history.length > 0 ? { history } : {}),
   };
-  return JSON.stringify(file, null, 2);
+  return { json: JSON.stringify(file, null, 2), warnings };
 }
 
 /**
@@ -133,10 +152,13 @@ export async function exportProjectBackup(
   // DoveErrorBoundary's rescue export) fall back to the live stack published by
   // AppProvider, so every .dovepress file carries its undo history.
   history: HistoryEntry[] = getActiveHistorySnapshot(),
-): Promise<void> {
+): Promise<{ warnings: string[] }> {
   let json: string;
+  let warnings: string[] = [];
   try {
-    json = await serializeProjectBackupWithFonts(state, history);
+    const detailed = await serializeProjectBackupWithFontsDetailed(state, history);
+    json = detailed.json;
+    warnings = detailed.warnings;
   } catch (err) {
     logger.warn(
       'BACKUP',
@@ -149,6 +171,7 @@ export async function exportProjectBackup(
   const blob = new Blob([json], { type: 'application/json' });
   const slug = slugify(state.frontMatter.title || 'dovepress-library');
   await downloadBlob(blob, `${slug}-${Date.now()}.dovepress`);
+  return { warnings };
 }
 
 /** Chunked base64 decode — mirrors the chunked encoder in export.ts. */
@@ -218,10 +241,13 @@ function isValidBackupImageRecord(value: unknown): value is BackupImageRecord {
  */
 export async function restoreImagesFromBackup(
   images: NonNullable<DovePressBackupFile['images']>,
-): Promise<void> {
+): Promise<{ restored: number; skipped: number }> {
+  let restored = 0;
+  let skipped = 0;
   for (const image of images) {
     if (!isValidBackupImageRecord(image)) {
       logger.warn('BACKUP', 'Skipped a bundled image with an unrecognized shape.');
+      skipped++;
       continue;
     }
     let data: ArrayBuffer;
@@ -234,6 +260,7 @@ export async function restoreImagesFromBackup(
           (err instanceof Error ? err.message : String(err)) +
           ').',
       );
+      skipped++;
       continue;
     }
     if (
@@ -242,6 +269,7 @@ export async function restoreImagesFromBackup(
       image.mimeType !== 'image/webp'
     ) {
       logger.warn('BACKUP', `Skipped image "${image.fileName}": unsupported format "${image.mimeType}".`);
+      skipped++;
       continue;
     }
     const record: StoredImageRecord = {
@@ -255,8 +283,20 @@ export async function restoreImagesFromBackup(
       addedAt: Date.now(),
       data,
     };
-    await saveImageRecord(record);
+    try {
+      await saveImageRecord(record);
+      restored++;
+    } catch (err) {
+      logger.warn(
+        'BACKUP',
+        `Skipped image "${image.fileName}": it could not be saved (` +
+          (err instanceof Error ? err.message : String(err)) +
+          ').',
+      );
+      skipped++;
+    }
   }
+  return { restored, skipped };
 }
 
 /** History is optional (old backups) but, when present, must be well-formed. */

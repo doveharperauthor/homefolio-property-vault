@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, type ChangeEvent } from 'react';
+import { toast } from 'sonner';
 import { hapticError, hapticSuccess, hapticTap, hapticWarning } from '../haptics';
 import JSZip from 'jszip';
 import { useAppState, useAppDispatch } from '../store';
@@ -268,7 +269,68 @@ export default function OutputPanel() {
           }
         }
       }
-      setStatus('Project restored from backup.');
+      // Chapter images + ornament. The ZIP doesn't carry themes, so a restored
+      // ornament may sit unreferenced until the author re-picks that theme.
+      let imagesRestored = 0;
+      let imagesSkipped = 0;
+      const imagesManifestFile = zip.file('images.json');
+      if (imagesManifestFile) {
+        try {
+          const manifest = JSON.parse(await imagesManifestFile.async('text')) as Array<{
+            id: string;
+            fileName: string;
+            mimeType: string;
+            width: number;
+            height: number;
+            ext: string;
+          }>;
+          for (const entry of manifest) {
+            const imgFile = zip.file(`images/${entry.id}.${entry.ext}`);
+            if (!imgFile) {
+              imagesSkipped++;
+              continue;
+            }
+            if (
+              entry.mimeType !== 'image/jpeg' &&
+              entry.mimeType !== 'image/png' &&
+              entry.mimeType !== 'image/webp'
+            ) {
+              logger.warn(
+                'MEDIA',
+                `Skipped bundled image "${entry.fileName}": unsupported format "${entry.mimeType}".`,
+              );
+              imagesSkipped++;
+              continue;
+            }
+            try {
+              const base64 = await imgFile.async('base64');
+              const bytes = base64ToArrayBufferChunked(base64);
+              await saveImageRecord({
+                id: entry.id,
+                fileName: entry.fileName,
+                mimeType: entry.mimeType,
+                width: entry.width,
+                height: entry.height,
+                byteLength: bytes.byteLength,
+                aspectRatio: entry.width / Math.max(entry.height, 1),
+                addedAt: Date.now(),
+                data: bytes,
+              });
+              imagesRestored++;
+            } catch (err) {
+              logger.warn('MEDIA', `Skipped bundled image "${entry.fileName}": ${err instanceof Error ? err.message : String(err)}`);
+              imagesSkipped++;
+            }
+          }
+        } catch (err) {
+          logger.warn('MEDIA', `Bundled images manifest could not be read: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      const imageSummary =
+        imagesRestored > 0 || imagesSkipped > 0
+          ? ` ${imagesRestored} image${imagesRestored === 1 ? '' : 's'} restored${imagesSkipped > 0 ? `, ${imagesSkipped} skipped` : ''}.`
+          : '';
+      setStatus('Project restored from backup.' + imageSummary);
     } catch (err) {
       setError(toAppError(err, 'BACKUP'));
     } finally {
@@ -600,7 +662,14 @@ export default function OutputPanel() {
             error={state.storageError}
             primaryAction={{
               label: 'Download Emergency Backup (.dovepress)',
-              onClick: () => { void exportProjectBackup(state).then(() => { void hapticSuccess(); }).catch((err: unknown) => { setError(toAppError(err instanceof Error ? err : new Error(String(err)), 'APP')); void hapticError(); }); },
+              onClick: () => { void exportProjectBackup(state).then((result) => {
+                void hapticSuccess();
+                if (result.warnings.length > 0) {
+                  toast.warning('Backup downloaded, but some images were left out', {
+                    description: result.warnings.join(' '),
+                  });
+                }
+              }).catch((err: unknown) => { setError(toAppError(err instanceof Error ? err : new Error(String(err)), 'APP')); void hapticError(); }); },
             }}
             onClose={() => dispatch({ type: 'SET_STORAGE_ERROR', payload: null })}
           />
@@ -652,7 +721,14 @@ export default function OutputPanel() {
           </p>
           <button
             type="button"
-            onClick={() => { void exportProjectBackup(state).then(() => { void hapticSuccess(); }).catch((err: unknown) => { setError(toAppError(err instanceof Error ? err : new Error(String(err)), 'APP')); void hapticError(); }); }}
+            onClick={() => { void exportProjectBackup(state).then((result) => {
+                void hapticSuccess();
+                if (result.warnings.length > 0) {
+                  toast.warning('Backup downloaded, but some images were left out', {
+                    description: result.warnings.join(' '),
+                  });
+                }
+              }).catch((err: unknown) => { setError(toAppError(err instanceof Error ? err : new Error(String(err)), 'APP')); void hapticError(); }); }}
             className={buttonWhite}
           >
             Export .dovepress File

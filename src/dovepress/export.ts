@@ -17,6 +17,7 @@ import {
 import { FONT_FILES } from './fontCatalog';
 import { DEFAULT_THEMES } from './themes';
 import { markdownToHtmlInline, parseInlineFormatting, extractInlineImageTokens, parseInlineImageToken, splitContentBlocks } from './markdownInline';
+import { collectReferencedImageIds } from './imageReferences';
 import { plainTitle } from './chapterFormat';
 import { isSceneBreakLine } from './chapterDetector';
 import { getImageDataUrl, getImageRecord } from './imageStorage';
@@ -2665,6 +2666,30 @@ export async function buildProjectZip(state: AppState): Promise<Blob> {
         'cover.json',
         JSON.stringify({ fileName: cover.fileName, width: cover.width, height: cover.height, ext: parsed.ext }),
       );
+    }
+  }
+  // Chapter images + the scene-break ornament ride along too, so a ZIP
+  // restore on a new machine doesn't leave every chapter image as a box.
+  // Themes themselves are NOT carried here: a restored ornament may sit
+  // unreferenced until the author re-picks that theme after restoring.
+  {
+    const ids = collectReferencedImageIds(state);
+    if (cover?.imageId) ids.delete(cover.imageId);
+    const manifest: Array<{ id: string; fileName: string; mimeType: string; width: number; height: number; ext: string }> = [];
+    for (const id of ids) {
+      let record;
+      try {
+        record = await getImageRecord(id);
+      } catch {
+        record = null;
+      }
+      if (!record) continue;
+      const ext = record.mimeType === 'image/png' ? 'png' : record.mimeType === 'image/webp' ? 'webp' : 'jpg';
+      zip.file(`images/${id}.${ext}`, record.data);
+      manifest.push({ id, fileName: record.fileName, mimeType: record.mimeType, width: record.width, height: record.height, ext });
+    }
+    if (manifest.length > 0) {
+      zip.file('images.json', JSON.stringify(manifest, null, 2));
     }
   }
   return zip.generateAsync({ type: 'blob' });
