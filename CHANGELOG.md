@@ -2,6 +2,35 @@
 
 Release notes for every DovePress build, in App Store style. Newest first.
 
+## Push 2 — Binary Media Pipeline — 2026-11-26
+
+Build: run #20 (GitHub Actions), commit `7a2cf00f`.
+
+Added:
+- Chapter illustrations: add pictures to any chapter with alt text, an optional caption, and left / center / right / full-width placement
+- Scene-break ornaments: use a picture instead of a text divider between scenes
+- "Delete unused images" in Project Setup: shows what would be removed and how much space it frees, then asks before deleting anything
+- Pictures are now stored separately from the book's saved text, so big images no longer eat into the save limit
+- Your existing cover is moved into the new storage automatically the first time you open the app
+- The project ZIP backup now carries chapter images and the scene-break ornament
+- Export warnings: the app now tells you when a picture is missing instead of quietly printing an empty box
+
+Changed:
+- Covers are no longer shrunk or re-saved — a cover keeps its full size and quality
+- Pictures added to chapters are shrunk to 2048 pixels on the longest side before saving, keeping PNG when the picture has transparency and using JPEG otherwise, so books stay small enough for KDP
+- Pictures added to chapters are rotated the right way up automatically
+- Plain front and back matter pages in the print PDF keep their line-by-line layout; only pages that actually contain a picture use the chapter layout
+
+Fixed:
+- A picture on its own line with no blank line around it no longer vanishes from the exported book and the backup
+- A picture's description can now contain a ] character without breaking the picture
+- The Polish button no longer breaks captioned pictures
+- A chapter that opens with a picture keeps its drop cap
+- A tall picture with a long caption no longer runs into the bottom margin of the print PDF
+- Pictures on front and back matter pages now print in the PDF, not just the e-book
+- A damaged picture no longer stops the rest of a backup from restoring
+- Removing a cover no longer deletes the picture file, so undo brings it back
+
 ## Push 1 — Multi-Part Hierarchy — 2026-11-25
 
 Build: run #19 (GitHub Actions), commit `48033834`.
