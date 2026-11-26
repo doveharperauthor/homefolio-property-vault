@@ -435,19 +435,37 @@ export async function deleteImageRecord(id: string): Promise<void> {
   }
 }
 
-export async function pruneUnreferencedImages(
+/**
+ * List images that WOULD be deleted by prune, without deleting anything.
+ * Returns the unreferenced records and their total bytes, so the UI can
+ * ask "are you sure?" with a real count first. Throws if the image
+ * metadata list fails to load — the caller must show that error, never
+ * silently treat "could not list" as "nothing to delete".
+ */
+export async function listUnreferencedImages(
   state: AppState,
   historyStates: AppState[],
-): Promise<{ deleted: number; bytesFreed: number }> {
+): Promise<{ metadata: ImageMetadata[]; bytes: number }> {
   const keep = collectReferencedImageIds(state);
   for (const snapshot of historyStates) {
     for (const id of collectReferencedImageIds(snapshot)) keep.add(id);
   }
   const all = await listAllImageMetadata();
+  const unreferenced = all.filter((meta) => !keep.has(meta.id));
+  return {
+    metadata: unreferenced,
+    bytes: unreferenced.reduce((sum, meta) => sum + meta.byteLength, 0),
+  };
+}
+
+export async function pruneUnreferencedImages(
+  state: AppState,
+  historyStates: AppState[],
+): Promise<{ deleted: number; bytesFreed: number }> {
+  const preview = await listUnreferencedImages(state, historyStates);
   let deleted = 0;
   let bytesFreed = 0;
-  for (const meta of all) {
-    if (keep.has(meta.id)) continue;
+  for (const meta of preview.metadata) {
     try {
       await deleteImageRecord(meta.id);
       deleted += 1;

@@ -1718,6 +1718,14 @@ function renderMatterPdf(
   const lineH = bodySize * 1.5;
   doc.setFont(c.bodyFont, 'normal');
   doc.setFontSize(bodySize);
+  // Only a page that actually contains an image needs the chapter-text
+  // routine (it draws inline images). Every other custom page keeps the
+  // old line-by-line layout, so line breaks and `***` lines print as
+  // written instead of being reflowed or treated as a scene break.
+  if (extractInlineImageTokens(p.value).length === 0) {
+    drawLinkedText(doc, p.value, lm, y, tw, { font: c.bodyFont, baseStyle: 'normal' });
+    return;
+  }
   y = renderStyledParagraphs(doc, p.value, {
     x: lm, y, maxWidth: tw, lineHeight: lineH, pageH: c.pageH, margin: c.baseMargin,
     bodyFont: c.bodyFont, bodySize,

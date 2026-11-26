@@ -10,6 +10,7 @@ import {
   getImageRecord,
   getImageUrl,
   listAllImageMetadata,
+  listUnreferencedImages,
   pruneUnreferencedImages,
   saveImageRecord,
 } from '../dovepress/imageStorage';
@@ -1689,5 +1690,89 @@ describe('pruneUnreferencedImages (fix 5, orphan cleanup)', () => {
     expect(result.deleted).toBe(0);
     expect(result.bytesFreed).toBe(0);
     expect(await getImageRecord('img_cover_kept')).not.toBeNull();
+  });
+
+  it('keeps an image referenced only by a series shared custom field (fix round 2, item 1)', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_keep', mimeType: 'image/png', fileName: 'keep.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_series', mimeType: 'image/png', fileName: 'series.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_orphan', mimeType: 'image/png', fileName: 'orphan.png' }));
+    // The book belongs to a series whose SHARED front matter carries the
+    // image; the book's own front matter does not mention it. Before the
+    // fix the collector never looked at shared front matter, so prune
+    // deleted the series image as "unused".
+    const state = {
+      ...makePruneState(null),
+      // Full front-matter scalars: effectiveFrontMatter reads them with
+      // .trim(), so a sparse { customFields: [] } would throw and the
+      // merge would fall back to the book's own front matter.
+      frontMatter: {
+        title: 'Test Book',
+        author: 'Test Author',
+        penName: '',
+        dedication: '',
+        copyrightText: '',
+        aboutAuthor: '',
+        customFields: [],
+      },
+      series: [
+        {
+          id: 'series-1',
+          name: 'Test Series',
+          theme: DEFAULT_THEMES[0]!.id,
+          dropCaps: false,
+          bodyFont: 'Merriweather',
+          headingFont: 'Playfair Display',
+          sceneBreakOrnament: '***',
+          runningHeader: false,
+          runningFooter: false,
+          frontMatter: {
+            author: '',
+            penName: '',
+            copyrightText: '',
+            aboutAuthor: '',
+            customFields: [
+              {
+                id: 'cf-series',
+                label: 'Series intro',
+                value: 'Series intro\n\n![Logo](image:img_series){align=center}',
+                placement: 'front',
+              },
+            ],
+          },
+        },
+      ],
+      books: [
+        {
+          id: 'book-1',
+          title: 'Test Book',
+          seriesId: 'series-1',
+          seriesPosition: 1,
+          themeOverride: null,
+          dropCapsOverride: null,
+          bodyFontOverride: null,
+          headingFontOverride: null,
+          sceneBreakOrnamentOverride: null,
+        },
+      ],
+      activeBookId: 'book-1',
+    } as unknown as AppState;
+    const result = await pruneUnreferencedImages(state, []);
+    expect(result.deleted).toBe(1);
+    expect(result.bytesFreed).toBe(8); // makeRecord default bytes [1..8]
+    expect(await getImageRecord('img_orphan')).toBeNull();
+    expect(await getImageRecord('img_series')).not.toBeNull();
+    expect(await getImageRecord('img_keep')).not.toBeNull();
+  });
+
+  it('listUnreferencedImages previews without deleting (fix round 2, item 1)', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_keep', mimeType: 'image/png', fileName: 'keep.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_orphan', mimeType: 'image/png', fileName: 'orphan.png' }));
+    const preview = await listUnreferencedImages(makePruneState(null), []);
+    expect(preview.metadata.map((m) => m.id)).toEqual(['img_orphan']);
+    expect(preview.bytes).toBe(8); // makeRecord default bytes [1..8]
+    expect(await getImageRecord('img_orphan')).not.toBeNull();
+    expect(await getImageRecord('img_keep')).not.toBeNull();
   });
 });

@@ -6,7 +6,7 @@ import { useAppState, useAppDispatch } from '../store';
 import { exportProjectBackup, parseProjectBackup, parseProjectBackupFile, restoreCustomFontsFromBackup, restoreImagesFromBackup } from '../backup';
 import { useHistory } from '../historyStore';
 import { logger } from '../logger';
-import { pruneUnreferencedImages } from '../imageStorage';
+import { listUnreferencedImages, pruneUnreferencedImages } from '../imageStorage';
 import { formatBytes } from '../imageOptimizer';
 import type { CustomField, FrontMatter, SharedFrontMatter } from '../types';
 import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, createAlsoByAuthorPage, createNewsletterPage, createReviewPromptPage, effectiveFrontMatter, matterPages, resolveOrder } from '../frontMatter';
@@ -23,6 +23,56 @@ export function BackupLibraryControls() {
   const { past, future, restoreHistory } = useHistory();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [restoreError, setRestoreError] = useState<AppError | null>(null);
+  const [pruneConfirm, setPruneConfirm] = useState<{ count: number; bytes: number } | null>(null);
+  const [pruneBusy, setPruneBusy] = useState(false);
+
+  // Two-step delete: first count what would go, then delete only on confirm.
+  // A storage-list failure shows an error instead of silently doing nothing.
+  const handlePrunePreview = (): void => {
+    if (pruneBusy) return;
+    setPruneBusy(true);
+    const historyStates = [...past, ...future].map((e) => e.state);
+    void listUnreferencedImages(state, historyStates)
+      .then((preview) => {
+        setPruneBusy(false);
+        if (preview.metadata.length === 0) {
+          toast('No unused images to delete');
+        } else {
+          setPruneConfirm({ count: preview.metadata.length, bytes: preview.bytes });
+        }
+      })
+      .catch((err) => {
+        setPruneBusy(false);
+        setRestoreError(toAppError(err, 'STORAGE'));
+      });
+  };
+
+  const handlePruneConfirm = (): void => {
+    if (pruneBusy) return;
+    setPruneBusy(true);
+    const historyStates = [...past, ...future].map((e) => e.state);
+    void pruneUnreferencedImages(state, historyStates)
+      .then((result) => {
+        setPruneBusy(false);
+        setPruneConfirm(null);
+        if (result.deleted === 0) {
+          toast('No unused images to delete');
+        } else {
+          toast(
+            'Deleted ' +
+              result.deleted +
+              ' unused images (' +
+              formatBytes(result.bytesFreed) +
+              ' freed)',
+          );
+        }
+      })
+      .catch((err) => {
+        setPruneBusy(false);
+        setPruneConfirm(null);
+        setRestoreError(toAppError(err, 'STORAGE'));
+      });
+  };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
@@ -131,25 +181,37 @@ export function BackupLibraryControls() {
       <button
         type="button"
         className={buttonWhite}
-        onClick={() => {
-          const historyStates = [...past, ...future].map((e) => e.state);
-          void pruneUnreferencedImages(state, historyStates).then((result) => {
-            if (result.deleted === 0) {
-              toast('No unused images to delete');
-            } else {
-              toast(
-                'Deleted ' +
-                  result.deleted +
-                  ' unused images (' +
-                  formatBytes(result.bytesFreed) +
-                  ' freed)',
-              );
-            }
-          });
-        }}
+        disabled={pruneBusy}
+        onClick={handlePrunePreview}
       >
         Delete unused images
       </button>
+      {pruneConfirm !== null && (
+        <div className="border border-black bg-white p-4 text-[15px] text-black dark:border-white dark:bg-black dark:text-white">
+          <p>
+            Delete {pruneConfirm.count} unused image{pruneConfirm.count === 1 ? '' : 's'} (
+            {formatBytes(pruneConfirm.bytes)} freed)? This cannot be undone.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              className={buttonBlack}
+              disabled={pruneBusy}
+              onClick={handlePruneConfirm}
+            >
+              Delete {pruneConfirm.count} image{pruneConfirm.count === 1 ? '' : 's'}
+            </button>
+            <button
+              type="button"
+              className={buttonWhite}
+              disabled={pruneBusy}
+              onClick={() => setPruneConfirm(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       <input
         ref={fileRef}
         type="file"
