@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { optimizeImage } from '../imageOptimizer';
-import { saveImageRecord, deleteImageRecord, getImageUrl } from '../imageStorage';
+import { saveImageRecord, getImageUrl } from '../imageStorage';
 import { toAppError } from '../errors';
 import { logger } from '../logger';
 import type { StoredImageRecord } from '../types';
@@ -82,18 +82,12 @@ export default function CoverPanel() {
     }
   }
 
-  async function handleRemove() {
-    const imageId = cover?.imageId;
+  function handleRemove() {
+    // The binary is intentionally left in storage: REMOVE_COVER is undoable
+    // (history label 'Removed cover'), and undo restores the cover's imageId
+    // — deleting the binary here would leave an undone cover pointing at a
+    // deleted file. Orphaned binaries are removed by the orphan-cleanup pass.
     dispatch({ type: 'REMOVE_COVER' });
-    if (imageId) {
-      try {
-        await deleteImageRecord(imageId);
-      } catch (err) {
-        logger.error('MEDIA', 'Cover binary could not be deleted; cover removed from project anyway', {
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
   }
 
   return (

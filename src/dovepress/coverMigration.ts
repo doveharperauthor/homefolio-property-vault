@@ -50,7 +50,7 @@ function detectMimeFromDataUrl(dataUrl: string): 'image/jpeg' | 'image/png' | 'i
 export async function migrateLegacyCover(
   currentCover: CoverImage | null,
   expectedDataUrl: string | null,
-): Promise<{ status: CoverMigrationStatus; imageId?: string }> {
+): Promise<{ status: CoverMigrationStatus; imageId?: string; reason?: string }> {
   if (!currentCover) {
     return { status: 'no-legacy-cover' };
   }
@@ -86,14 +86,14 @@ async function reencodeAndSave(
   cover: CoverImage,
   dataUrl: string,
   imageId: string,
-): Promise<{ status: CoverMigrationStatus; imageId?: string }> {
+): Promise<{ status: CoverMigrationStatus; imageId?: string; reason?: string }> {
   try {
     const mimeType = detectMimeFromDataUrl(dataUrl);
     if (!mimeType) {
       logger.error('MEDIA', 'Legacy cover has an unsupported mime type; keeping inline fallback', {
         fileName: cover.fileName,
       });
-      return { status: 'failed-keeping-fallback' };
+      return { status: 'failed-keeping-fallback', reason: 'the cover image is in an unsupported format' };
     }
     const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
     const buffer = base64ToArrayBufferChunked(base64);
@@ -111,12 +111,50 @@ async function reencodeAndSave(
       data: buffer,
     };
     await saveImageRecord(record);
+    // Read the save back before trusting it: the caller (store.tsx) removes
+    // the old inline cover copy as soon as this resolves 'migrated', so a
+    // save that silently wrote nothing or wrote truncated/wrong bytes must
+    // be caught HERE, before that happens, not discovered later when the
+    // only copy left is the broken one.
+    const verified = await verifyStoredCover(imageId, buffer.byteLength, mimeType);
+    if (!verified) {
+      logger.error('MEDIA', 'Cover migration read-back check failed after save; keeping inline fallback', {
+        fileName: cover.fileName,
+        imageId,
+      });
+      return { status: 'failed-keeping-fallback', reason: 'the saved cover image failed a read-back check' };
+    }
     return { status: 'migrated', imageId };
   } catch (err) {
     logger.error('MEDIA', 'Legacy cover migration failed; keeping inline fallback', {
       fileName: cover.fileName,
       error: err instanceof Error ? err.message : String(err),
     });
-    return { status: 'failed-keeping-fallback' };
+    return { status: 'failed-keeping-fallback', reason: 'the cover image could not be saved to storage' };
+  }
+}
+
+/**
+ * Reads a just-saved cover binary back from storage and confirms it is
+ * actually there and the right size (and, if given, the right mime type).
+ * Called before the caller discards the old inline cover copy — a failed
+ * read-back here is what makes `reencodeAndSave` return
+ * 'failed-keeping-fallback' instead of 'migrated', so the fallback is never
+ * dropped for a save that didn't really take.
+ */
+export async function verifyStoredCover(
+  imageId: string,
+  expectedByteLength: number,
+  expectedMimeType?: string,
+): Promise<boolean> {
+  try {
+    const stored = await getImageRecord(imageId);
+    if (!stored) return false;
+    if (stored.byteLength !== expectedByteLength) return false;
+    if (stored.data.byteLength !== expectedByteLength) return false;
+    if (expectedMimeType && stored.mimeType !== expectedMimeType) return false;
+    return true;
+  } catch {
+    return false;
   }
 }

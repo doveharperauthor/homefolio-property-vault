@@ -124,6 +124,17 @@ export function ERR_IMAGE_UNSUPPORTED_FORMAT(format: string): AppError {
   );
 }
 
+export function ERR_IMAGE_MIGRATION_FAILED(fileName: string, reason: string): AppError {
+  return new AppError(
+    'ERR_IMAGE_MIGRATION_FAILED',
+    'Cover Could Not Be Moved',
+    `DovePress could not move the cover image "${fileName}" into the app's image storage: ${reason}.`,
+    'The previous cover was kept and still works. Try removing and re-adding the cover image; if the problem persists, use a different image file.',
+    'MEDIA',
+    'recoverable',
+  );
+}
+
 export function ERR_IMPORT_EMPTY_FILE(): AppError {
   return new AppError(
     'ERR_IMPORT_EMPTY_FILE',

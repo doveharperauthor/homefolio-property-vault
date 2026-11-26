@@ -27,7 +27,7 @@ import { logger } from './logger';
 import { loadNativeState, saveNativeState } from './nativeStorage';
 import {
   AppError,
-  ERR_IMAGE_STORAGE_QUOTA,
+  ERR_IMAGE_MIGRATION_FAILED,
   ERR_STORAGE_QUOTA_EXCEEDED,
   ERR_STORAGE_SAVE_FAILED,
 } from './errors';
@@ -1020,27 +1020,51 @@ export function AppProvider({ children }: AppProviderProps) {
   // migrate / given up and kept the fallback) — otherwise a save racing the
   // migration could write a half-migrated cover shape to disk.
   const migrationHoldRef = useRef(hasLegacyCoverDataUrl(state.cover));
-  // Guards against StrictMode's dev double-invoke actually running the
-  // migration (and touching IndexedDB/Filesystem) twice. Cleanup does not
-  // reset this — only `cancelled` governs whether a given run's continuation
-  // is allowed to act.
-  const migrationRanRef = useRef(false);
+  // Legacy covers already attempted (keyed by dataUrl), so a cover that
+  // arrives later via loadNativeState -> RESTORE_BACKUP gets re-checked
+  // exactly once, and StrictMode's dev double-invoke still only runs the
+  // migration once per cover.
+  const attemptedCoverDataUrlsRef = useRef<Set<string>>(new Set());
+
+  // Some Safari versions have been observed to hang IndexedDB requests
+  // indefinitely; without a timeout a stuck migration would block autosave
+  // forever and silently eat the user's edits.
+  const MIGRATION_TIMEOUT_MS = 30000;
 
   useEffect(() => {
-    if (!migrationHoldRef.current) return;
-    if (migrationRanRef.current) {
-      // Already claimed by an earlier (StrictMode) mount of this effect.
+    const coverAtStart = state.cover;
+    if (!hasLegacyCoverDataUrl(coverAtStart)) return;
+    const dataUrlAtStart = coverAtStart?.dataUrl ?? null;
+    if (dataUrlAtStart === null) return;
+    if (attemptedCoverDataUrlsRef.current.has(dataUrlAtStart)) {
+      // Already attempted (or in flight) for this exact cover.
       return;
     }
-    migrationRanRef.current = true;
+    attemptedCoverDataUrlsRef.current.add(dataUrlAtStart);
+    migrationHoldRef.current = true;
 
     let cancelled = false;
-    const coverAtStart = stateRef.current.cover;
-    const dataUrlAtStart = coverAtStart?.dataUrl ?? null;
+    let timedOut = false;
+
+    const timeoutId = setTimeout(() => {
+      if (cancelled || timedOut) return;
+      timedOut = true;
+      migrationHoldRef.current = false;
+      logger.warn('MEDIA', 'Cover migration timed out; keeping cover as fallback', {
+        fileName: coverAtStart?.fileName ?? 'cover image',
+      });
+      dispatch({
+        type: 'SET_STORAGE_ERROR',
+        payload: ERR_IMAGE_MIGRATION_FAILED(
+          coverAtStart?.fileName ?? 'cover image',
+          'the migration timed out',
+        ),
+      });
+    }, MIGRATION_TIMEOUT_MS);
 
     void migrateLegacyCover(coverAtStart, dataUrlAtStart)
       .then((result) => {
-        if (cancelled) return;
+        if (cancelled || timedOut) return;
         const liveCover = stateRef.current.cover;
         const sameCoverStillPresent = (liveCover?.dataUrl ?? null) === dataUrlAtStart;
         if (result.status === 'migrated' && result.imageId && sameCoverStillPresent) {
@@ -1048,28 +1072,42 @@ export function AppProvider({ children }: AppProviderProps) {
         } else if (result.status === 'failed-keeping-fallback') {
           dispatch({
             type: 'SET_STORAGE_ERROR',
-            payload: ERR_IMAGE_STORAGE_QUOTA(coverAtStart?.fileName ?? 'cover image'),
+            payload: ERR_IMAGE_MIGRATION_FAILED(
+              coverAtStart?.fileName ?? 'cover image',
+              result.reason ?? 'the cover image could not be saved to storage',
+            ),
           });
         }
       })
       .catch((err) => {
+        if (cancelled || timedOut) return;
         logger.error('MEDIA', 'Unexpected failure during cover migration', {
           error: err instanceof Error ? err.message : String(err),
         });
+        dispatch({
+          type: 'SET_STORAGE_ERROR',
+          payload: ERR_IMAGE_MIGRATION_FAILED(
+            coverAtStart?.fileName ?? 'cover image',
+            'an unexpected error occurred',
+          ),
+        });
       })
       .finally(() => {
-        migrationHoldRef.current = false;
+        clearTimeout(timeoutId);
+        if (!timedOut) {
+          migrationHoldRef.current = false;
+        }
       });
 
     return () => {
       cancelled = true;
+      clearTimeout(timeoutId);
       // Unmounting while the migration is in flight must still release the
       // hold so a remounted provider (or, if the app is simply torn down,
       // nothing) isn't left permanently unable to save.
       migrationHoldRef.current = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [state.cover]);
 
   // Auto-save on every state change (RAW dispatch: plumbing is never recorded).
   // F-2: the snapshot is stamped ONCE and the SAME stamped snapshot goes to

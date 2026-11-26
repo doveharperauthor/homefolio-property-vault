@@ -1154,3 +1154,207 @@ describe('Backup / restore: images in .dovepress files (Phase 5)', () => {
     expect(envelope.images).toBeUndefined();
   });
 });
+
+// ─── Push 2 fix round (Opus review #1): native-branch + migration read-back tests ───
+describe('native (iPhone) storage branch (Capacitor Filesystem)', () => {
+  let fakeFiles: Map<string, string>;
+
+  beforeEach(() => {
+    vi.resetModules();
+    fakeFiles = new Map();
+
+    vi.doMock('@capacitor/core', () => ({
+      Capacitor: {
+        isNativePlatform: () => true,
+      },
+    }));
+
+    vi.doMock('@capacitor/filesystem', () => {
+      const Directory = { Documents: 'DOCUMENTS' };
+      const Encoding = { UTF8: 'utf8' };
+      return {
+        Directory,
+        Encoding,
+        Filesystem: {
+          async mkdir() {
+            // Directories are implicit in this in-memory fake.
+          },
+          async writeFile({ path, data }: { path: string; data: string }) {
+            fakeFiles.set(path, data);
+          },
+          async readFile({ path }: { path: string }) {
+            if (!fakeFiles.has(path)) {
+              throw new Error(`File does not exist: ${path}`);
+            }
+            return { data: fakeFiles.get(path) };
+          },
+          async deleteFile({ path }: { path: string }) {
+            if (!fakeFiles.has(path)) {
+              throw new Error(`File does not exist: ${path}`);
+            }
+            fakeFiles.delete(path);
+          },
+          async readdir({ path }: { path: string }) {
+            const prefix = `${path}/`;
+            const files = Array.from(fakeFiles.keys())
+              .filter((p) => p.startsWith(prefix))
+              .map((p) => p.slice(prefix.length));
+            return { files };
+          },
+        },
+      };
+    });
+  });
+
+  afterEach(() => {
+    vi.doUnmock('@capacitor/core');
+    vi.doUnmock('@capacitor/filesystem');
+    vi.resetModules();
+  });
+
+  it('round-trips bytes exactly through the native branch, lists, and deletes both files', async () => {
+    const { saveImageRecord, getImageRecord, getImageBlob, listAllImageMetadata, deleteImageRecord } =
+      await import('../dovepress/imageStorage');
+
+    const bytes = new Uint8Array([10, 20, 30, 40, 50]);
+    await saveImageRecord({
+      id: 'img_iphone_1',
+      fileName: 'photo.png',
+      mimeType: 'image/png' as const,
+      width: 4,
+      height: 4,
+      byteLength: bytes.byteLength,
+      aspectRatio: 1,
+      addedAt: Date.now(),
+      data: bytes.buffer,
+    });
+
+    const read = await getImageRecord('img_iphone_1');
+    expect(read).not.toBeNull();
+    expect(new Uint8Array(read!.data)).toEqual(bytes);
+    expect(read!.fileName).toBe('photo.png');
+
+    const blob = await getImageBlob('img_iphone_1');
+    expect(blob?.type).toBe('image/png');
+
+    const listed = await listAllImageMetadata();
+    expect(listed.some((m) => m.id === 'img_iphone_1')).toBe(true);
+
+    await deleteImageRecord('img_iphone_1');
+    expect(await getImageRecord('img_iphone_1')).toBeNull();
+    expect(fakeFiles.has('dovepress_media/img_iphone_1.bin')).toBe(false);
+    expect(fakeFiles.has('dovepress_media/img_iphone_1.json')).toBe(false);
+  });
+
+  it('returns null (not a crash) when the .json sidecar is missing for an existing .bin', async () => {
+    const { saveImageRecord, getImageRecord } = await import('../dovepress/imageStorage');
+
+    const bytes = new Uint8Array([1, 2, 3]);
+    await saveImageRecord({
+      id: 'img_iphone_orphan',
+      fileName: 'orphan.jpg',
+      mimeType: 'image/jpeg' as const,
+      width: 2,
+      height: 2,
+      byteLength: bytes.byteLength,
+      aspectRatio: 1,
+      addedAt: Date.now(),
+      data: bytes.buffer,
+    });
+
+    fakeFiles.delete('dovepress_media/img_iphone_orphan.json');
+
+    await expect(getImageRecord('img_iphone_orphan')).resolves.toBeNull();
+  });
+});
+
+describe('cover migration read-back verification', () => {
+  it('verifies a migrated cover whose stored bytes match (happy path)', async () => {
+    const { saveImageRecord } = await import('../dovepress/imageStorage');
+    const { verifyStoredCover } = await import('../dovepress/coverMigration');
+
+    const bytes = new Uint8Array([9, 8, 7, 6, 5]);
+    await saveImageRecord({
+      id: 'img_verify_ok',
+      fileName: 'ok.png',
+      mimeType: 'image/png' as const,
+      width: 5,
+      height: 5,
+      byteLength: bytes.byteLength,
+      aspectRatio: 1,
+      addedAt: Date.now(),
+      data: bytes.buffer,
+    });
+
+    await expect(verifyStoredCover('img_verify_ok', bytes.byteLength, 'image/png')).resolves.toBe(true);
+  });
+
+  it('fails verification when the stored record no longer matches the expected byte length', async () => {
+    const { saveImageRecord } = await import('../dovepress/imageStorage');
+    const { verifyStoredCover } = await import('../dovepress/coverMigration');
+
+    const original = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    await saveImageRecord({
+      id: 'img_verify_tampered',
+      fileName: 'tampered.png',
+      mimeType: 'image/png' as const,
+      width: 6,
+      height: 6,
+      byteLength: original.byteLength,
+      aspectRatio: 1,
+      addedAt: Date.now(),
+      data: original.buffer,
+    });
+
+    // Simulate on-disk corruption/truncation through the real storage API
+    // (not an internal mock): re-save the SAME id with fewer bytes, as a
+    // damaged write might leave behind.
+    const truncated = new Uint8Array([1, 2]);
+    await saveImageRecord({
+      id: 'img_verify_tampered',
+      fileName: 'tampered.png',
+      mimeType: 'image/png' as const,
+      width: 6,
+      height: 6,
+      byteLength: truncated.byteLength,
+      aspectRatio: 1,
+      addedAt: Date.now(),
+      data: truncated.buffer,
+    });
+
+    await expect(verifyStoredCover('img_verify_tampered', original.byteLength, 'image/png')).resolves.toBe(false);
+  });
+
+  it('fails verification when the record is missing entirely', async () => {
+    const { verifyStoredCover } = await import('../dovepress/coverMigration');
+    await expect(verifyStoredCover('img_verify_missing', 10)).resolves.toBe(false);
+  });
+
+  it('migrates a legacy cover end-to-end and the stored binary verifies correctly', async () => {
+    const { migrateLegacyCover } = await import('../dovepress/coverMigration');
+    const { getImageRecord } = await import('../dovepress/imageStorage');
+
+    const dataUrl = 'data:image/png;base64,AAECAwQF';
+    const cover = { fileName: 'legacy.png', width: 100, height: 50, dataUrl } as unknown as Parameters<
+      typeof migrateLegacyCover
+    >[0];
+
+    const result = await migrateLegacyCover(cover, dataUrl);
+    expect(result.status).toBe('migrated');
+    expect(result.imageId).toBeDefined();
+
+    const stored = await getImageRecord(result.imageId!);
+    expect(stored).not.toBeNull();
+    expect(stored!.mimeType).toBe('image/png');
+  });
+});
+
+describe('ERR_IMAGE_MIGRATION_FAILED', () => {
+  it('names the file and the reason in its code and message', async () => {
+    const { ERR_IMAGE_MIGRATION_FAILED } = await import('../dovepress/errors');
+    const err = ERR_IMAGE_MIGRATION_FAILED('cover.png', 'the migration timed out');
+    expect(err.code).toBe('ERR_IMAGE_MIGRATION_FAILED');
+    expect(err.message).toContain('cover.png');
+    expect(err.message).toContain('the migration timed out');
+  });
+});
