@@ -25,7 +25,13 @@ import {
 import { DEFAULT_THEMES } from './themes';
 import { logger } from './logger';
 import { loadNativeState, saveNativeState } from './nativeStorage';
-import { AppError, ERR_STORAGE_QUOTA_EXCEEDED, ERR_STORAGE_SAVE_FAILED } from './errors';
+import {
+  AppError,
+  ERR_IMAGE_STORAGE_QUOTA,
+  ERR_STORAGE_QUOTA_EXCEEDED,
+  ERR_STORAGE_SAVE_FAILED,
+} from './errors';
+import { hasLegacyCoverDataUrl, migrateLegacyCover } from './coverMigration';
 import {
   HISTORY_MAX,
   HistoryContext,
@@ -55,6 +61,7 @@ export type AppAction =
   | { type: 'ASSIGN_CHAPTER_PART'; payload: { chapterId: string; partId: string | null } }
   | { type: 'SET_HALF_TITLE'; payload: { enabled: boolean } }
   | { type: 'SET_COVER'; payload: CoverImage }
+  | { type: 'SET_COVER_IMAGE_ID'; payload: { imageId: string } }
   | { type: 'REMOVE_COVER' }
   | { type: 'SET_ACTIVE_THEME'; payload: { id: ThemeId } }
   | { type: 'UPDATE_THEME'; payload: ThemeSettings }
@@ -417,6 +424,16 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'SET_COVER':
       return { ...state, cover: action.payload };
+
+    case 'SET_COVER_IMAGE_ID': {
+      // Migration only: point the cover at its stored binary and drop the
+      // legacy inline dataUrl key entirely (exactOptionalPropertyTypes forbids
+      // an explicit `dataUrl: undefined`). No-op when there is no cover.
+      if (!state.cover) return state;
+      const { dataUrl: _legacy, ...coverRest } = state.cover;
+      void _legacy;
+      return { ...state, cover: { ...coverRest, imageId: action.payload.imageId } };
+    }
 
     case 'REMOVE_COVER':
       return { ...state, cover: null };
@@ -997,6 +1014,63 @@ export function AppProvider({ children }: AppProviderProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Cover migration hold: when the INITIAL state has a legacy (dataUrl-only)
+  // cover, autosave must not persist anything until the one-time migration
+  // effect below has resolved the cover (or determined there's nothing to
+  // migrate / given up and kept the fallback) — otherwise a save racing the
+  // migration could write a half-migrated cover shape to disk.
+  const migrationHoldRef = useRef(hasLegacyCoverDataUrl(state.cover));
+  // Guards against StrictMode's dev double-invoke actually running the
+  // migration (and touching IndexedDB/Filesystem) twice. Cleanup does not
+  // reset this — only `cancelled` governs whether a given run's continuation
+  // is allowed to act.
+  const migrationRanRef = useRef(false);
+
+  useEffect(() => {
+    if (!migrationHoldRef.current) return;
+    if (migrationRanRef.current) {
+      // Already claimed by an earlier (StrictMode) mount of this effect.
+      return;
+    }
+    migrationRanRef.current = true;
+
+    let cancelled = false;
+    const coverAtStart = stateRef.current.cover;
+    const dataUrlAtStart = coverAtStart?.dataUrl ?? null;
+
+    void migrateLegacyCover(coverAtStart, dataUrlAtStart)
+      .then((result) => {
+        if (cancelled) return;
+        const liveCover = stateRef.current.cover;
+        const sameCoverStillPresent = (liveCover?.dataUrl ?? null) === dataUrlAtStart;
+        if (result.status === 'migrated' && result.imageId && sameCoverStillPresent) {
+          dispatch({ type: 'SET_COVER_IMAGE_ID', payload: { imageId: result.imageId } });
+        } else if (result.status === 'failed-keeping-fallback') {
+          dispatch({
+            type: 'SET_STORAGE_ERROR',
+            payload: ERR_IMAGE_STORAGE_QUOTA(coverAtStart?.fileName ?? 'cover image'),
+          });
+        }
+      })
+      .catch((err) => {
+        logger.error('MEDIA', 'Unexpected failure during cover migration', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      })
+      .finally(() => {
+        migrationHoldRef.current = false;
+      });
+
+    return () => {
+      cancelled = true;
+      // Unmounting while the migration is in flight must still release the
+      // hold so a remounted provider (or, if the app is simply torn down,
+      // nothing) isn't left permanently unable to save.
+      migrationHoldRef.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Auto-save on every state change (RAW dispatch: plumbing is never recorded).
   // F-2: the snapshot is stamped ONCE and the SAME stamped snapshot goes to
   // both writers, so `lastSaved` means "when this document version was saved"
@@ -1004,6 +1078,12 @@ export function AppProvider({ children }: AppProviderProps) {
   // comparison is sound. Calling Date.now() twice (one per writer) would give
   // the two copies different stamps and silently degrade the comparison again.
   useEffect(() => {
+    if (migrationHoldRef.current) {
+      // Cover migration hasn't settled yet — never persist a half-migrated
+      // cover shape. The dispatch that follows migration settling triggers
+      // the next pass of this effect once the hold is already clear.
+      return;
+    }
     const stamped = { ...state, lastSaved: Date.now() };
     const error = saveToStorage(stamped);
     if (error && state.storageError?.code !== error.code) {

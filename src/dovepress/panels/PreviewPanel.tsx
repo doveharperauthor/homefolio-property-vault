@@ -7,6 +7,8 @@ import type { ReadingItem } from '../frontMatter';
 import { plainTitle } from '../chapterFormat';
 import { InlineText } from '../components/InlineMarkdown';
 import { isSceneBreakLine } from '../chapterDetector';
+import { parseInlineImageToken } from '../markdownInline';
+import { ChapterImageFigure } from '../components/ChapterImageFigure';
 
 // ── Device dimensions ─────────────────────────────────────────────────────────
 
@@ -52,7 +54,23 @@ function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNod
     const line = (lines[i] ?? '').trim();
     if (!line) continue;
 
+    const imageToken = parseInlineImageToken(line);
+    if (imageToken) {
+      nodes.push(<ChapterImageFigure key={`img-${i}`} token={imageToken} />);
+      continue;
+    }
+
     if (isSceneBreakLine(line)) {
+      if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
+        nodes.push(
+          <ChapterImageFigure
+            key={`sb-${i}`}
+            token={{ imageId: theme.sceneBreakImageId, altText: 'Scene break ornament', alignment: 'center' }}
+            sceneBreak
+          />,
+        );
+        continue;
+      }
       nodes.push(
         <div
           key={`sb-${i}`}

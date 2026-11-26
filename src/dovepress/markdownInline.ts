@@ -1,4 +1,4 @@
-import type { FormattedSpan, TextStyle } from './types';
+import type { FormattedSpan, TextStyle, ImageAlignment, InlineImageToken } from './types';
 
 const word = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
 const styleOf = (n: number): TextStyle => (n >= 3 ? 'bolditalic' : n === 2 ? 'bold' : 'italic');
@@ -112,4 +112,76 @@ export function normalizeImportedText(text: string): string {
   s = s.replace(/[\u201A\u201B\u201E\u201F\u2015\u2012\u22EF\u2007\u202F]/g, (c) => uniMap[c] ?? c);
   s = s.replace(/(^|\n\n)(\t+)/g, (_m, p: string, tabs: string) => p + '  '.repeat(tabs.length));
   return s.replace(/\t/g, ' ');
+}
+
+// ─── Inline image tokens ─────────────────────────────────────────────────────
+//
+// Canonical token shape: ![alt](image:id "caption"){align=x}
+// - alt: required, any chars except `]`
+// - id: [A-Za-z0-9_-]+
+// - "caption" part: optional; inner content allows escaped quotes (\") so a
+//   literal double quote in a caption can round-trip through format/parse.
+// - {align=...} part: optional on parse (defaults to 'center'); an unknown
+//   align value is a parse failure (null), never silently coerced.
+// The `image:` scheme is what distinguishes this from an ordinary markdown
+// image (`![alt](http://...)`) or a plain link (`[text](url)`), both of
+// which must NOT match.
+
+const ALIGN_VALUES: ReadonlySet<ImageAlignment> = new Set(['left', 'center', 'right', 'full']);
+
+export const INLINE_IMAGE_PATTERN: RegExp =
+  /^\s*!\[([^\]]+)\]\(image:([A-Za-z0-9_-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\)(?:\{align=([A-Za-z0-9_-]+)\})?\s*$/;
+
+function unescapeCaption(raw: string): string {
+  return raw.replace(/\\(.)/g, '$1');
+}
+
+function escapeCaption(raw: string): string {
+  return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+export function parseInlineImageToken(text: string): InlineImageToken | null {
+  const match = INLINE_IMAGE_PATTERN.exec(text.trim());
+  if (!match) return null;
+  const [, altText, imageId, rawCaption, rawAlign] = match;
+  if (altText === undefined || altText.length === 0) return null;
+  if (imageId === undefined) return null;
+
+  let alignment: ImageAlignment = 'center';
+  if (rawAlign !== undefined) {
+    if (!ALIGN_VALUES.has(rawAlign as ImageAlignment)) return null;
+    alignment = rawAlign as ImageAlignment;
+  }
+
+  const caption = rawCaption !== undefined ? unescapeCaption(rawCaption) : undefined;
+
+  return {
+    imageId,
+    altText,
+    ...(caption !== undefined ? { caption } : {}),
+    alignment,
+  };
+}
+
+export function extractInlineImageTokens(content: string): InlineImageToken[] {
+  const paragraphs = content.split(/\n\s*\n/);
+  const tokens: InlineImageToken[] = [];
+  for (const paragraph of paragraphs) {
+    const trimmed = paragraph.trim();
+    if (!trimmed) continue;
+    const token = parseInlineImageToken(trimmed);
+    if (token) tokens.push(token);
+  }
+  return tokens;
+}
+
+export function formatInlineImageToken(token: InlineImageToken): string {
+  const captionPart = token.caption && token.caption.length > 0 ? ` "${escapeCaption(token.caption)}"` : '';
+  return `![${token.altText}](image:${token.imageId}${captionPart}){align=${token.alignment}}`;
+}
+
+export function appendImageTokenToChapter(content: string, token: string): string {
+  const trimmedContent = content.replace(/\s+$/, '');
+  if (trimmedContent.length === 0) return token;
+  return `${trimmedContent}\n\n${token}`;
 }

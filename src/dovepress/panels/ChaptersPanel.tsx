@@ -1,12 +1,15 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { hapticAction, hapticTap } from '../haptics';
 import { useAppState, useAppDispatch } from '../store';
-import type { Chapter, BookPart } from '../types';
+import type { Chapter, BookPart, InlineImageToken } from '../types';
 import { toast } from 'sonner';
 import { readingSequence } from '../frontMatter';
 import { cleanTypographicText } from '../typographyCleaner';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
+import { extractInlineImageTokens, appendImageTokenToChapter } from '../markdownInline';
+import { getImageUrl } from '../imageStorage';
 import PolishConfirmModal from '../components/PolishConfirmModal';
+import InsertImageModal from '../components/InsertImageModal';
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
@@ -144,11 +147,70 @@ interface ChapterRowProps {
   onAddBreakAfter: (id: string) => void;
   onPolishTypography: (id: string) => void;
   onSplitRequest: (chapter: Chapter) => void;
+  onInsertImageRequest: (chapter: Chapter) => void;
   parts: BookPart[];
   onAssignPart: (chapterId: string, partId: string | null) => void;
   effectivePart: BookPart | null;
   highlighted: boolean;
 }
+
+interface ChapterImageThumbnailsProps {
+  tokens: InlineImageToken[];
+}
+
+const ChapterImageThumbnails: React.FC<ChapterImageThumbnailsProps> = ({ tokens }) => {
+  const [urls, setUrls] = useState<Record<string, string | null>>({});
+  const visibleTokens = tokens.slice(0, 3);
+  const key = visibleTokens.map((t) => t.imageId).join(',');
+
+  useEffect(() => {
+    let cancelled = false;
+    visibleTokens.forEach((token) => {
+      getImageUrl(token.imageId)
+        .then((url) => {
+          if (cancelled) return;
+          setUrls((prev) => ({ ...prev, [token.imageId]: url ?? null }));
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setUrls((prev) => ({ ...prev, [token.imageId]: null }));
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (visibleTokens.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {visibleTokens.map((token) => {
+        const url = urls[token.imageId];
+        if (url) {
+          return (
+            <img
+              key={token.imageId}
+              src={url}
+              alt={token.altText}
+              className="max-w-[64px] max-h-[64px] border border-black dark:border-white object-cover"
+            />
+          );
+        }
+        return (
+          <div
+            key={token.imageId}
+            className="w-[64px] h-[64px] border border-black dark:border-white flex items-center justify-center p-1 text-[9px] text-center text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] overflow-hidden"
+            title={token.altText}
+          >
+            {token.altText}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 const ChapterRow: React.FC<ChapterRowProps> = ({
   chapter,
@@ -164,11 +226,13 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   onAddBreakAfter,
   onPolishTypography,
   onSplitRequest,
+  onInsertImageRequest,
   parts,
   onAssignPart,
   effectivePart,
   highlighted,
 }) => {
+  const imageTokens = extractInlineImageTokens(chapter.content);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(chapter.title);
 
@@ -308,6 +372,12 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
             Split
           </button>
           <button
+            onClick={() => onInsertImageRequest(chapter)}
+            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            [+ IMAGE]
+          </button>
+          <button
             onClick={handleDeleteClick}
             className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
@@ -340,6 +410,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
             Add break
           </button>
         </div>
+        {imageTokens.length > 0 && <ChapterImageThumbnails tokens={imageTokens} />}
       </div>
     </div>
   );
@@ -602,6 +673,7 @@ const ChaptersPanel: React.FC = () => {
   const dispatch = useAppDispatch();
   const [splitTarget, setSplitTarget] = useState<Chapter | null>(null);
   const [polishTarget, setPolishTarget] = useState<Chapter | null>(null);
+  const [imageTarget, setImageTarget] = useState<Chapter | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BookPart | null>(null);
   const [lastAction, setLastAction] = useState<{
     description: string;
@@ -761,6 +833,22 @@ const ChaptersPanel: React.FC = () => {
     [chapters, dispatch]
   );
 
+  const handleInsertImage = useCallback(
+    (chapter: Chapter, token: string) => {
+      const live = chapters.find((c) => c.id === chapter.id);
+      if (!live) {
+        setImageTarget(null);
+        return;
+      }
+      const newContent = appendImageTokenToChapter(live.content, token);
+      const updated = chapters.map((c) => (c.id === live.id ? { ...c, content: newContent } : c));
+      dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, content: newContent } });
+      dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
+      setImageTarget(null);
+    },
+    [chapters, dispatch]
+  );
+
   const handleDelete = useCallback(
     (id: string) => {
       const target = chapters.find((c) => c.id === id);
@@ -915,6 +1003,7 @@ const ChaptersPanel: React.FC = () => {
                   onAddBreakAfter={handleAddBreakAfter}
                   onPolishTypography={handlePolishTypography}
                   onSplitRequest={setSplitTarget}
+                  onInsertImageRequest={setImageTarget}
                   effectivePart={item.effectivePart ?? null}
                   highlighted={item.chapter.id === highlightedId}
                 />
@@ -928,6 +1017,14 @@ const ChaptersPanel: React.FC = () => {
           chapter={splitTarget}
           onClose={() => setSplitTarget(null)}
           onSplit={handleSplit}
+        />
+      )}
+
+      {imageTarget !== null && (
+        <InsertImageModal
+          chapterTitle={imageTarget.title}
+          onClose={() => setImageTarget(null)}
+          onInsert={(token) => handleInsertImage(imageTarget, token)}
         />
       )}
 

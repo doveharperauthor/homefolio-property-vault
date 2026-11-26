@@ -1,6 +1,10 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
-import type { CoverImage } from '../types';
+import { optimizeImage } from '../imageOptimizer';
+import { saveImageRecord, deleteImageRecord, getImageUrl } from '../imageStorage';
+import { toAppError } from '../errors';
+import { logger } from '../logger';
+import type { StoredImageRecord } from '../types';
 
 export default function CoverPanel() {
   const state = useAppState();
@@ -8,38 +12,88 @@ export default function CoverPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const cover = state.cover;
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!cover) {
+      setResolvedSrc(null);
+      return;
+    }
+    if (cover.imageId) {
+      setResolvedSrc(null);
+      void getImageUrl(cover.imageId)
+        .then((url) => {
+          if (cancelled) return;
+          setResolvedSrc(url ?? cover.dataUrl ?? null);
+        })
+        .catch((err) => {
+          logger.warn('MEDIA', 'Cover image could not be resolved from storage; showing inline fallback', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+          if (!cancelled) setResolvedSrc(cover.dataUrl ?? null);
+        });
+    } else {
+      setResolvedSrc(cover.dataUrl ?? null);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [cover?.imageId, cover?.dataUrl]);
 
   function openFilePicker() {
     fileInputRef.current?.click();
   }
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      const img = new Image();
-      img.onload = () => {
-        const coverImage: CoverImage = {
-          dataUrl,
-          fileName: file.name,
-          width: img.naturalWidth,
-          height: img.naturalHeight,
-        };
-        dispatch({ type: 'SET_COVER', payload: coverImage });
+    try {
+      const optimized = await optimizeImage(file, file.name);
+      const imageId = 'img_cover_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      const record: StoredImageRecord = {
+        id: imageId,
+        fileName: file.name,
+        mimeType: optimized.mimeType,
+        width: optimized.width,
+        height: optimized.height,
+        byteLength: optimized.byteLength,
+        aspectRatio: optimized.width / Math.max(optimized.height, 1),
+        addedAt: Date.now(),
+        data: optimized.data,
       };
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
-
-    // Reset so the same file can be re-selected
-    e.target.value = '';
+      await saveImageRecord(record);
+      dispatch({
+        type: 'SET_COVER',
+        payload: {
+          imageId,
+          fileName: file.name,
+          width: optimized.width,
+          height: optimized.height,
+        },
+      });
+    } catch (err) {
+      logger.error('MEDIA', 'Cover image upload failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      dispatch({ type: 'SET_STORAGE_ERROR', payload: toAppError(err, 'MEDIA') });
+    }
   }
 
-  function handleRemove() {
+  async function handleRemove() {
+    const imageId = cover?.imageId;
     dispatch({ type: 'REMOVE_COVER' });
+    if (imageId) {
+      try {
+        await deleteImageRecord(imageId);
+      } catch (err) {
+        logger.error('MEDIA', 'Cover binary could not be deleted; cover removed from project anyway', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
 
   return (
@@ -50,7 +104,7 @@ export default function CoverPanel() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png"
+        accept="image/jpeg,image/png,image/webp"
         className="hidden"
         onChange={handleFileChange}
       />
@@ -61,12 +115,21 @@ export default function CoverPanel() {
           <h3 className="text-[16px] font-bold text-black dark:text-white">Current cover</h3>
 
           <div className="flex justify-center">
-            <img
-              src={cover.dataUrl}
-              alt={cover.fileName}
-              className="border border-black dark:border-white object-contain"
-              style={{ maxWidth: '300px', maxHeight: '450px' }}
-            />
+            {resolvedSrc ? (
+              <img
+                src={resolvedSrc}
+                alt={cover.fileName}
+                className="border border-black dark:border-white object-contain"
+                style={{ maxWidth: '300px', maxHeight: '450px' }}
+              />
+            ) : (
+              <div
+                className="border border-black dark:border-white flex items-center justify-center text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] p-4 text-center break-all"
+                style={{ width: '300px', height: '450px' }}
+              >
+                {cover.fileName}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col gap-1">
