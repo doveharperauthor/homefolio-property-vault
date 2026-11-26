@@ -110,7 +110,7 @@ describe('Export warnings + matter images (fix 4, items 9 + 10)', () => {
     expect(result.warnings[0]).toContain('could not be found');
   });
 
-  it('PDF: a WebP chapter image warns about the unsupported format instead of "not found" (item 9)', async () => {
+  it('PDF: a WebP chapter image renders with no warning (item 9, webp support)', async () => {
     await saveImageRecord(
       makeRecord({ id: 'img_pdf_webp', mimeType: 'image/webp', fileName: 'pic.webp' }),
     );
@@ -125,9 +125,9 @@ describe('Export warnings + matter images (fix 4, items 9 + 10)', () => {
       },
     ];
     const result = await buildPdf(state, '6x9');
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings[0]).toContain('img_pdf_webp');
-    expect(result.warnings[0]).toContain('unsupported format');
+    expect(result.warnings).toHaveLength(0);
+    const webpCalls = renderDoc().calls.addImage.filter((c) => c.format === 'WEBP');
+    expect(webpCalls).toHaveLength(1);
   });
 
   it('PDF: a custom matter-page image is drawn as a real image, not a placeholder (item 10)', async () => {
@@ -177,5 +177,30 @@ describe('Export warnings + matter images (fix 4, items 9 + 10)', () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('img_epub_gone');
     expect(warnings[0]).toContain('could not be found');
+  });
+
+  it('PDF: a WebP cover is drawn on the cover page with no warning (fix 5, investigation e)', async () => {
+    await saveImageRecord(
+      makeRecord({ id: 'img_cover_webp', mimeType: 'image/webp', fileName: 'cover.webp', width: 1600, height: 2560 }),
+    );
+    const state = makeState();
+    state.cover = { imageId: 'img_cover_webp', fileName: 'cover.webp', width: 1600, height: 2560 };
+    const result = await buildPdf(state, '6x9');
+    expect(result.warnings).toHaveLength(0);
+    const webpCalls = renderDoc().calls.addImage.filter((c) => c.format === 'WEBP');
+    expect(webpCalls.length).toBeGreaterThan(0);
+  });
+
+  it('PDF: an ornament theme with no scene breaks in any chapter produces no warning for the unused ornament (fix 5)', async () => {
+    const state = makeState();
+    state.chapters = [
+      { id: 'c1', title: 'One', content: 'Plain body text, no scene breaks.', order: 0, includeInToc: true },
+    ];
+    const theme = state.themes.find((t) => t.id === 'verify-theme')!;
+    theme.sceneBreakType = 'image';
+    theme.sceneBreakImageId = 'img_orn_unused';
+    const result = await buildPdf(state, '6x9');
+    expect(result.warnings).toHaveLength(0);
+    expect(result.warnings.join(' ')).not.toContain('img_orn_unused');
   });
 });

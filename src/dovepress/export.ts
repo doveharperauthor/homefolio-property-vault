@@ -171,9 +171,10 @@ import {
 } from './errors';
 
 function parseCover(dataUrl: string): CoverParts | null {
-  const m = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(dataUrl);
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(dataUrl);
   if (!m?.[1] || !m[2]) return null;
-  return { mime: m[1], ext: m[1] === 'image/png' ? 'png' : 'jpg', base64: m[2] };
+  const ext = m[1] === 'image/png' ? 'png' : m[1] === 'image/webp' ? 'webp' : 'jpg';
+  return { mime: m[1], ext, base64: m[2] };
 }
 
 function base64ToUint8(base64: string): Uint8Array {
@@ -290,7 +291,7 @@ function chapterXhtml(
         if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
           const sceneHref = images.get(theme.sceneBreakImageId);
           if (sceneHref) {
-            return '<figure class="fig-scene"><img src="' + sceneHref + '" alt="Scene break ornament" /></figure>';
+            return '<figure class="fig-scene"><img src="' + sceneHref + '" alt="" /></figure>';
           }
         }
         return '<p class="scene-break">' + escapeXml(theme.sceneBreakOrnament || p) + '</p>';
@@ -649,7 +650,11 @@ export async function buildEpub(rawState: AppState, warnings?: string[]): Promis
       }
     }
   }
-  if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
+  if (
+    theme.sceneBreakType === 'image' &&
+    theme.sceneBreakImageId &&
+    chapters.some((ch) => splitContentBlocks(ch.content).some((b) => isSceneBreakLine(b)))
+  ) {
     if (!referencedImageIds.has(theme.sceneBreakImageId)) referencedImageIds.set(theme.sceneBreakImageId, true);
   }
 
@@ -857,7 +862,7 @@ function segmentUrl(seg: LinkSegment): string | undefined {
 
 export interface ResolvedPdfImage {
   dataUrl: string;
-  format: 'JPEG' | 'PNG';
+  format: 'JPEG' | 'PNG' | 'WEBP';
   widthPt: number;
   heightPt: number;
 }
@@ -1854,16 +1859,28 @@ export async function buildPdf(
   // id is excluded — it is handled by its own cover-rendering path.
   const pdfImageIds = collectReferencedImageIds(state);
   if (state.cover?.imageId) pdfImageIds.delete(state.cover.imageId);
-  if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
-    pdfImageIds.add(theme.sceneBreakImageId);
+  // Only the ACTIVE theme's ornament can ever be drawn, and only when a
+  // chapter actually has a scene break. The shared harvest above also pulls
+  // in every inactive theme's ornament, so remove those ids here — otherwise
+  // an unused ornament would warn (or bundle) on every export.
+  const hasSceneBreak = state.chapters.some((ch) =>
+    splitContentBlocks(ch.content).some((b) => isSceneBreakLine(b)),
+  );
+  for (const t of state.themes ?? []) {
+    if (t.sceneBreakType === 'image' && t.sceneBreakImageId) {
+      if (t.id !== theme.id || !hasSceneBreak) pdfImageIds.delete(t.sceneBreakImageId);
+    }
   }
   const resolvedImages = new Map<string, ResolvedPdfImage | null>();
   for (const imageId of pdfImageIds) {
     const record = await getImageRecord(imageId);
-    if (record && (record.mimeType === 'image/jpeg' || record.mimeType === 'image/png')) {
+    if (
+      record &&
+      (record.mimeType === 'image/jpeg' || record.mimeType === 'image/png' || record.mimeType === 'image/webp')
+    ) {
       resolvedImages.set(imageId, {
         dataUrl: 'data:' + record.mimeType + ';base64,' + arrayBufferToBase64(record.data),
-        format: record.mimeType === 'image/jpeg' ? 'JPEG' : 'PNG',
+        format: record.mimeType === 'image/jpeg' ? 'JPEG' : record.mimeType === 'image/png' ? 'PNG' : 'WEBP',
         widthPt: record.width * 0.75,
         heightPt: record.height * 0.75,
       });
@@ -2076,7 +2093,7 @@ export async function buildPdf(
     const cover = resolvedCoverDataUrlThrowaway ? parseCover(resolvedCoverDataUrlThrowaway) : null;
     if (cover && resolvedCoverDataUrlThrowaway) {
       try {
-        const format = cover.ext === 'png' ? 'PNG' : 'JPEG';
+        const format = cover.ext === 'png' ? 'PNG' : cover.ext === 'webp' ? 'WEBP' : 'JPEG';
         const imgW = pageW * 0.8;
         const imgH = imgW * (state.cover.height / Math.max(state.cover.width, 1));
         const h = Math.min(imgH, pageH * 0.8);
@@ -2395,7 +2412,7 @@ async function renderFullPdf(
     const cover = resolvedCoverDataUrlReal ? parseCover(resolvedCoverDataUrlReal) : null;
     if (cover && resolvedCoverDataUrlReal) {
       try {
-        const format = cover.ext === 'png' ? 'PNG' : 'JPEG';
+        const format = cover.ext === 'png' ? 'PNG' : cover.ext === 'webp' ? 'WEBP' : 'JPEG';
         const imgH = pageH * 0.8;
         const imgW = imgH * (state.cover.width / Math.max(state.cover.height, 1));
         const w = Math.min(imgW, pageW * 0.8);

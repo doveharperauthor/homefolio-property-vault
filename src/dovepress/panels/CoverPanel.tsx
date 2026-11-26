@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppState, useAppDispatch } from '../store';
-import { optimizeImage } from '../imageOptimizer';
+import { readCoverFile } from '../imageOptimizer';
 import { saveImageRecord, getImageUrl } from '../imageStorage';
 import { toAppError } from '../errors';
 import { logger } from '../logger';
@@ -51,7 +51,7 @@ export default function CoverPanel() {
     if (!file) return;
 
     try {
-      const optimized = await optimizeImage(file, file.name);
+      const optimized = await readCoverFile(file);
       const imageId = 'img_cover_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
       const record: StoredImageRecord = {
         id: imageId,

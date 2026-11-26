@@ -6,6 +6,8 @@ import { useAppState, useAppDispatch } from '../store';
 import { exportProjectBackup, parseProjectBackup, parseProjectBackupFile, restoreCustomFontsFromBackup, restoreImagesFromBackup } from '../backup';
 import { useHistory } from '../historyStore';
 import { logger } from '../logger';
+import { pruneUnreferencedImages } from '../imageStorage';
+import { formatBytes } from '../imageOptimizer';
 import type { CustomField, FrontMatter, SharedFrontMatter } from '../types';
 import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, createAlsoByAuthorPage, createNewsletterPage, createReviewPromptPage, effectiveFrontMatter, matterPages, resolveOrder } from '../frontMatter';
 
@@ -18,7 +20,7 @@ import { ErrorDialog } from '../components/ErrorDialog';
 export function BackupLibraryControls() {
   const state = useAppState();
   const dispatch = useAppDispatch();
-  const { past, restoreHistory } = useHistory();
+  const { past, future, restoreHistory } = useHistory();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [restoreError, setRestoreError] = useState<AppError | null>(null);
 
@@ -125,6 +127,28 @@ export function BackupLibraryControls() {
         onClick={() => fileRef.current?.click()}
       >
         Restore from Backup
+      </button>
+      <button
+        type="button"
+        className={buttonWhite}
+        onClick={() => {
+          const historyStates = [...past, ...future].map((e) => e.state);
+          void pruneUnreferencedImages(state, historyStates).then((result) => {
+            if (result.deleted === 0) {
+              toast('No unused images to delete');
+            } else {
+              toast(
+                'Deleted ' +
+                  result.deleted +
+                  ' unused images (' +
+                  formatBytes(result.bytesFreed) +
+                  ' freed)',
+              );
+            }
+          });
+        }}
+      >
+        Delete unused images
       </button>
       <input
         ref={fileRef}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { InlineImageToken } from '../types';
 import { getImageUrl } from '../imageStorage';
+import { logger } from '../logger';
 
 interface ChapterImageFigureProps {
   token: InlineImageToken;
@@ -34,9 +35,16 @@ export function ChapterImageFigure({ token, sceneBreak }: ChapterImageFigureProp
   useEffect(() => {
     let cancelled = false;
     setUrl(undefined);
-    getImageUrl(token.imageId).then((resolved) => {
-      if (!cancelled) setUrl(resolved);
-    });
+    getImageUrl(token.imageId)
+      .then((resolved) => {
+        if (!cancelled) setUrl(resolved);
+      })
+      .catch((err) => {
+        logger.warn('MEDIA', 'Chapter image could not be resolved from storage', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        if (!cancelled) setUrl(null);
+      });
     return () => {
       cancelled = true;
     };
@@ -48,7 +56,7 @@ export function ChapterImageFigure({ token, sceneBreak }: ChapterImageFigureProp
     if (!url) return <Placeholder altText={altText} sceneBreak />;
     return (
       <figure className="block mx-auto text-center my-4 max-w-[160px]">
-        <img src={url} alt={altText} className="max-w-full h-auto mx-auto border border-black/10 dark:border-white/10" />
+        <img src={url} alt="" className="max-w-full h-auto mx-auto border border-black/10 dark:border-white/10" />
       </figure>
     );
   }

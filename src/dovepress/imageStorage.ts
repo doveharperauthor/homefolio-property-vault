@@ -21,7 +21,9 @@
  *    argument-length failures on large images.
  */
 import { AppError, ERR_IMAGE_STORAGE_QUOTA, toAppError } from './errors';
-import type { ImageMetadata, StoredImageRecord } from './types';
+import type { AppState, ImageMetadata, StoredImageRecord } from './types';
+import { collectReferencedImageIds } from './imageReferences';
+import { logger } from './logger';
 
 const DB_NAME = 'dovepress_media';
 const DB_VERSION = 1;
@@ -431,6 +433,33 @@ export async function deleteImageRecord(id: string): Promise<void> {
     URL.revokeObjectURL(cachedUrl);
     objectUrlRegistry.delete(id);
   }
+}
+
+export async function pruneUnreferencedImages(
+  state: AppState,
+  historyStates: AppState[],
+): Promise<{ deleted: number; bytesFreed: number }> {
+  const keep = collectReferencedImageIds(state);
+  for (const snapshot of historyStates) {
+    for (const id of collectReferencedImageIds(snapshot)) keep.add(id);
+  }
+  const all = await listAllImageMetadata();
+  let deleted = 0;
+  let bytesFreed = 0;
+  for (const meta of all) {
+    if (keep.has(meta.id)) continue;
+    try {
+      await deleteImageRecord(meta.id);
+      deleted += 1;
+      bytesFreed += meta.byteLength;
+    } catch (err) {
+      logger.warn('STORAGE', 'Failed to delete unreferenced image', {
+        id: meta.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { deleted, bytesFreed };
 }
 
 export async function listAllImageMetadata(): Promise<ImageMetadata[]> {

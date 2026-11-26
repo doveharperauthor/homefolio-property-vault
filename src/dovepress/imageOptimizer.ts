@@ -139,6 +139,55 @@ async function blobToArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
   });
 }
 
+export interface RawCoverFile {
+  data: ArrayBuffer;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  width: number;
+  height: number;
+  byteLength: number;
+}
+
+export async function readCoverFile(file: File): Promise<RawCoverFile> {
+  const mimeType = detectMimeType(file, file.name);
+
+  let width: number;
+  let height: number;
+
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      width = bitmap.width;
+      height = bitmap.height;
+      if (typeof (bitmap as ImageBitmap).close === 'function') {
+        (bitmap as ImageBitmap).close();
+      }
+    } catch {
+      const fallback = await decodeViaImageElement(file);
+      width = fallback.width;
+      height = fallback.height;
+      URL.revokeObjectURL(fallback.objectUrl);
+    }
+  } else {
+    const fallback = await decodeViaImageElement(file);
+    width = fallback.width;
+    height = fallback.height;
+    URL.revokeObjectURL(fallback.objectUrl);
+  }
+
+  // Raw bytes, never re-encoded. File.arrayBuffer is missing in older
+  // WebViews/jsdom, so fall back to FileReader there.
+  const data =
+    typeof file.arrayBuffer === 'function'
+      ? await file.arrayBuffer()
+      : await new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.onerror = () => reject(reader.error ?? new Error('Could not read cover file'));
+          reader.readAsArrayBuffer(file);
+        });
+  return { data, mimeType, width, height, byteLength: data.byteLength };
+}
+
 export async function optimizeImage(file: File | Blob, fileName: string): Promise<OptimizedImage> {
   detectMimeType(file, fileName); // validates format eagerly, result unused beyond validation
 

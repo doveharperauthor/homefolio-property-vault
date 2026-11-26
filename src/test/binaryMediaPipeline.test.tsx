@@ -10,6 +10,7 @@ import {
   getImageRecord,
   getImageUrl,
   listAllImageMetadata,
+  pruneUnreferencedImages,
   saveImageRecord,
 } from '../dovepress/imageStorage';
 import {
@@ -17,6 +18,7 @@ import {
   computeScaledDimensions,
   formatBytes,
   optimizeImage,
+  readCoverFile,
 } from '../dovepress/imageOptimizer';
 import {
   ERR_IMAGE_NOT_FOUND,
@@ -260,6 +262,24 @@ describe('imageOptimizer: optimizeImage encode path (canvas boundary stubbed her
   it('throws ERR_IMAGE_UNSUPPORTED_FORMAT for an unsupported input type', async () => {
     const file = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/gif' }) as unknown as File;
     await expect(optimizeImage(file, 'anim.gif')).rejects.toMatchObject({
+      code: 'ERR_IMAGE_UNSUPPORTED_FORMAT',
+    });
+  });
+
+  it('readCoverFile keeps the exact bytes and takes dimensions from the bitmap, never re-encoding (fix 5, item 11)', async () => {
+    const bytes = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+    const file = new File([bytes], 'cover.jpg', { type: 'image/jpeg' });
+    const result = await readCoverFile(file);
+    expect(result.mimeType).toBe('image/jpeg');
+    expect(result.width).toBe(3000);
+    expect(result.height).toBe(2000);
+    expect(result.byteLength).toBe(bytes.byteLength);
+    expect(new Uint8Array(result.data)).toEqual(bytes);
+  });
+
+  it('readCoverFile throws ERR_IMAGE_UNSUPPORTED_FORMAT for an unsupported input type (fix 5, item 11)', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'anim.gif', { type: 'image/gif' });
+    await expect(readCoverFile(file)).rejects.toMatchObject({
       code: 'ERR_IMAGE_UNSUPPORTED_FORMAT',
     });
   });
@@ -788,6 +808,39 @@ describe('EPUB export: image bundling (Phase 4.2)', () => {
     const chWithout = await withoutOrn.file('OEBPS/chapter-1.xhtml')?.async('string');
     expect(chWithout).not.toContain('fig-scene');
     expect(chWithout).toContain('scene-break');
+  });
+
+  it('does NOT bundle the scene-break ornament when no chapter has a scene break (fix 5)', async () => {
+    await resetMediaDatabase();
+    const id = 'img_epub_orn_unused';
+    await saveImageRecord(makeRecord({ id, mimeType: 'image/png', fileName: 'orn.png' }));
+    const zip = await epubZip(
+      makeEpubState(
+        [{ id: 'c1', title: 'One', content: 'Plain body, no scene breaks here.', order: 0 }],
+        { sceneBreakType: 'image', sceneBreakImageId: id },
+      ),
+    );
+    const opf = await zip.file('OEBPS/content.opf')?.async('string');
+    expect(opf).not.toContain(id);
+    expect(zip.file(`OEBPS/images/${id}.png`)).toBeNull();
+    const ch1 = await zip.file('OEBPS/chapter-1.xhtml')?.async('string');
+    expect(ch1).not.toContain('fig-scene');
+  });
+
+  it('gives the scene-break ornament an empty alt (decorative, not read aloud) (fix 5)', async () => {
+    await resetMediaDatabase();
+    const id = 'img_epub_orn';
+    await saveImageRecord(makeRecord({ id, mimeType: 'image/png', fileName: 'orn.png' }));
+    const zip = await epubZip(
+      makeEpubState(
+        [{ id: 'c1', title: 'One', content: 'Body\n\n* * *\n\nMore body', order: 0 }],
+        { sceneBreakType: 'image', sceneBreakImageId: id },
+      ),
+    );
+    const ch1 = await zip.file('OEBPS/chapter-1.xhtml')?.async('string');
+    expect(ch1).toContain('fig-scene');
+    expect(ch1).toContain('alt=""');
+    expect(ch1).not.toContain('Scene break ornament');
   });
 
   it('writes the figure and image-missing CSS into the EPUB stylesheet', async () => {
@@ -1589,5 +1642,52 @@ describe('Backup warnings + ZIP images (Opus review #1, items 3/5/6)', () => {
     }
     expect(await getImageRecord('img_bk_ch')).not.toBeNull();
     expect(await getImageRecord('img_bk_orn')).not.toBeNull();
+  });
+});
+
+describe('pruneUnreferencedImages (fix 5, orphan cleanup)', () => {
+  function makePruneState(coverImageId: string | null): AppState {
+    return {
+      chapters: [
+        {
+          id: 'c1',
+          title: 'One',
+          content: 'Body\n\n![Kept](image:img_keep){align=center}',
+          order: 0,
+        },
+      ],
+      cover:
+        coverImageId === null
+          ? null
+          : { imageId: coverImageId, fileName: 'cover.jpg', width: 800, height: 1200 },
+      themes: [DEFAULT_THEMES[0]!],
+      activeThemeId: DEFAULT_THEMES[0]!.id,
+      frontMatter: { customFields: [] },
+    } as unknown as AppState;
+  }
+
+  it('deletes only true orphans, keeps referenced images and history-only images, and counts bytes freed', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_keep', mimeType: 'image/png', fileName: 'keep.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_orphan', mimeType: 'image/png', fileName: 'orphan.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_hist', mimeType: 'image/png', fileName: 'hist.png' }));
+    // The history snapshot still references img_hist as its cover (the
+    // undoable-removed-cover case): prune must not delete it.
+    const historyState = makePruneState('img_hist');
+    const result = await pruneUnreferencedImages(makePruneState(null), [historyState]);
+    expect(result.deleted).toBe(1);
+    expect(result.bytesFreed).toBe(8); // makeRecord default bytes [1..8]
+    expect(await getImageRecord('img_orphan')).toBeNull();
+    expect(await getImageRecord('img_keep')).not.toBeNull();
+    expect(await getImageRecord('img_hist')).not.toBeNull();
+  });
+
+  it('keeps the current cover and reports zero deletions when nothing is orphaned', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_cover_kept', mimeType: 'image/png', fileName: 'c.png' }));
+    const result = await pruneUnreferencedImages(makePruneState('img_cover_kept'), []);
+    expect(result.deleted).toBe(0);
+    expect(result.bytesFreed).toBe(0);
+    expect(await getImageRecord('img_cover_kept')).not.toBeNull();
   });
 });
