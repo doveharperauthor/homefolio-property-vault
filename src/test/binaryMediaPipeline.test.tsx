@@ -800,6 +800,26 @@ describe('EPUB export: image bundling (Phase 4.2)', () => {
     expect(css).toContain('figure.fig-scene');
     expect(css).toContain('.image-missing');
   });
+
+  it('renders an own-line token with no blank lines around it as a figure (Item 2)', async () => {
+    await resetMediaDatabase();
+    const id = 'img_epub_ownline';
+    await saveImageRecord(makeRecord({ id, mimeType: 'image/png', fileName: 'own.png' }));
+    const zip = await epubZip(
+      makeEpubState([
+        {
+          id: 'c1',
+          title: 'One',
+          content: `First body\n![Own line](image:${id}){align=center}\nMore text`,
+          order: 0,
+        },
+      ]),
+    );
+    const ch = await zip.file('OEBPS/chapter-1.xhtml')?.async('string');
+    expect(ch).toContain('<figure');
+    expect(ch).toContain(`images/${id}.png`);
+    expect(ch).not.toContain('![Own line]');
+  });
 });
 
 describe('ChapterImageFigure (Phase 4.1)', () => {
@@ -1356,5 +1376,50 @@ describe('ERR_IMAGE_MIGRATION_FAILED', () => {
     expect(err.code).toBe('ERR_IMAGE_MIGRATION_FAILED');
     expect(err.message).toContain('cover.png');
     expect(err.message).toContain('the migration timed out');
+  });
+});
+
+describe('splitContentBlocks / own-line tokens with no blank line (Item 2)', () => {
+  it('extractInlineImageTokens finds a token directly under a text line, no blank line', () => {
+    const content = 'Some prose here.\n![One](image:img_a){align=left}\nMore prose after.';
+    const tokens = extractInlineImageTokens(content);
+    expect(tokens.map((t) => t.imageId)).toEqual(['img_a']);
+  });
+
+  it('a token buried mid-sentence still stays plain text (no split)', () => {
+    const content = 'Text before ![Two](image:img_b) text after.';
+    expect(extractInlineImageTokens(content)).toEqual([]);
+  });
+});
+
+describe('alt text containing ] round-trips (Item 7)', () => {
+  it('round-trips alt text with a bracket and a backslash', () => {
+    const token1 = { imageId: 'img_1', altText: 'Map [detail]', alignment: 'center' as const };
+    const formatted1 = formatInlineImageToken(token1);
+    expect(parseInlineImageToken(formatted1)).toEqual(token1);
+
+    const token2 = { imageId: 'img_2', altText: 'A ] B \\ C', alignment: 'left' as const };
+    const formatted2 = formatInlineImageToken(token2);
+    expect(parseInlineImageToken(formatted2)).toEqual(token2);
+  });
+
+  it('still fails to parse an unescaped ] in alt text (no behavior change)', () => {
+    expect(parseInlineImageToken('![Map [detail]](image:img_1)')).toBeNull();
+  });
+});
+
+describe('Polish does not corrupt image tokens (Investigation c)', () => {
+  it('leaves a captioned token line byte-identical', async () => {
+    const { cleanTypographicText } = await import('../dovepress/typographyCleaner');
+    const line = '![Map \\[detail\\]](image:img_1 "A \\"quoted\\" caption"){align=center}';
+    const result = cleanTypographicText(line);
+    expect(result.text).toBe(line);
+  });
+
+  it('still converts straight quotes to curly quotes in ordinary prose', async () => {
+    const { cleanTypographicText } = await import('../dovepress/typographyCleaner');
+    const result = cleanTypographicText('She said "hello" to him.');
+    expect(result.text).toBe('She said “hello” to him.');
+    expect(result.changes).toBeGreaterThan(0);
   });
 });

@@ -1,7 +1,9 @@
 // DovePress typography cleaner: ellipses, dashes, smart quotes, spacing (pure, client-side).
+import { INLINE_IMAGE_PATTERN } from './markdownInline';
 
 const BREAK_LINES = new Set(['*', '**', '***', '* * *', '#', '##', '###', '---', '----', '❧']);
 const URL_RE = /\[[^\]]*\]\(([^)\s]+)\)|https?:\/\/\S+/g; // md destination or bare URL
+const TOKEN_RE = /!\[(?:[^\]\\]|\\.)+\]\(image:[A-Za-z0-9_-]+(?:\s+"(?:[^"\\]|\\.)*")?\)(?:\{align=[A-Za-z0-9_-]+\})?/g;
 const PLACEHOLDER_RE = /\u0001(\d+)\u0001/g;
 const DIALECT = /(?:^|(?<=\s))'(?=(?:90s|tis|em|cause|til)\b)/g;
 
@@ -10,9 +12,11 @@ export function cleanTypographicText(input: string): { text: string; changes: nu
   const lines = input.split('\n').map((raw) => {
     const line = raw.replace(/[ \t]+$/, ''); // trailing whitespace always goes
     if (BREAK_LINES.has(line.trim())) return line; // scene break / heading-only: untouched
+    if (INLINE_IMAGE_PATTERN.test(line)) return line; // whole-line image token: untouched
     const urls: string[] = [];
     const stash = (url: string): string => `\u0001${urls.push(url) - 1}\u0001`;
-    let s = line.replace(URL_RE, (m: string, dest?: string) =>
+    let s = line.replace(TOKEN_RE, (m: string) => stash(m));
+    s = s.replace(URL_RE, (m: string, dest?: string) =>
       dest === undefined ? stash(m) : `${m.slice(0, m.length - dest.length - 1)}${stash(dest)})`,
     );
     // 1: ellipses

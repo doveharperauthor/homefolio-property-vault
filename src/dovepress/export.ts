@@ -16,7 +16,7 @@ import {
 } from './frontMatter';
 import { FONT_FILES } from './fontCatalog';
 import { DEFAULT_THEMES } from './themes';
-import { markdownToHtmlInline, parseInlineFormatting, extractInlineImageTokens, parseInlineImageToken } from './markdownInline';
+import { markdownToHtmlInline, parseInlineFormatting, extractInlineImageTokens, parseInlineImageToken, splitContentBlocks } from './markdownInline';
 import { plainTitle } from './chapterFormat';
 import { isSceneBreakLine } from './chapterDetector';
 import { getImageDataUrl, getImageRecord } from './imageStorage';
@@ -280,10 +280,11 @@ function chapterXhtml(
   const sub = chapter.subtitle
     ? '<p class="subtitle">' + markdownToHtmlInline(chapter.subtitle) + '</p>\n'
     : '';
-  const paras = splitParagraphs(chapter.content);
+  const paras = splitContentBlocks(chapter.content);
   let subheadCount = 0;
+  let textParaIndex = 0;
   const body = paras
-    .map((p, i) => {
+    .map((p) => {
       if (isSceneBreak(p)) {
         if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
           const sceneHref = images.get(theme.sceneBreakImageId);
@@ -319,9 +320,11 @@ function chapterXhtml(
         const head = '<h2 class="subhead" id="' + anchor + '">' + escapeXml(headText) + '</h2>';
         return rest ? head + '\n<p>' + markdownToHtmlInline(rest) + '</p>' : head;
       }
+      const isFirstText = textParaIndex === 0;
+      textParaIndex += 1;
       const cls: string[] = [];
-      if (i === 0) cls.push('first');
-      if (i === 0 && theme.dropCaps) cls.push('dropcap');
+      if (isFirstText) cls.push('first');
+      if (isFirstText && theme.dropCaps) cls.push('dropcap');
       return '<p' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + '>' + markdownToHtmlInline(p) + '</p>';
     })
     .join('\n');
@@ -936,7 +939,7 @@ export function renderStyledParagraphs(
   };
 
   let firstPara = true;
-  for (const para of splitParagraphs(content)) {
+  for (const para of splitContentBlocks(content)) {
     if (isSceneBreakLine(para)) {
       y += lh;
       if (y + lh > pageH - margin) breakPage();
@@ -988,7 +991,6 @@ export function renderStyledParagraphs(
         if (captionLines.length > 0) drawCaptionLines(captionLines, y + placeholderH, captionSize);
         y += totalH;
       }
-      firstPara = false;
       continue;
     }
 

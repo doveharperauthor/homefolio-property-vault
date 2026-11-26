@@ -130,7 +130,7 @@ export function normalizeImportedText(text: string): string {
 const ALIGN_VALUES: ReadonlySet<ImageAlignment> = new Set(['left', 'center', 'right', 'full']);
 
 export const INLINE_IMAGE_PATTERN: RegExp =
-  /^\s*!\[([^\]]+)\]\(image:([A-Za-z0-9_-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\)(?:\{align=([A-Za-z0-9_-]+)\})?\s*$/;
+  /^\s*!\[((?:[^\]\\]|\\.)+)\]\(image:([A-Za-z0-9_-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\)(?:\{align=([A-Za-z0-9_-]+)\})?\s*$/;
 
 function unescapeCaption(raw: string): string {
   return raw.replace(/\\(.)/g, '$1');
@@ -140,11 +140,19 @@ function escapeCaption(raw: string): string {
   return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
+function unescapeAltText(raw: string): string {
+  return raw.replace(/\\(.)/g, '$1');
+}
+
+function escapeAltText(raw: string): string {
+  return raw.replace(/\\/g, '\\\\').replace(/\]/g, '\\]');
+}
+
 export function parseInlineImageToken(text: string): InlineImageToken | null {
   const match = INLINE_IMAGE_PATTERN.exec(text.trim());
   if (!match) return null;
-  const [, altText, imageId, rawCaption, rawAlign] = match;
-  if (altText === undefined || altText.length === 0) return null;
+  const [, rawAltText, imageId, rawCaption, rawAlign] = match;
+  if (rawAltText === undefined || rawAltText.length === 0) return null;
   if (imageId === undefined) return null;
 
   let alignment: ImageAlignment = 'center';
@@ -153,6 +161,7 @@ export function parseInlineImageToken(text: string): InlineImageToken | null {
     alignment = rawAlign as ImageAlignment;
   }
 
+  const altText = unescapeAltText(rawAltText);
   const caption = rawCaption !== undefined ? unescapeCaption(rawCaption) : undefined;
 
   return {
@@ -163,11 +172,42 @@ export function parseInlineImageToken(text: string): InlineImageToken | null {
   };
 }
 
-export function extractInlineImageTokens(content: string): InlineImageToken[] {
+// Split chapter text into render blocks: blank-line-separated paragraphs,
+// AND any single line that (trimmed) parses as a standalone image token is
+// split out into its own block, even with no blank line around it. A token
+// buried mid-sentence (other text on the same line) stays part of that line.
+export function splitContentBlocks(content: string): string[] {
   const paragraphs = content.split(/\n\s*\n/);
-  const tokens: InlineImageToken[] = [];
+  const blocks: string[] = [];
   for (const paragraph of paragraphs) {
-    const trimmed = paragraph.trim();
+    const lines = paragraph.split('\n');
+    let buf: string[] = [];
+    const flushBuf = (): void => {
+      // Drop whitespace-only blocks: splitParagraphs (the old input) filtered
+      // empties, and an empty block would render as a stray empty <p>.
+      if (buf.length > 0 && buf.join('\n').trim().length > 0) {
+        blocks.push(buf.join('\n'));
+      }
+      buf = [];
+    };
+    for (const line of lines) {
+      if (parseInlineImageToken(line.trim())) {
+        flushBuf();
+        blocks.push(line);
+      } else {
+        buf.push(line);
+      }
+    }
+    flushBuf();
+  }
+  return blocks;
+}
+
+export function extractInlineImageTokens(content: string): InlineImageToken[] {
+  const blocks = splitContentBlocks(content);
+  const tokens: InlineImageToken[] = [];
+  for (const block of blocks) {
+    const trimmed = block.trim();
     if (!trimmed) continue;
     const token = parseInlineImageToken(trimmed);
     if (token) tokens.push(token);
@@ -177,7 +217,7 @@ export function extractInlineImageTokens(content: string): InlineImageToken[] {
 
 export function formatInlineImageToken(token: InlineImageToken): string {
   const captionPart = token.caption && token.caption.length > 0 ? ` "${escapeCaption(token.caption)}"` : '';
-  return `![${token.altText}](image:${token.imageId}${captionPart}){align=${token.alignment}}`;
+  return `![${escapeAltText(token.altText)}](image:${token.imageId}${captionPart}){align=${token.alignment}}`;
 }
 
 export function appendImageTokenToChapter(content: string, token: string): string {

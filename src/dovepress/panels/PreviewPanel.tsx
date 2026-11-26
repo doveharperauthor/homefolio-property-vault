@@ -7,7 +7,7 @@ import type { ReadingItem } from '../frontMatter';
 import { plainTitle } from '../chapterFormat';
 import { InlineText } from '../components/InlineMarkdown';
 import { isSceneBreakLine } from '../chapterDetector';
-import { parseInlineImageToken } from '../markdownInline';
+import { parseInlineImageToken, splitContentBlocks } from '../markdownInline';
 import { ChapterImageFigure } from '../components/ChapterImageFigure';
 
 // ── Device dimensions ─────────────────────────────────────────────────────────
@@ -46,7 +46,7 @@ interface ChapterRendererProps {
 }
 
 function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNode {
-  const lines = content.split(/\n\n+/);
+  const lines = splitContentBlocks(content);
   const nodes: React.ReactNode[] = [];
   let paraIndex = 0;
 
