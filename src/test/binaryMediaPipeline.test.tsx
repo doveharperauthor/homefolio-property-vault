@@ -1081,6 +1081,79 @@ describe('PDF export: inline images in renderStyledParagraphs (Phase 4.3)', () =
     expect(missing.images).toHaveLength(0);
     expect(missing.texts.some((t) => t.str === '***')).toBe(true);
   });
+
+  it('reserves caption height when clamping a tall image, so image + caption stay inside the margins (fix 4, item 8)', () => {
+    const fake = makeFakeDoc();
+    const { opts, events } = makeOpts({
+      y: 100,
+      images: new Map([['img_pdf_tallcap', img(300, 2000)]]),
+    });
+    const twoLineCaption =
+      'A very long caption that certainly wraps onto a second line because it is far too long';
+    const endY = renderStyledParagraphs(
+      fake.doc,
+      `![Tall](image:img_pdf_tallcap "${twoLineCaption}"){align=full}`,
+      opts,
+    );
+    // Caption wraps to 2 lines: captionH = 2*8*1.5 + 8 = 32, reserve = 44;
+    // maxH = 1000 - 2*50 - 20 - 44 = 836, so totalH = 836 + 32 + 12 = 880.
+    // y=100 + 880 = 980 > 950, so a page break fires BEFORE the draw.
+    expect(events.indexOf('new')).toBeGreaterThan(-1);
+    expect(fake.images).toHaveLength(1);
+    expect(fake.images[0]!.y).toBe(50);
+    expect(fake.images[0]!.h).toBe(836);
+    expect(endY).toBe(50 + 880);
+    expect(endY).toBeLessThanOrEqual(1000 - 50);
+    const captionCalls = fake.texts.filter((t) => !t.str.startsWith('Tall'));
+    expect(captionCalls).toHaveLength(2);
+    for (const call of captionCalls) {
+      expect(call.y).toBeLessThanOrEqual(1000 - 50);
+    }
+  });
+
+  it('centers captions under left/right images, not under the page (fix 4, nice-to-have)', () => {
+    for (const c of [
+      { align: 'left', expectedCenterX: 90 },
+      { align: 'right', expectedCenterX: 310 },
+    ] as const) {
+      const fake = makeFakeDoc();
+      const { opts } = makeOpts({
+        images: new Map([['img_pdf_capalign', img(400, 200)]]),
+      });
+      renderStyledParagraphs(
+        fake.doc,
+        `![With caption](image:img_pdf_capalign "A river at dawn"){align=${c.align}}`,
+        opts,
+      );
+      const caption = fake.texts.find((t) => t.str === 'A river at dawn');
+      expect(caption).toBeDefined();
+      // left: imgW = 180 at x=0 -> center 90; right: imgW = 180 at x=220 -> center 310.
+      expect(caption!.x).toBe(c.expectedCenterX);
+    }
+  });
+
+  it('wraps long alt text inside the placeholder box instead of running off the page (fix 4, nice-to-have)', () => {
+    const fake = makeFakeDoc();
+    const { opts } = makeOpts({
+      images: new Map([['img_pdf_longalt', null]]),
+    });
+    const longAlt =
+      'A painstakingly detailed hand-drawn map of the entire valley showing every ' +
+      'village and river and road and forest path and mountain pass in full colour ' +
+      'with a legend and a compass rose and a scale bar and notes in the margins';
+    renderStyledParagraphs(
+      fake.doc,
+      `![${longAlt}](image:img_pdf_longalt){align=center}`,
+      opts,
+    );
+    expect(fake.images).toHaveLength(0);
+    expect(fake.rects).toHaveLength(1);
+    expect(fake.texts.length).toBeGreaterThan(1);
+    // No alt line runs past the text width (400 units at 6/char = 66 chars).
+    for (const call of fake.texts) {
+      expect(call.str.length).toBeLessThanOrEqual(67);
+    }
+  });
 });
 
 describe('Backup / restore: images in .dovepress files (Phase 5)', () => {

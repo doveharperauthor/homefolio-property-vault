@@ -80,6 +80,7 @@ export interface RecordingCalls {
   splitTextToSize: { text: string; maxWidth: number; lines: string[] }[];
   addPage: { format: unknown; orientation: unknown; page: number }[];
   addImage: { data: unknown; format: string; x: number; y: number; w: number; h: number }[];
+  rect: { x: number; y: number; w: number; h: number }[];
   output: { type: string }[];
   getNumberOfPages: number[];
   getFontSize: number[];
@@ -128,6 +129,7 @@ export class RecordingJsPDF {
     splitTextToSize: [],
     addPage: [],
     addImage: [],
+    rect: [],
     output: [],
     getNumberOfPages: [],
     getFontSize: [],
@@ -292,6 +294,12 @@ export class RecordingJsPDF {
     h: number,
   ): this {
     this.calls.addImage.push({ data, format, x, y, w, h });
+    return this;
+  }
+
+  // Placeholder boxes for missing images (renderStyledParagraphs).
+  rect(x: number, y: number, w: number, h: number): this {
+    this.calls.rect.push({ x, y, w, h });
     return this;
   }
 

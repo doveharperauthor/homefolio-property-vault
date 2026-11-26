@@ -131,28 +131,39 @@ export default function OutputPanel() {
   }
 
   async function handleEpub() {
+    const warnings: string[] = [];
     await run(async () => {
-      const blob = await buildEpub(state);
+      const blob = await buildEpub(state, warnings);
       await downloadBlob(blob, fileBase + '.epub');
       setExported(true);
     }, 'Building EPUB', 'EPUB');
+    // Set AFTER run(): run() overwrites the status with its own 'done' line.
+    if (warnings.length) {
+      setStatus('EPUB done. Note: ' + warnings.join(' '));
+    }
   }
 
   async function handlePdf() {
+    let pdfWarnings: string[] = [];
+    let pdfPageCount = 0;
     await run(async () => {
       const result = await buildPdf(state, trim);
       await downloadBlob(result.blob, fileBase + '.pdf');
       setExported(true);
       setPreflight(runPreflightInspection(state, result.pageCount));
-      if (result.warnings.length) {
-        setStatus(
-          'PDF done (' + result.pageCount + ' pages). Note: ' + result.warnings.join(' '),
-        );
-      } else {
-        setStatus('PDF done — ' + result.pageCount + ' pages, fonts embedded.');
-      }
+      pdfWarnings = result.warnings;
+      pdfPageCount = result.pageCount;
       setPreflightRanForCurrentState(true);
     }, 'Building PDF', 'PDF');
+    // Set AFTER run(): run() overwrites the status with its own 'done' line,
+    // which used to swallow the missing-image warnings entirely.
+    if (pdfWarnings.length) {
+      setStatus(
+        'PDF done (' + pdfPageCount + ' pages). Note: ' + pdfWarnings.join(' '),
+      );
+    } else if (pdfPageCount > 0) {
+      setStatus('PDF done — ' + pdfPageCount + ' pages, fonts embedded.');
+    }
   }
 
   // (b) One error haptic per storage-quota dialog APPEARANCE — fired on the

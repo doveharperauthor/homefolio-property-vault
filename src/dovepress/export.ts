@@ -467,7 +467,7 @@ function visualTocXhtml(title: string, entries: TocEntry[]): string {
   return simpleXhtml('Contents', '<h1>Contents</h1>' + renderList(entries));
 }
 
-export async function buildEpub(rawState: AppState): Promise<Blob> {
+export async function buildEpub(rawState: AppState, warnings?: string[]): Promise<Blob> {
   const state = withEffectiveFrontMatter(rawState);
   const matter = orderedMatter(state.frontMatter);
   const series = seriesPage(state);
@@ -659,12 +659,18 @@ export async function buildEpub(rawState: AppState): Promise<Blob> {
     const record = await getImageRecord(id);
     if (!record) {
       imageHrefs.set(id, null);
+      warnings?.push(
+        'Image "' + id + '" could not be found, so a placeholder was drawn in its place.',
+      );
       continue;
     }
     const ext = IMAGE_EXT_BY_MIME[record.mimeType];
     if (!ext) {
       logger.warn('EPUB', 'Unsupported image mime type, skipping', { id, mimeType: record.mimeType });
       imageHrefs.set(id, null);
+      warnings?.push(
+        'Image "' + id + '" uses an unsupported format (' + record.mimeType + '), so a placeholder was drawn in its place.',
+      );
       continue;
     }
     const href = 'images/' + id + '.' + ext;
@@ -902,11 +908,15 @@ export function renderStyledParagraphs(
   const naturalSpaceWidth = widthOf('normal', ' ');
   const breakPage = () => { opts.finishPage(); opts.newPage(); y = opts.margin; };
 
-  const scaleImageToWidth = (img: ResolvedPdfImage, targetW: number): { w: number; h: number } => {
+  const scaleImageToWidth = (
+    img: ResolvedPdfImage,
+    targetW: number,
+    reserveH = 0,
+  ): { w: number; h: number } => {
     const ratio = img.widthPt > 0 ? img.heightPt / img.widthPt : 1;
     let w = targetW;
     let h = w * ratio;
-    const maxH = pageH - 2 * margin - 20;
+    const maxH = pageH - 2 * margin - 20 - reserveH;
     if (h > maxH) { h = maxH; w = ratio > 0 ? h / ratio : w; }
     return { w, h };
   };
@@ -931,11 +941,16 @@ export function renderStyledParagraphs(
     kept[2] = last + '…';
     return kept;
   };
-  const drawCaptionLines = (lines: string[], topY: number, size: number): void => {
+  const drawCaptionLines = (
+    lines: string[],
+    topY: number,
+    size: number,
+    centerX = x + maxWidth / 2,
+  ): void => {
     doc.setFont(bodyFont, 'italic');
     doc.setFontSize(size);
     lines.forEach((line, k) => {
-      doc.text(line, x + maxWidth / 2, topY + size * 1.5 * (k + 1), { align: 'center' });
+      doc.text(line, centerX, topY + size * 1.5 * (k + 1), { align: 'center' });
     });
   };
 
@@ -972,23 +987,29 @@ export function renderStyledParagraphs(
       const captionH = captionLines.length > 0 ? captionLines.length * captionSize * 1.5 + 8 : 0;
       if (resolvedImg) {
         const targetW = alignedImageWidth(imageToken.alignment, resolvedImg);
-        const { w: imgW, h: imgH } = scaleImageToWidth(resolvedImg, targetW);
+        const { w: imgW, h: imgH } = scaleImageToWidth(resolvedImg, targetW, captionLines.length > 0 ? captionH + 12 : 0);
         const totalH = imgH + captionH + 12;
         if (y + totalH > pageH - margin) breakPage();
         let imgX = x;
         if (imageToken.alignment === 'center') imgX = x + (maxWidth - imgW) / 2;
         else if (imageToken.alignment === 'right') imgX = x + maxWidth - imgW;
         doc.addImage(resolvedImg.dataUrl, resolvedImg.format, imgX, y, imgW, imgH);
-        if (captionLines.length > 0) drawCaptionLines(captionLines, y + imgH, captionSize);
+        if (captionLines.length > 0) {
+          drawCaptionLines(captionLines, y + imgH, captionSize, imgX + imgW / 2);
+        }
         y += totalH;
       } else {
         const placeholderH = 48;
         const totalH = placeholderH + captionH + 12;
         if (y + totalH > pageH - margin) breakPage();
         doc.rect(x, y, maxWidth, placeholderH);
+        const altLines = wrapCaption(imageToken.altText, bodySize);
         doc.setFont(bodyFont, 'italic');
         doc.setFontSize(bodySize);
-        doc.text(imageToken.altText, x + maxWidth / 2, y + placeholderH / 2, { align: 'center' });
+        const altTop = y + placeholderH / 2 - (bodySize * 1.5 * (altLines.length - 1)) / 2;
+        altLines.forEach((line, k) => {
+          doc.text(line, x + maxWidth / 2, altTop + bodySize * 1.5 * k, { align: 'center' });
+        });
         if (captionLines.length > 0) drawCaptionLines(captionLines, y + placeholderH, captionSize);
         y += totalH;
       }
@@ -1649,7 +1670,17 @@ export function visualTocPageCount(rowCount: number, pageH: number, margin: numb
 function renderMatterPdf(
   doc: jsPDF,
   p: MatterPage,
-  c: { bodyFont: string; pageNum: number; baseMargin: number; gutter: number; pageW: number; pageH: number },
+  c: {
+    bodyFont: string;
+    pageNum: number;
+    baseMargin: number;
+    gutter: number;
+    pageW: number;
+    pageH: number;
+    images?: Map<string, ResolvedPdfImage | null>;
+    newPage: () => void;
+    finishPage: () => void;
+  },
 ): void {
   const m = marginsForPage(c.pageNum, c.pageW, c.baseMargin, c.gutter);
   const lm = m.left;
@@ -1678,9 +1709,17 @@ function renderMatterPdf(
     });
     y += 30;
   }
+  const bodySize = 10;
+  const lineH = bodySize * 1.5;
   doc.setFont(c.bodyFont, 'normal');
-  doc.setFontSize(10);
-  drawLinkedText(doc, p.value, lm, y, tw, { font: c.bodyFont, baseStyle: 'normal' });
+  doc.setFontSize(bodySize);
+  y = renderStyledParagraphs(doc, p.value, {
+    x: lm, y, maxWidth: tw, lineHeight: lineH, pageH: c.pageH, margin: c.baseMargin,
+    bodyFont: c.bodyFont, bodySize,
+    justify: false, dropCaps: false, firstLineSmallCaps: false, paragraphIndent: false,
+    sceneBreakOrnament: '', finishPage: c.finishPage, newPage: c.newPage,
+    images: c.images ?? new Map(),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1808,14 +1847,13 @@ export async function buildPdf(
   const title = bookTitle(state);
   const author = bookAuthor(state);
   const chapters = sortedChapters(state);
-  // Chapters-only harvest: matter-page image tokens are out of scope here
-  // (EPUB already handles generic matter page content).
-  const pdfImageIds = new Set<string>();
-  for (const chapter of chapters) {
-    for (const token of extractInlineImageTokens(chapter.content)) {
-      pdfImageIds.add(token.imageId);
-    }
-  }
+  const warnings: string[] = [];
+  // Full harvest: chapters, matter pages (front + back), custom fields and
+  // ornaments, via collectReferencedImageIds, so a matter-page image token
+  // prints in the PDF the same way it already does in the EPUB. The cover
+  // id is excluded — it is handled by its own cover-rendering path.
+  const pdfImageIds = collectReferencedImageIds(state);
+  if (state.cover?.imageId) pdfImageIds.delete(state.cover.imageId);
   if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
     pdfImageIds.add(theme.sceneBreakImageId);
   }
@@ -1831,6 +1869,15 @@ export async function buildPdf(
       });
     } else {
       resolvedImages.set(imageId, null);
+      if (record) {
+        warnings.push(
+          'Image "' + imageId + '" uses an unsupported format (' + record.mimeType + '), so a placeholder was drawn in its place.',
+        );
+      } else {
+        warnings.push(
+          'Image "' + imageId + '" could not be found, so a placeholder was drawn in its place.',
+        );
+      }
     }
   }
   const size = TRIM_SIZES[trim];
@@ -1845,7 +1892,6 @@ export async function buildPdf(
   const guardGutter = theme.gutterMargin ?? 0;
   const guardTotalMargin = 54 * 2 + guardGutter;
   if (size.wPt - guardTotalMargin <= 72) throw ERR_EXPORT_MARGIN_OVERFLOW(size.wPt, guardTotalMargin);
-  const warnings: string[] = [];
   const fontsEmbedded: string[] = [];
 
   const doc = new jsPDF({
@@ -2072,7 +2118,7 @@ export async function buildPdf(
 
   for (const p of matter.front) {
     pageMap.set('matter:' + p.id, pageNum);
-    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH });
+    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH, images: resolvedImages, newPage, finishPage });
     finishPage();
     newPage();
   }
@@ -2210,7 +2256,7 @@ export async function buildPdf(
   for (const p of backPages) {
     newPage();
     pageMap.set('matter:' + p.id, pageNum);
-    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH });
+    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH, images: resolvedImages, newPage, finishPage });
     finishPage();
   }
 
@@ -2320,6 +2366,12 @@ async function renderFullPdf(
     header();
     footer();
   }
+  function matterCtx() {
+    return {
+      bodyFont, pageNum, baseMargin, gutter, pageW, pageH,
+      images, newPage, finishPage,
+    };
+  }
   function renderBody(content: string, startY: number): number {
     const bodySize = theme.bodyFontSize * 0.75;
     const lineH = bodySize * theme.lineSpacing;
@@ -2382,7 +2434,7 @@ async function renderFullPdf(
   chromeOn = true;
 
   for (const p of matter.front) {
-    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH });
+    renderMatterPdf(doc, p, matterCtx());
     finishPage();
     newPage();
   }
@@ -2562,7 +2614,7 @@ async function renderFullPdf(
   const backPages = series ? [...matter.back, series] : matter.back;
   for (const p of backPages) {
     newPage();
-    renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH });
+    renderMatterPdf(doc, p, matterCtx());
     finishPage();
   }
 
