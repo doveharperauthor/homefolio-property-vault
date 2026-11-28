@@ -2,6 +2,25 @@
 
 Release notes for every DovePress build, in App Store style. Newest first.
 
+## Push 2.1 — iPhone Test Fixes — 2026-11-28
+
+Build: run #21 (GitHub Actions), commit `2c90fe41`.
+
+Added:
+- Tap a picture in a chapter to change it: position, description, and caption can now be edited after it is in
+- Scene-break pictures can now be picked in Theme settings, with a choice between text and picture
+- "Delete unused images" now shows you each picture before you confirm — thumbnail, file name, size, and when it was added
+- The app now records picture, storage, and export activity in the diagnostic log, so the next bug report will actually say what happened
+
+Changed:
+- Fullscreen proofing now shows only Exit, Options, reading progress, and Previous/Next — device and view choices moved under the Options button
+- The line-spacing slider was rebuilt for touch, with a bigger touch area — finger-dragging on a real phone still needs confirming
+- A picture that is still loading now says "Loading image…" and one that can't be found says "Image missing", instead of both showing the same silent box
+
+Fixed:
+- Pictures in the Themes preview now show as pictures instead of showing as raw text
+- Scene-break pictures now show in the Themes preview instead of always showing the text divider
+
 ## Push 2 — Binary Media Pipeline — 2026-11-26
 
 Build: run #20 (GitHub Actions), commit `7a2cf00f`.
