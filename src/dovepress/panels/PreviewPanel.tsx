@@ -8,8 +8,8 @@ import { readingSequence, effectiveFrontMatter } from '../frontMatter';
 import type { ReadingItem } from '../frontMatter';
 import { plainTitle } from '../chapterFormat';
 import { InlineText } from '../components/InlineMarkdown';
-import { isSceneBreakLine } from '../chapterDetector';
-import { parseInlineImageToken, splitContentBlocks } from '../markdownInline';
+import { parseContentBlocks } from '../narrativeBlocks';
+import { VerseBlock, LetterBlock, ChatBlock, BlockquoteBlock } from '../components/NarrativeElements';
 import { ChapterImageFigure } from '../components/ChapterImageFigure';
 
 // ── Device dimensions ─────────────────────────────────────────────────────────
@@ -50,17 +50,17 @@ interface ChapterRendererProps {
 }
 
 function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: string, onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void): React.ReactNode {
-  const lines = splitContentBlocks(content);
+  const blocks = parseContentBlocks(content);
   const nodes: React.ReactNode[] = [];
   let paraIndex = 0;
   let imageIndex = 0;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = (lines[i] ?? '').trim();
-    if (!line) continue;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    if (!block) continue;
 
-    const imageToken = parseInlineImageToken(line);
-    if (imageToken) {
+    if (block.kind === 'image') {
+      const imageToken = block.token;
       const imageOccurrence = imageIndex++;
       nodes.push(
         <ChapterImageFigure
@@ -76,7 +76,7 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
       continue;
     }
 
-    if (isSceneBreakLine(line)) {
+    if (block.kind === 'scene-break') {
       if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
         nodes.push(
           <ChapterImageFigure
@@ -98,9 +98,29 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
             opacity: 0.6,
           }}
         >
-          {theme.sceneBreakOrnament || line}
+          {theme.sceneBreakOrnament || '***'}
         </div>,
       );
+      continue;
+    }
+
+    if (block.kind === 'verse') {
+      nodes.push(<VerseBlock key={`verse-${i}`} block={block} theme={theme} />);
+      continue;
+    }
+
+    if (block.kind === 'letter') {
+      nodes.push(<LetterBlock key={`letter-${i}`} block={block} theme={theme} />);
+      continue;
+    }
+
+    if (block.kind === 'chat') {
+      nodes.push(<ChatBlock key={`chat-${i}`} block={block} theme={theme} />);
+      continue;
+    }
+
+    if (block.kind === 'blockquote') {
+      nodes.push(<BlockquoteBlock key={`quote-${i}`} block={block} theme={theme} />);
       continue;
     }
 
@@ -115,7 +135,7 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
 
     nodes.push(
       <p key={`p-${i}`} className={className.trim()} style={style}>
-        <InlineText text={line} />
+        <InlineText text={block.text} />
       </p>,
     );
     paraIndex++;
@@ -217,7 +237,7 @@ export function readingItemLabel(item: ReadingItem): string {
   return plainTitle(item.chapter.title);
 }
 
-function renderSequenceItem(
+export function renderSequenceItem(
   item: ReadingItem,
   theme: ThemeSettings,
   viewMode: ViewMode,
@@ -388,7 +408,15 @@ function renderSequenceItem(
   }
 
   return (
-    <div>
+    <div
+      style={{
+        fontFamily: theme.bodyFont,
+        color: theme.textColor,
+        minHeight: `${pageH}px`,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
       <h1
         style={{
           fontFamily: theme.headingFont,
@@ -401,7 +429,7 @@ function renderSequenceItem(
       >
         {page.label}
       </h1>
-      <div>{renderParagraphs(page.value, theme)}</div>
+      <div className="flex-1">{renderParagraphs(page.value, theme)}</div>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { getImageUrl } from '../imageStorage';
 import { logger } from '../logger';
 import PolishConfirmModal from '../components/PolishConfirmModal';
 import InsertImageModal from '../components/InsertImageModal';
+import { InsertNarrativeModal } from '../components/InsertNarrativeModal';
 import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
 
 function wordCount(text: string): number {
@@ -150,6 +151,7 @@ interface ChapterRowProps {
   onPolishTypography: (id: string) => void;
   onSplitRequest: (chapter: Chapter) => void;
   onInsertImageRequest: (chapter: Chapter) => void;
+  onInsertNarrativeRequest: (chapter: Chapter) => void;
   onEditImageRequest: (chapter: Chapter, index: number, token: InlineImageToken) => void;
   parts: BookPart[];
   onAssignPart: (chapterId: string, partId: string | null) => void;
@@ -244,7 +246,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   onAddBreakAfter,
   onPolishTypography,
   onSplitRequest,
-  onInsertImageRequest, onEditImageRequest,
+  onInsertImageRequest, onInsertNarrativeRequest, onEditImageRequest,
   parts,
   onAssignPart,
   effectivePart,
@@ -394,6 +396,12 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
             className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
             [+ IMAGE]
+          </button>
+          <button
+            onClick={() => onInsertNarrativeRequest(chapter)}
+            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            [+ ELEMENT]
           </button>
           <button
             onClick={handleDeleteClick}
@@ -697,6 +705,7 @@ const ChaptersPanel: React.FC = () => {
   const [splitTarget, setSplitTarget] = useState<Chapter | null>(null);
   const [polishTarget, setPolishTarget] = useState<Chapter | null>(null);
   const [imageTarget, setImageTarget] = useState<Chapter | null>(null);
+  const [narrativeTarget, setNarrativeTarget] = useState<Chapter | null>(null);
   const [editTarget, setEditTarget] = useState<{ chapter: Chapter; index: number; token: InlineImageToken } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BookPart | null>(null);
   const [lastAction, setLastAction] = useState<{
@@ -871,6 +880,22 @@ const ChaptersPanel: React.FC = () => {
       dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, content: newContent } });
       dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
       setImageTarget(null);
+    },
+    [chapters, dispatch]
+  );
+
+  const handleInsertNarrative = useCallback(
+    (chapter: Chapter, snippet: string) => {
+      const live = chapters.find((c) => c.id === chapter.id);
+      if (!live) {
+        setNarrativeTarget(null);
+        return;
+      }
+      const newContent = live.content.replace(/\s+$/, '') + snippet;
+      const updated = chapters.map((c) => (c.id === live.id ? { ...c, content: newContent } : c));
+      dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, content: newContent } });
+      dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
+      setNarrativeTarget(null);
     },
     [chapters, dispatch]
   );
@@ -1078,6 +1103,7 @@ const ChaptersPanel: React.FC = () => {
                   onPolishTypography={handlePolishTypography}
                   onSplitRequest={setSplitTarget}
                   onInsertImageRequest={setImageTarget}
+                  onInsertNarrativeRequest={setNarrativeTarget}
                   onEditImageRequest={handleEditImage}
                   effectivePart={item.effectivePart ?? null}
                   highlighted={item.chapter.id === highlightedId}
@@ -1100,6 +1126,13 @@ const ChaptersPanel: React.FC = () => {
           chapterTitle={imageTarget.title}
           onClose={() => setImageTarget(null)}
           onInsert={(token) => handleInsertImage(imageTarget, token)}
+        />
+      )}
+      {narrativeTarget !== null && (
+        <InsertNarrativeModal
+          chapterTitle={narrativeTarget.title}
+          onClose={() => setNarrativeTarget(null)}
+          onInsert={(snippet) => handleInsertNarrative(narrativeTarget, snippet)}
         />
       )}
       {editTarget !== null && (

@@ -18,6 +18,7 @@ import { FONT_FILES } from './fontCatalog';
 import { DEFAULT_THEMES } from './themes';
 import { markdownToHtmlInline, parseInlineFormatting, extractInlineImageTokens, parseInlineImageToken, splitContentBlocks } from './markdownInline';
 import { collectReferencedImageIds } from './imageReferences';
+import { parseContentBlocks } from './narrativeBlocks';
 import { plainTitle } from './chapterFormat';
 import { isSceneBreakLine } from './chapterDetector';
 import { getImageDataUrl, getImageRecord } from './imageStorage';
@@ -252,6 +253,16 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     '.part-title { font-size: 1.8em; font-weight: bold; margin: 0 0 0.5em 0; }',
     '.part-subtitle { font-style: italic; margin: 0; }',
     'h2.subhead { font-size: 1.2em; text-align: left; margin: 1.5em 0 0.5em 0; }',
+    '.verse { margin: 1.5em 0; text-align: center; }',
+    '.verse .stanza { display: inline-block; text-align: left; margin-bottom: 1em; text-indent: -1.5em; padding-left: 1.5em; }',
+    'blockquote.letter { margin: 1.5em 1.5em; padding: 0.8em 1.2em; border-left: 2px solid #666; font-style: italic; }',
+    '.chat-thread { margin: 1.5em auto; max-width: 90%; }',
+    '.chat-bubble { margin: 0.4em 0; padding: 0.4em 0.8em; max-width: 75%; word-break: break-word; }',
+    '.chat-in { float: left; clear: both; border: 1px solid #444; }',
+    '.chat-out { float: right; clear: both; background: #eee; border: 1px solid #444; }',
+    '.chat-thread::after { content: ""; display: table; clear: both; }',
+    'blockquote.epigraph { margin: 1.5em 1.5em; padding-left: 1em; border-left: 2px solid #888; }',
+    'blockquote.epigraph cite { display: block; text-align: right; margin-top: 0.5em; font-size: 0.85em; font-style: normal; }',
   ]
     .filter(Boolean)
     .join('\n');
@@ -282,23 +293,22 @@ function chapterXhtml(
   const sub = chapter.subtitle
     ? '<p class="subtitle">' + markdownToHtmlInline(chapter.subtitle) + '</p>\n'
     : '';
-  const paras = splitContentBlocks(chapter.content);
+  const blocks = parseContentBlocks(chapter.content);
   let subheadCount = 0;
   let textParaIndex = 0;
-  const body = paras
-    .map((p) => {
-      if (isSceneBreak(p)) {
+  const body = blocks
+    .map((block) => {
+      if (block.kind === 'scene-break') {
         if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
           const sceneHref = images.get(theme.sceneBreakImageId);
           if (sceneHref) {
             return '<figure class="fig-scene"><img src="' + sceneHref + '" alt="" /></figure>';
           }
         }
-        return '<p class="scene-break">' + escapeXml(theme.sceneBreakOrnament || p) + '</p>';
+        return '<p class="scene-break">' + escapeXml(theme.sceneBreakOrnament || '***') + '</p>';
       }
-      const trimmed = p.trim();
-      const imageToken = parseInlineImageToken(trimmed);
-      if (imageToken) {
+      if (block.kind === 'image') {
+        const imageToken = block.token;
         const href = images.get(imageToken.imageId);
         const escapedAlt = escapeXml(imageToken.altText || '');
         if (href) {
@@ -310,6 +320,43 @@ function chapterXhtml(
         }
         return '<div class="image-missing"><p>' + escapedAlt + '</p></div>';
       }
+      if (block.kind === 'verse') {
+        return (
+          '<div class="verse">' +
+          block.stanzas
+            .map((stanza) => '<p class="stanza">' + stanza.map((line) => markdownToHtmlInline(line)).join('<br/>') + '</p>')
+            .join('') +
+          '</div>'
+        );
+      }
+      if (block.kind === 'letter') {
+        return (
+          '<blockquote class="letter">' +
+          block.paragraphs
+            .map((para) => '<p>' + para.split('\n').map((line) => markdownToHtmlInline(line)).join('<br/>') + '</p>')
+            .join('') +
+          '</blockquote>'
+        );
+      }
+      if (block.kind === 'chat') {
+        return (
+          '<div class="chat-thread">' +
+          block.messages
+            .map((m) => {
+              const dir = m.sender === 'right' ? 'chat-out' : 'chat-in';
+              return '<div class="chat-bubble ' + dir + '">' + markdownToHtmlInline(m.text) + '</div>';
+            })
+            .join('') +
+          '</div>'
+        );
+      }
+      if (block.kind === 'blockquote') {
+        const quoteHtml = block.text.split('\n').map((line) => markdownToHtmlInline(line)).join('<br/>');
+        const citeHtml = block.attribution ? '<cite>— ' + escapeXml(block.attribution) + '</cite>' : '';
+        return '<blockquote class="epigraph"><p>' + quoteHtml + '</p>' + citeHtml + '</blockquote>';
+      }
+      const p = block.text;
+      const trimmed = p.trim();
       if (trimmed.startsWith('## ') && !trimmed.startsWith('### ')) {
         // First line is the subheading; any following lines stay a paragraph.
         const firstBreak = trimmed.indexOf('\n');
@@ -975,8 +1022,8 @@ export function renderStyledParagraphs(
   };
 
   let firstPara = true;
-  for (const para of splitContentBlocks(content)) {
-    if (isSceneBreakLine(para)) {
+  for (const block of parseContentBlocks(content)) {
+    if (block.kind === 'scene-break') {
       y += lh;
       if (y + lh > pageH - margin) breakPage();
       const sceneImg = opts.sceneBreakImageId ? opts.images?.get(opts.sceneBreakImageId) : undefined;
@@ -993,14 +1040,14 @@ export function renderStyledParagraphs(
       }
       doc.setFont(bodyFont, 'normal');
       doc.setFontSize(bodySize);
-      doc.text(opts.sceneBreakOrnament || para, x + maxWidth / 2, y, { align: 'center' });
+      doc.text(opts.sceneBreakOrnament || '***', x + maxWidth / 2, y, { align: 'center' });
       y += lh;
       firstPara = false;
       continue;
     }
 
-    const imageToken = parseInlineImageToken(para.trim());
-    if (imageToken) {
+    if (block.kind === 'image') {
+      const imageToken = block.token;
       const resolvedImg = opts.images?.get(imageToken.imageId);
       const captionSize = bodySize * 0.8;
       const captionLines = imageToken.caption ? wrapCaption(imageToken.caption, captionSize) : [];
@@ -1036,6 +1083,150 @@ export function renderStyledParagraphs(
       continue;
     }
 
+    if (block.kind === 'verse') {
+      y += bodySize * 0.55;
+      doc.setFont(bodyFont, 'normal');
+      doc.setFontSize(bodySize);
+      doc.setTextColor(0);
+      const verseW = maxWidth - 28; // 14pt hanging indent on each side
+      for (const stanza of block.stanzas) {
+        // Wrap every line, then measure the stanza's widest drawn line.
+        const wrapped: string[][] = stanza.map((line) =>
+          doc.splitTextToSize(line, verseW) as string[],
+        );
+        let stanzaW = 0;
+        for (const group of wrapped) {
+          group.forEach((wline, k) => {
+            const w = widthOf('normal', wline) + (k > 0 ? 14 : 0);
+            if (w > stanzaW) stanzaW = w;
+          });
+        }
+        const startX = x + (maxWidth - stanzaW) / 2;
+        for (const group of wrapped) {
+          group.forEach((wline, k) => {
+            if (y + lh > pageH - margin) breakPage();
+            doc.text(wline, startX + (k > 0 ? 14 : 0), y);
+            y += lh;
+          });
+        }
+        y += lh * 0.8;
+      }
+      firstPara = false;
+      continue;
+    }
+    if (block.kind === 'letter') {
+      y += bodySize * 0.55;
+      const letterX = x + 18;
+      const letterW = maxWidth - 36;
+      const letterSize = bodySize * 0.95;
+      doc.setFont(bodyFont, 'italic');
+      doc.setFontSize(letterSize);
+      doc.setTextColor(0);
+      // Per-page accent bar: draw the segment for the finished page before
+      // every break, then start a new segment on the new page.
+      let segStartY = y;
+      const drawBar = (topY: number, bottomY: number): void => {
+        if (bottomY <= topY) return;
+        doc.setDrawColor(180);
+        doc.line(x + 8, topY, x + 8, bottomY);
+      };
+      block.paragraphs.forEach((paraText, pIdx) => {
+        if (pIdx > 0) y += lh * 0.5;
+        const wrappedLines = doc.splitTextToSize(paraText, letterW) as string[];
+        for (const wline of wrappedLines) {
+          if (y + lh > pageH - margin) {
+            drawBar(segStartY, y);
+            breakPage();
+            segStartY = y;
+          }
+          doc.text(wline, letterX, y);
+          y += lh;
+        }
+      });
+      drawBar(segStartY, y);
+      doc.setFont(bodyFont, 'normal');
+      doc.setFontSize(bodySize);
+      firstPara = false;
+      continue;
+    }
+
+    if (block.kind === 'chat') {
+      y += bodySize * 0.55;
+      doc.setFont(bodyFont, 'normal');
+      doc.setFontSize(bodySize);
+      for (const msg of block.messages) {
+        const wrapW = maxWidth * 0.7 - 12;
+        const wrappedLines = doc.splitTextToSize(msg.text, wrapW) as string[];
+        let boxW = 0;
+        for (const wline of wrappedLines) {
+          const w = widthOf('normal', wline) + 12;
+          if (w > boxW) boxW = w;
+        }
+        boxW = Math.min(boxW, maxWidth * 0.7);
+        const boxH = wrappedLines.length * lh + 10;
+        // Overflow check BEFORE drawing: a bubble never straddles a page.
+        if (y + boxH > pageH - margin) breakPage();
+        const outgoing = msg.sender === 'right';
+        const boxX = outgoing ? x + maxWidth - boxW - 8 : x + 8;
+        if (outgoing) {
+          doc.setFillColor(0, 0, 0);
+          doc.rect(boxX, y, boxW, boxH, 'F');
+          doc.setTextColor(255, 255, 255);
+        } else {
+          doc.setDrawColor(0);
+          doc.rect(boxX, y, boxW, boxH);
+          doc.setTextColor(0);
+        }
+        wrappedLines.forEach((wline, k) => {
+          doc.text(wline, boxX + 6, y + 6 + bodySize + k * lh);
+        });
+        doc.setTextColor(0);
+        y += boxH + 6;
+      }
+      firstPara = false;
+      continue;
+    }
+
+    if (block.kind === 'blockquote') {
+      y += bodySize * 0.55;
+      const quoteX = x + 16;
+      const quoteW = maxWidth - 24;
+      doc.setFont(bodyFont, 'italic');
+      doc.setFontSize(bodySize);
+      doc.setTextColor(0);
+      let segStartY = y;
+      const drawBar = (topY: number, bottomY: number): void => {
+        if (bottomY <= topY) return;
+        doc.setDrawColor(180);
+        doc.line(x + 6, topY, x + 6, bottomY);
+      };
+      for (const rawLine of block.text.split('\n')) {
+        const wrappedLines = doc.splitTextToSize(rawLine, quoteW) as string[];
+        for (const wline of wrappedLines) {
+          if (y + lh > pageH - margin) {
+            drawBar(segStartY, y);
+            breakPage();
+            segStartY = y;
+          }
+          doc.text(wline, quoteX, y);
+          y += lh;
+        }
+      }
+      drawBar(segStartY, y);
+      if (block.attribution) {
+        if (y + lh > pageH - margin) breakPage();
+        doc.setFont(bodyFont, 'normal');
+        doc.setFontSize(bodySize * 0.85);
+        doc.text('— ' + block.attribution, x + maxWidth, y, { align: 'right' });
+        y += lh;
+      }
+      doc.setFont(bodyFont, 'normal');
+      doc.setFontSize(bodySize);
+      firstPara = false;
+      continue;
+    }
+
+    const para = block.text;
     const indent = opts.paragraphIndent && !firstPara ? 18 : 0;
     y += opts.paragraphIndent ? 0 : bodySize * 0.55;
     const smallCaps = opts.firstLineSmallCaps && firstPara;
