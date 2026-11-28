@@ -511,7 +511,7 @@ describe('Modern Minimal theme rename', () => {
 });
 
 // ─── 9. manuscript copy ──────────────────────────────────────────────────────
-it('uses the Polish vocabulary in the Manuscript tab', () => {
+it('uses the Polish vocabulary in the Text Editor tab', () => {
   seed(makeState());
   renderApp(<ManuscriptPanel />);
 

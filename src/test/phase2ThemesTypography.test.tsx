@@ -28,8 +28,9 @@
  *     produces 1.7000000000000002 → 1.70 label while the sample line-height
  *     assertion below catches drift; removing the steppers entirely makes
  *     getByRole('button', { name: 'Increase line spacing' }) throw.
- *  6. "slider range" — reverting to min 1.2 / step 0.05 fails the numeric
- *     attribute assertions.
+ *  6. "typed-box range" — reverting to min 1.2 / step 0.05 fails the clamp
+ *     assertions on the typed box and steppers (the slider was removed in
+ *     round 19; the range now lives on the buttons and the typed box).
  *  7. "full page preview" — without the toggle state the sheet never mounts
  *     (findByLabelText throws) or never unmounts (queryByLabelText not null),
  *     and fewer than 8 paragraphs fails the count.
@@ -191,11 +192,14 @@ describe('Phase 2.2 — granular line spacing', () => {
     expect(screen.getByLabelText('Line spacing sample').style.lineHeight).toBe('1');
   });
 
-  it('line spacing slider dispatches update and rerenders value', async () => {
+  it('line spacing typed box dispatches update and rerenders value', async () => {
     renderPanel();
+    const user = userEvent.setup();
     await enterCustomMode();
-    const slider = screen.getByLabelText('Line spacing slider') as HTMLInputElement;
-    fireEvent.change(slider, { target: { value: '1.7' } });
+    const input = screen.getByLabelText('Line spacing') as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, '1.7');
+    await user.tab();
     expect(screen.getByText('Line spacing — 1.70')).toBeTruthy();
     expect(screen.getByLabelText('Line spacing sample').style.lineHeight).toBe('1.7');
   });
@@ -214,21 +218,7 @@ describe('Phase 2.2 — granular line spacing', () => {
   it('line spacing row is not rendered for a preset theme', async () => {
     renderPanel();
     await screen.findByText(LOCK_MESSAGE);
-    expect(screen.queryByLabelText('Line spacing slider')).toBeNull();
     expect(screen.queryByLabelText('Line spacing')).toBeNull();
-  });
-
-  it('slider pins 44px touch-target and pan-y classes (regression lock only)', async () => {
-    // Regression lock only (comment in ThemesPanel): jsdom cannot prove a
-    // finger drag moves the thumb. This pins the classes that make the
-    // thumb hittable and keep vertical scroll working.
-    renderPanel();
-    await enterCustomMode();
-    const slider = screen.getByLabelText('Line spacing slider') as HTMLInputElement;
-    expect(slider.className).toContain('min-h-[44px]');
-    expect(slider.className).toContain('h-11');
-    expect(slider.className).toContain('[touch-action:pan-y]');
-    expect(slider.className).toContain('[&::-webkit-slider-thumb]:h-7');
   });
 
   it('steps by exactly 0.1 without float drift', async () => {
@@ -248,16 +238,6 @@ describe('Phase 2.2 — granular line spacing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Decrease line spacing' }));
     expect(screen.getByText('Line spacing — 1.70')).toBeTruthy();
     expect(screen.getByLabelText('Line spacing sample').style.lineHeight).toBe('1.7');
-  });
-
-  it('exposes a 1.0–2.5 slider with 0.1 steps', async () => {
-    renderPanel();
-    await enterCustomMode();
-
-    const slider = screen.getByLabelText('Line spacing slider');
-    expect(Number(slider.getAttribute('min'))).toBe(1.0);
-    expect(Number(slider.getAttribute('max'))).toBe(2.5);
-    expect(Number(slider.getAttribute('step'))).toBe(0.1);
   });
 
   it('expands and collapses the full page preview', async () => {

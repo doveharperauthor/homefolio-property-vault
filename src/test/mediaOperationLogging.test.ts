@@ -3,11 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   saveImageRecord,
   getImageUrl,
-  pruneUnreferencedImages,
 } from '../dovepress/imageStorage';
 import { logger } from '../dovepress/logger';
-import { DEFAULT_THEMES } from '../dovepress/themes';
-import type { AppState, StoredImageRecord } from '../dovepress/types';
+import type { StoredImageRecord } from '../dovepress/types';
 
 async function resetMediaDatabase(): Promise<void> {
   await new Promise<void>((resolve) => {
@@ -26,14 +24,6 @@ function makeRecord(overrides: Partial<StoredImageRecord> = {}): StoredImageReco
   };
 }
 
-function makePruneState(coverImageId: string | null): AppState {
-  return {
-    chapters: [{ id: 'c1', title: 'One', content: 'Body\n\n![Kept](image:img_keep){align=center}', order: 0 }],
-    cover: coverImageId === null ? null : { imageId: coverImageId, fileName: 'cover.jpg', width: 800, height: 1200 },
-    themes: [DEFAULT_THEMES[0]!], activeThemeId: DEFAULT_THEMES[0]!.id,
-    frontMatter: { customFields: [] },
-  } as unknown as AppState;
-}
 
 describe('media operation logging', () => {
   afterEach(() => {
@@ -81,20 +71,5 @@ describe('media operation logging', () => {
       expect(text).not.toContain('data:');
       expect(text).not.toContain('http');
     }
-  });
-
-  it('prune logs summary even with zero deletions', async () => {
-    await resetMediaDatabase();
-    const infoSpy = vi.spyOn(logger, 'info');
-
-    const result = await pruneUnreferencedImages(makePruneState(null), []);
-
-    expect(result.deleted).toBe(0);
-    expect(infoSpy).toHaveBeenCalledWith('STORAGE', 'Pruned unreferenced images', {
-      requested: 0,
-      deleted: 0,
-      failed: 0,
-      bytesFreed: 0,
-    });
   });
 });

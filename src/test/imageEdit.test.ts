@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi } from 'vitest';
 import type React from 'react';
-import { replaceChapterImageToken } from '../dovepress/imageEdit';
+import { replaceChapterImageToken, removeChapterImageToken } from '../dovepress/imageEdit';
 import { saveImageRecord, getImageRecord } from '../dovepress/imageStorage';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 import type { AppState, StoredImageRecord } from '../dovepress/types';
@@ -178,5 +178,179 @@ describe('replaceChapterImageToken', () => {
     expect(ok).toBe(true);
     expect(await getImageRecord('img_old')).not.toBeNull();
     expect(await getImageRecord('img_new')).not.toBeNull();
+  });
+});
+
+describe('removeChapterImageToken (r19 item 5)', () => {
+  it('removes the token with no leftover empty line and dispatches UPDATE_CHAPTER + SET_RAW_TEXT', async () => {
+    await resetMediaDatabase();
+    const state = makeState([
+      { id: 'c1', title: 'One', content: `Before.\n\n${OLD_TOKEN_TEXT}\n\nAfter.`, order: 0 },
+    ]);
+    const dispatch = vi.fn() as unknown as React.Dispatch<AppAction>;
+
+    const ok = await removeChapterImageToken({
+      state,
+      dispatch,
+      chapterId: 'c1',
+      index: 0,
+      token: { imageId: 'img_old', altText: 'Alt', caption: 'Cap', alignment: 'center' },
+      oldImageId: 'img_old',
+    });
+
+    expect(ok).toBe(true);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    const updateCall = (dispatch as unknown as { mock: { calls: unknown[][] } }).mock.calls[0] as [
+      AppAction,
+    ];
+    expect(updateCall[0].type).toBe('UPDATE_CHAPTER');
+    const updatedContent = (updateCall[0] as { payload: { content: string } }).payload.content;
+    expect(updatedContent).toBe('Before.\n\nAfter.');
+    const rawCall = (dispatch as unknown as { mock: { calls: unknown[][] } }).mock.calls[1] as [
+      AppAction,
+    ];
+    expect(rawCall[0].type).toBe('SET_RAW_TEXT');
+    const rawText = (rawCall[0] as { payload: string }).payload;
+    expect(rawText).toContain('Before.');
+    expect(rawText).toContain('After.');
+    expect(rawText).not.toContain('img_old');
+  });
+
+  it('does not rewrite pre-existing long blank runs elsewhere in the chapter', async () => {
+    await resetMediaDatabase();
+    const state = makeState([
+      { id: 'c1', title: 'One', content: `Before.\n\n\n\n${OLD_TOKEN_TEXT}\n\nAfter.`, order: 0 },
+    ]);
+    const dispatch = vi.fn() as unknown as React.Dispatch<AppAction>;
+
+    const ok = await removeChapterImageToken({
+      state,
+      dispatch,
+      chapterId: 'c1',
+      index: 0,
+      token: { imageId: 'img_old', altText: 'Alt', caption: 'Cap', alignment: 'center' },
+      oldImageId: 'img_old',
+    });
+
+    expect(ok).toBe(true);
+    const updateCall = (dispatch as unknown as { mock: { calls: unknown[][] } }).mock.calls[0] as [
+      AppAction,
+    ];
+    const updatedContent = (updateCall[0] as { payload: { content: string } }).payload.content;
+    expect(updatedContent).toBe('Before.\n\n\n\n\n\nAfter.');
+    expect(updatedContent).not.toContain('img_old');
+  });
+
+  it('leaves all other content and tokens intact', async () => {
+    await resetMediaDatabase();
+    const otherToken = formatInlineImageToken({
+      imageId: 'img_keep',
+      altText: 'Keep',
+      caption: '',
+      alignment: 'left',
+    });
+    const state = makeState([
+      { id: 'c1', title: 'One', content: `Before.\n\n${OLD_TOKEN_TEXT}\n\nMiddle.\n\n${otherToken}\n\nAfter.`, order: 0 },
+    ]);
+    const dispatch = vi.fn() as unknown as React.Dispatch<AppAction>;
+
+    const ok = await removeChapterImageToken({
+      state,
+      dispatch,
+      chapterId: 'c1',
+      index: 0,
+      token: { imageId: 'img_old', altText: 'Alt', caption: 'Cap', alignment: 'center' },
+      oldImageId: 'img_old',
+    });
+
+    expect(ok).toBe(true);
+    const updateCall = (dispatch as unknown as { mock: { calls: unknown[][] } }).mock.calls[0] as [
+      AppAction,
+    ];
+    const updatedContent = (updateCall[0] as { payload: { content: string } }).payload.content;
+    expect(updatedContent).toBe(`Before.\n\nMiddle.\n\n${otherToken}\n\nAfter.`);
+  });
+
+  it('returns false and dispatches nothing on imageId mismatch', async () => {
+    await resetMediaDatabase();
+    const state = makeState([
+      { id: 'c1', title: 'One', content: `Before.\n\n${OLD_TOKEN_TEXT}\n\nAfter.`, order: 0 },
+    ]);
+    const dispatch = vi.fn() as unknown as React.Dispatch<AppAction>;
+
+    const ok = await removeChapterImageToken({
+      state,
+      dispatch,
+      chapterId: 'c1',
+      index: 0,
+      token: { imageId: 'img_wrong', altText: 'Alt', caption: 'Cap', alignment: 'center' },
+      oldImageId: 'img_wrong',
+    });
+
+    expect(ok).toBe(false);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('returns false and dispatches nothing when the chapter is missing', async () => {
+    await resetMediaDatabase();
+    const state = makeState([
+      { id: 'c1', title: 'One', content: `Before.\n\n${OLD_TOKEN_TEXT}\n\nAfter.`, order: 0 },
+    ]);
+    const dispatch = vi.fn() as unknown as React.Dispatch<AppAction>;
+
+    const ok = await removeChapterImageToken({
+      state,
+      dispatch,
+      chapterId: 'nope',
+      index: 0,
+      token: { imageId: 'img_old', altText: 'Alt', caption: 'Cap', alignment: 'center' },
+      oldImageId: 'img_old',
+    });
+
+    expect(ok).toBe(false);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('deletes old record when unreferenced', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_old' }));
+    const state = makeState([
+      { id: 'c1', title: 'One', content: `Before.\n\n${OLD_TOKEN_TEXT}\n\nAfter.`, order: 0 },
+    ]);
+    const dispatch = vi.fn() as unknown as React.Dispatch<AppAction>;
+
+    const ok = await removeChapterImageToken({
+      state,
+      dispatch,
+      chapterId: 'c1',
+      index: 0,
+      token: { imageId: 'img_old', altText: 'Alt', caption: 'Cap', alignment: 'center' },
+      oldImageId: 'img_old',
+    });
+
+    expect(ok).toBe(true);
+    expect(await getImageRecord('img_old')).toBeNull();
+  });
+
+  it('keeps old record when referenced elsewhere', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_old' }));
+    const state = makeState([
+      { id: 'c1', title: 'One', content: `Before.\n\n${OLD_TOKEN_TEXT}\n\nAfter.`, order: 0 },
+      { id: 'c2', title: 'Two', content: `More.\n\n${OLD_TOKEN_TEXT}`, order: 1 },
+    ]);
+    const dispatch = vi.fn() as unknown as React.Dispatch<AppAction>;
+
+    const ok = await removeChapterImageToken({
+      state,
+      dispatch,
+      chapterId: 'c1',
+      index: 0,
+      token: { imageId: 'img_old', altText: 'Alt', caption: 'Cap', alignment: 'center' },
+      oldImageId: 'img_old',
+    });
+
+    expect(ok).toBe(true);
+    expect(await getImageRecord('img_old')).not.toBeNull();
   });
 });

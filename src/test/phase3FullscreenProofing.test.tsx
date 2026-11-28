@@ -213,7 +213,7 @@ describe('Phase 3 — fullscreen proofing', () => {
     expect(overlay.className).toContain('bg-black');
 
     const exit = within(overlay).getByRole('button', { name: 'Exit fullscreen' });
-    expect(normalize(exit.textContent)).toContain('[✕ exit fullscreen (esc)]');
+    expect(normalize(exit.textContent)).toContain('[✕ exit fullscreen]');
 
     fireEvent.click(exit);
     expect(overlayEl()).toBeNull();
@@ -406,5 +406,94 @@ describe('Phase 3 — fullscreen proofing', () => {
     fireEvent.mouseDown(scaledFrame());
     expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
     expect(overlayEl()).not.toBeNull();
+  });
+
+  // ── r19 item 7: narrow-viewport proofing (David's phone, 393 CSS px wide).
+  // A green suite here proves STYLES only (jsdom has no layout); the real
+  // proof is David's device re-test. Each test restores the 1024x768 viewport.
+  function setViewport(width: number, height: number): void {
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width });
+    Object.defineProperty(window, 'innerHeight', { writable: true, configurable: true, value: height });
+    fireEvent(window, new Event('resize'));
+  }
+
+  function frameScale(): number {
+    const match = /scale\(([\d.]+)\)/.exec(scaledFrame().style.transform);
+    if (!match) throw new Error(`no scale in transform: ${scaledFrame().style.transform}`);
+    return Number(match[1]);
+  }
+
+  function frameWithMinHeight(minHeight: string): HTMLElement | null {
+    const candidates = scaledFrame().querySelectorAll<HTMLElement>('div');
+    return Array.from(candidates).find((el) => el.style.minHeight === minHeight) ?? null;
+  }
+
+  it('14. r19 7a+7c: at 393px the scaled frame anchors top-left and the exit button has no (ESC)', async () => {
+    setViewport(393, 852);
+    try {
+      await mountWorkspace();
+      const overlay = openFullscreen();
+      expect(scaledFrame().style.transformOrigin).toBe('top left');
+      const exit = within(overlay).getByRole('button', { name: 'Exit fullscreen' });
+      expect(exit.textContent).toBe('[✕ EXIT FULLSCREEN]');
+      expect(exit.getAttribute('aria-label')).toBe('Exit fullscreen');
+    } finally {
+      setViewport(1024, 768);
+    }
+  });
+
+  it('15. r19 7a: at 393px the fullscreen wrapper is the scaled width, not the full page width', async () => {
+    setViewport(393, 852);
+    try {
+      await mountWorkspace();
+      openFullscreen();
+      const scale = frameScale();
+      // Phone: previewWidth 390, availW 361 → scale ≈ 0.9256.
+      expect(scale).toBeCloseTo(361 / 390, 3);
+      const wrapper = scaledFrame().parentElement;
+      if (!wrapper) throw new Error('scaled frame has no wrapper');
+      expect(Number.parseFloat(wrapper.style.width)).toBeCloseTo(390 * scale, 0);
+      expect(Number.parseFloat(wrapper.style.height)).toBeCloseTo(800 * scale, 0);
+    } finally {
+      setViewport(1024, 768);
+    }
+  });
+
+  it('16. r19 7b: front-matter pages fill the page height at 393px (minHeight 800px)', async () => {
+    setViewport(393, 852);
+    try {
+      await mountWorkspace();
+      for (const label of ['Title page', 'Copyright page', 'Dedication']) {
+        selectPage(label);
+        openFullscreen();
+        expect(frameWithMinHeight('800px')).not.toBeNull();
+        fireEvent.click(within(requireOverlay()).getByRole('button', { name: 'Exit fullscreen' }));
+        expect(overlayEl()).toBeNull();
+      }
+    } finally {
+      setViewport(1024, 768);
+    }
+  });
+
+  it('17. r19 7b: half-title page fills the page height at 393px', async () => {
+    setViewport(393, 852);
+    try {
+      await mountWorkspace({
+        frontMatter: {
+          title: 'The Harbor Bells',
+          author: 'Mira Vale',
+          penName: 'M. Vale',
+          dedication: 'For the keepers of small lights.',
+          copyrightText: 'Copyright 2024 Mira Vale. All rights reserved.',
+          aboutAuthor: 'Mira Vale writes short books about the sea.',
+          includeHalfTitle: true,
+        },
+      } as Partial<AppState>);
+      selectPage('Half-title page');
+      openFullscreen();
+      expect(frameWithMinHeight('800px')).not.toBeNull();
+    } finally {
+      setViewport(1024, 768);
+    }
   });
 });

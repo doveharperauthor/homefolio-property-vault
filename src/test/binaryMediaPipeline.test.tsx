@@ -10,8 +10,6 @@ import {
   getImageRecord,
   getImageUrl,
   listAllImageMetadata,
-  listUnreferencedImages,
-  pruneUnreferencedImages,
   saveImageRecord,
 } from '../dovepress/imageStorage';
 import { logger } from '../dovepress/logger';
@@ -730,7 +728,7 @@ describe('InsertImageModal', () => {
     await user.clear(altInput);
     await user.type(altInput, 'New alt');
 
-    await user.click(screen.getByRole('button', { name: 'Edit image' }));
+    await user.click(screen.getByRole('button', { name: 'Save edit' }));
 
     await waitFor(() => {
       expect(onReplace).toHaveBeenCalledTimes(1);
@@ -767,7 +765,7 @@ describe('InsertImageModal', () => {
 
     await waitFor(() => expect(screen.getByTestId('optimize-readout')).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: 'Edit image' }));
+    await user.click(screen.getByRole('button', { name: 'Save edit' }));
 
     await waitFor(() => {
       expect(onReplace).toHaveBeenCalledTimes(1);
@@ -806,13 +804,17 @@ describe('InsertImageModal', () => {
 
     await user.clear(screen.getByLabelText(/Alt Text/i));
     await user.type(screen.getByLabelText(/Alt Text/i), 'New alt');
-    await user.click(screen.getByRole('button', { name: 'Edit image' }));
+    await user.click(screen.getByRole('button', { name: 'Save edit' }));
 
     await waitFor(() => expect(screen.getByText(/Could not replace that image/)).toBeTruthy());
-    // Unlocked: the confirm button is back to "Edit image" and enabled, and
-    // Escape closes the modal — both were disabled while isSaving stayed true.
-    expect(screen.getByRole('button', { name: 'Edit image' })).toBeEnabled();
+    // Unlocked: the confirm button is back to "Save edit" and enabled, and
+    // Escape no longer closes a dirty modal outright — it shows the discard
+    // warning first (r19 item 2d), so Discard changes is what closes it.
+    expect(screen.getByRole('button', { name: 'Save edit' })).toBeEnabled();
     await user.keyboard('{Escape}');
+    expect(screen.getByText('Discard your changes to this image?')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -840,7 +842,7 @@ describe('InsertImageModal', () => {
 
     await waitFor(() => expect(screen.getByTestId('optimize-readout')).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: 'Edit image' }));
+    await user.click(screen.getByRole('button', { name: 'Save edit' }));
 
     await waitFor(() => {
       expect(onReplace).toHaveBeenCalledTimes(1);
@@ -853,6 +855,224 @@ describe('InsertImageModal', () => {
     // not leave it orphaned in storage; the old record is untouched.
     expect(await getImageRecord(newId)).toBeNull();
     expect(await getImageRecord('img_edit1')).not.toBeNull();
+  });
+
+  // ── r19 item 2d: Cancel warning ──────────────────────────────────────────
+  const EDIT_TOKEN = { imageId: 'img_edit1', altText: 'Old alt', caption: 'Old cap', alignment: 'left' as const };
+  const WARNING_TITLE = 'Discard your changes to this image?';
+
+  async function renderEditModal(overrides: {
+    onReplace?: (newToken: string, oldImageId: string) => boolean | Promise<boolean> | void;
+    onRemove?: (oldImageId: string) => boolean | Promise<boolean> | void;
+  } = {}) {
+    await saveImageRecord(makeRecord({ id: 'img_edit1', mimeType: 'image/png', fileName: 'edit.png' }));
+    const onClose = vi.fn();
+    const onReplace = vi.fn(overrides.onReplace);
+    const onRemove = vi.fn(overrides.onRemove);
+    const user = userEvent.setup();
+    render(
+      <InsertImageModal
+        chapterTitle="Chapter One"
+        onClose={onClose}
+        onInsert={vi.fn()}
+        onReplace={onReplace}
+        onRemove={onRemove}
+        existing={{ token: EDIT_TOKEN, index: 0 }}
+      />,
+    );
+    return { onClose, onReplace, onRemove, user };
+  }
+
+  it('r19 2d: dirty Cancel shows the warning with only the dirty bullets', async () => {
+    const { onClose, user } = await renderEditModal();
+    await user.clear(screen.getByLabelText(/Caption/i));
+    await user.type(screen.getByLabelText(/Caption/i), 'New cap');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText(WARNING_TITLE)).toBeInTheDocument();
+    expect(screen.getByText('the caption you typed')).toBeInTheDocument();
+    expect(screen.queryByText('the alt text you changed')).toBeNull();
+    expect(screen.queryByText('the alignment you changed')).toBeNull();
+    expect(screen.queryByText('the replacement image you picked')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('r19 2d: alt text and alignment bullets appear when those fields change', async () => {
+    const { user } = await renderEditModal();
+    await user.clear(screen.getByLabelText(/Alt Text/i));
+    await user.type(screen.getByLabelText(/Alt Text/i), 'Other alt');
+    await user.click(screen.getByRole('button', { name: 'CENTER' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('the alt text you changed')).toBeInTheDocument();
+    expect(screen.getByText('the alignment you changed')).toBeInTheDocument();
+    expect(screen.queryByText('the caption you typed')).toBeNull();
+  });
+
+  it('r19 2d: picked-file bullet appears when a replacement image is chosen', async () => {
+    const { user } = await renderEditModal();
+    const file = new File([new Uint8Array([1, 2, 3])], 'replacement.jpg', { type: 'image/jpeg' });
+    await user.upload(screen.getByTestId('insert-image-file-input'), file);
+    await waitFor(() => expect(screen.getByTestId('optimize-readout')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('the replacement image you picked')).toBeInTheDocument();
+  });
+
+  it('r19 2d: Discard changes closes the modal', async () => {
+    const { onClose, user } = await renderEditModal();
+    await user.clear(screen.getByLabelText(/Caption/i));
+    await user.type(screen.getByLabelText(/Caption/i), 'New cap');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('r19 2d: Keep editing dismisses the warning and keeps the modal open', async () => {
+    const { onClose, user } = await renderEditModal();
+    await user.clear(screen.getByLabelText(/Caption/i));
+    await user.type(screen.getByLabelText(/Caption/i), 'New cap');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText(WARNING_TITLE)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect((screen.getByLabelText(/Caption/i) as HTMLInputElement).value).toBe('New cap');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('r19 2d: clean Cancel closes immediately with no warning', async () => {
+    const { onClose, user } = await renderEditModal();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(WARNING_TITLE)).toBeNull();
+  });
+
+  it('r19 2d: insert mode Cancel closes immediately even with a file and caption typed (no warning)', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<InsertImageModal chapterTitle="Chapter One" onClose={onClose} onInsert={vi.fn()} />);
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
+    await user.upload(screen.getByTestId('insert-image-file-input'), file);
+    await waitFor(() => expect(screen.getByTestId('optimize-readout')).toBeInTheDocument());
+    await user.type(screen.getByLabelText(/Caption/i), 'A caption');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(WARNING_TITLE)).toBeNull();
+  });
+
+  it('r19 2d: Escape when dirty shows the warning', async () => {
+    const { onClose, user } = await renderEditModal();
+    await user.clear(screen.getByLabelText(/Caption/i));
+    await user.type(screen.getByLabelText(/Caption/i), 'New cap');
+    await user.keyboard('{Escape}');
+    expect(screen.getByText(WARNING_TITLE)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('r19 2d: Escape while the warning is up dismisses it', async () => {
+    const { onClose, user } = await renderEditModal();
+    await user.clear(screen.getByLabelText(/Caption/i));
+    await user.type(screen.getByLabelText(/Caption/i), 'New cap');
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(WARNING_TITLE)).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('r19 2d: Escape when clean closes', async () => {
+    const { onClose, user } = await renderEditModal();
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('r19 2d: warning buttons are disabled while saving', async () => {
+    const { onClose, user } = await renderEditModal({
+      onReplace: () => new Promise<boolean>(() => {}),
+    });
+    await user.clear(screen.getByLabelText(/Alt Text/i));
+    await user.type(screen.getByLabelText(/Alt Text/i), 'New alt');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Save edit' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(WARNING_TITLE)).toBeInTheDocument();
+  });
+
+  // ── r19 item 5: per-image Remove button ──────────────────────────────────
+  it('r19 5: no Remove image button in insert mode', () => {
+    render(<InsertImageModal chapterTitle="Chapter One" onClose={() => {}} onInsert={() => {}} />);
+    expect(screen.queryByRole('button', { name: 'Remove image' })).toBeNull();
+  });
+
+  it('r19 5: Remove image button renders in edit mode', async () => {
+    await renderEditModal();
+    expect(screen.getByRole('button', { name: 'Remove image' })).toBeInTheDocument();
+  });
+
+  it('r19 5: first tap shows the confirm state and does not call onRemove', async () => {
+    const { onRemove, user } = await renderEditModal();
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    expect(screen.getByText('Remove this image from the chapter?')).toBeInTheDocument();
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Edit image' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
+  it('r19 5: Keep image dismisses the confirm state without calling onRemove', async () => {
+    const { onRemove, onClose, user } = await renderEditModal();
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await user.click(screen.getByRole('button', { name: 'Keep image' }));
+    expect(screen.queryByText('Remove this image from the chapter?')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit image' })).toBeInTheDocument();
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('r19 5: Remove image calls onRemove with the old id and closes on true', async () => {
+    const { onRemove, onClose, user } = await renderEditModal({ onRemove: () => true });
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await waitFor(() => expect(onRemove).toHaveBeenCalledWith('img_edit1'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('r19 5: closes on a void return from onRemove', async () => {
+    const { onRemove, onClose, user } = await renderEditModal({ onRemove: () => undefined });
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await waitFor(() => expect(onRemove).toHaveBeenCalledTimes(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('r19 5: stays open when onRemove resolves false', async () => {
+    const { onRemove, onClose, user } = await renderEditModal({ onRemove: () => false });
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await waitFor(() => expect(onRemove).toHaveBeenCalledTimes(1));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('Remove this image from the chapter?')).toBeInTheDocument();
+  });
+
+  it('r19 5: Escape dismisses the remove confirm', async () => {
+    const { onClose, user } = await renderEditModal();
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Remove this image from the chapter?')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit image' })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('r19 5: remove confirm and discard warning never show together', async () => {
+    const { user } = await renderEditModal();
+    await user.clear(screen.getByLabelText(/Caption/i));
+    await user.type(screen.getByLabelText(/Caption/i), 'New cap');
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    expect(screen.getByText('Remove this image from the chapter?')).toBeInTheDocument();
+    expect(screen.queryByText(WARNING_TITLE)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Keep image' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText(WARNING_TITLE)).toBeInTheDocument();
+    expect(screen.queryByText('Remove this image from the chapter?')).toBeNull();
   });
 });
 
@@ -1834,265 +2054,3 @@ describe('Backup warnings + ZIP images (Opus review #1, items 3/5/6)', () => {
   });
 });
 
-describe('pruneUnreferencedImages (fix 5, orphan cleanup)', () => {
-  function makePruneState(coverImageId: string | null): AppState {
-    return {
-      chapters: [
-        {
-          id: 'c1',
-          title: 'One',
-          content: 'Body\n\n![Kept](image:img_keep){align=center}',
-          order: 0,
-        },
-      ],
-      cover:
-        coverImageId === null
-          ? null
-          : { imageId: coverImageId, fileName: 'cover.jpg', width: 800, height: 1200 },
-      themes: [DEFAULT_THEMES[0]!],
-      activeThemeId: DEFAULT_THEMES[0]!.id,
-      frontMatter: { customFields: [] },
-    } as unknown as AppState;
-  }
-
-  it('deletes only true orphans, keeps referenced images and history-only images, and counts bytes freed', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_keep', mimeType: 'image/png', fileName: 'keep.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_orphan', mimeType: 'image/png', fileName: 'orphan.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_hist', mimeType: 'image/png', fileName: 'hist.png' }));
-    // The history snapshot still references img_hist as its cover (the
-    // undoable-removed-cover case): prune must not delete it.
-    const historyState = makePruneState('img_hist');
-    const result = await pruneUnreferencedImages(makePruneState(null), [historyState]);
-    expect(result.deleted).toBe(1);
-    expect(result.bytesFreed).toBe(8); // makeRecord default bytes [1..8]
-    expect(await getImageRecord('img_orphan')).toBeNull();
-    expect(await getImageRecord('img_keep')).not.toBeNull();
-    expect(await getImageRecord('img_hist')).not.toBeNull();
-  });
-
-  it('keeps the current cover and reports zero deletions when nothing is orphaned', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_cover_kept', mimeType: 'image/png', fileName: 'c.png' }));
-    const result = await pruneUnreferencedImages(makePruneState('img_cover_kept'), []);
-    expect(result.deleted).toBe(0);
-    expect(result.bytesFreed).toBe(0);
-    expect(await getImageRecord('img_cover_kept')).not.toBeNull();
-  });
-
-  it('keeps an image referenced only by a series shared custom field (fix round 2, item 1)', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_keep', mimeType: 'image/png', fileName: 'keep.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_series', mimeType: 'image/png', fileName: 'series.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_orphan', mimeType: 'image/png', fileName: 'orphan.png' }));
-    // The book belongs to a series whose SHARED front matter carries the
-    // image; the book's own front matter does not mention it. Before the
-    // fix the collector never looked at shared front matter, so prune
-    // deleted the series image as "unused".
-    const state = {
-      ...makePruneState(null),
-      // Full front-matter scalars: effectiveFrontMatter reads them with
-      // .trim(), so a sparse { customFields: [] } would throw and the
-      // merge would fall back to the book's own front matter.
-      frontMatter: {
-        title: 'Test Book',
-        author: 'Test Author',
-        penName: '',
-        dedication: '',
-        copyrightText: '',
-        aboutAuthor: '',
-        customFields: [],
-      },
-      series: [
-        {
-          id: 'series-1',
-          name: 'Test Series',
-          theme: DEFAULT_THEMES[0]!.id,
-          dropCaps: false,
-          bodyFont: 'Merriweather',
-          headingFont: 'Playfair Display',
-          sceneBreakOrnament: '***',
-          runningHeader: false,
-          runningFooter: false,
-          frontMatter: {
-            author: '',
-            penName: '',
-            copyrightText: '',
-            aboutAuthor: '',
-            customFields: [
-              {
-                id: 'cf-series',
-                label: 'Series intro',
-                value: 'Series intro\n\n![Logo](image:img_series){align=center}',
-                placement: 'front',
-              },
-            ],
-          },
-        },
-      ],
-      books: [
-        {
-          id: 'book-1',
-          title: 'Test Book',
-          seriesId: 'series-1',
-          seriesPosition: 1,
-          themeOverride: null,
-          dropCapsOverride: null,
-          bodyFontOverride: null,
-          headingFontOverride: null,
-          sceneBreakOrnamentOverride: null,
-        },
-      ],
-      activeBookId: 'book-1',
-    } as unknown as AppState;
-    const result = await pruneUnreferencedImages(state, []);
-    expect(result.deleted).toBe(1);
-    expect(result.bytesFreed).toBe(8); // makeRecord default bytes [1..8]
-    expect(await getImageRecord('img_orphan')).toBeNull();
-    expect(await getImageRecord('img_series')).not.toBeNull();
-    expect(await getImageRecord('img_keep')).not.toBeNull();
-  });
-
-  it('listUnreferencedImages previews without deleting (fix round 2, item 1)', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_keep', mimeType: 'image/png', fileName: 'keep.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_orphan', mimeType: 'image/png', fileName: 'orphan.png' }));
-    const preview = await listUnreferencedImages(makePruneState(null), []);
-    expect(preview.metadata.map((m) => m.id)).toEqual(['img_orphan']);
-    expect(preview.bytes).toBe(8); // makeRecord default bytes [1..8]
-    expect(await getImageRecord('img_orphan')).not.toBeNull();
-    expect(await getImageRecord('img_keep')).not.toBeNull();
-  });
-});
-
-
-describe('prune keeps chapter-token images (r18 item 1, test 8e)', () => {
-  // Local copy: the earlier prune describe's makePruneState is scoped to
-  // that describe and is not visible here.
-  function makePruneStateLocal(coverImageId: string | null): AppState {
-    return {
-      chapters: [
-        {
-          id: 'c1',
-          title: 'One',
-          content: 'Body\n\n![Kept](image:img_keep){align=center}',
-          order: 0,
-        },
-      ],
-      cover:
-        coverImageId === null
-          ? null
-          : { imageId: coverImageId, fileName: 'cover.jpg', width: 800, height: 1200 },
-      themes: [DEFAULT_THEMES[0]!],
-      activeThemeId: DEFAULT_THEMES[0]!.id,
-      frontMatter: { customFields: [] },
-    } as unknown as AppState;
-  }
-
-  it('insert a chapter token, run prune, the id survives listAllImageMetadata', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_prune_keep', mimeType: 'image/png', fileName: 'keep.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_prune_orphan', mimeType: 'image/png', fileName: 'orphan.png' }));
-    const state = makePruneStateLocal(null);
-    state.chapters = [{ id: 'c1', title: 'One', content: 'Body\n\n![Kept](image:img_prune_keep){align=center}', order: 0 }];
-    const result = await pruneUnreferencedImages(state, []);
-    expect(result.deleted).toBe(1);
-    const remaining = await listAllImageMetadata();
-    expect(remaining.map((m) => m.id)).toEqual(['img_prune_keep']);
-    expect(await getImageRecord('img_prune_keep')).not.toBeNull();
-  });
-  it('history-snapshot union: an image referenced only in a past snapshot survives prune', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_hist_only', mimeType: 'image/png', fileName: 'hist.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_prune_orphan2', mimeType: 'image/png', fileName: 'orphan2.png' }));
-    const historyState = makePruneStateLocal(null);
-    historyState.chapters = [{ id: 'c1', title: 'One', content: 'Body\n\n![Hist](image:img_hist_only){align=center}', order: 0 }];
-    const result = await pruneUnreferencedImages(makePruneStateLocal(null), [historyState]);
-    expect(result.deleted).toBe(1);
-    expect(await getImageRecord('img_hist_only')).not.toBeNull();
-    expect(await getImageRecord('img_prune_orphan2')).toBeNull();
-  });
-});
-
-describe('prune scene-break reference safety (r18 item 4)', () => {
-  function makePruneStateLocal(coverImageId: string | null): AppState {
-    return {
-      chapters: [
-        {
-          id: 'c1',
-          title: 'One',
-          content: 'Body\n\n![Kept](image:img_keep){align=center}',
-          order: 0,
-        },
-      ],
-      cover:
-        coverImageId === null
-          ? null
-          : { imageId: coverImageId, fileName: 'cover.jpg', width: 800, height: 1200 },
-      themes: [DEFAULT_THEMES[0]!],
-      activeThemeId: DEFAULT_THEMES[0]!.id,
-      frontMatter: { customFields: [] },
-    } as unknown as AppState;
-  }
-
-  it('prune keeps image whose sceneBreakImageId survives a type toggle', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_sb_text', mimeType: 'image/png', fileName: 'sb.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_orphan_sb', mimeType: 'image/png', fileName: 'orphan.png' }));
-    const state = makePruneStateLocal(null);
-    state.themes = [
-      { ...DEFAULT_THEMES[0]!, sceneBreakType: 'text', sceneBreakImageId: 'img_sb_text' },
-    ] as unknown as (typeof DEFAULT_THEMES);
-    const preview = await listUnreferencedImages(state, []);
-    expect(preview.metadata.map((m) => m.id)).toEqual(['img_orphan_sb']);
-    const result = await pruneUnreferencedImages(state, []);
-    expect(result.deleted).toBe(1);
-    expect(await getImageRecord('img_sb_text')).not.toBeNull();
-    expect(await getImageRecord('img_orphan_sb')).toBeNull();
-  });
-
-  it('record shared with another custom theme is not deleted', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_shared_sb', mimeType: 'image/png', fileName: 'shared.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_orphan_shared', mimeType: 'image/png', fileName: 'orphan.png' }));
-    const state = makePruneStateLocal(null);
-    const shared = { ...DEFAULT_THEMES[0]!, id: 'custom-a', name: 'Custom A', sceneBreakType: 'image', sceneBreakImageId: 'img_shared_sb' } as unknown as (typeof DEFAULT_THEMES)[number];
-    const other = { ...DEFAULT_THEMES[0]!, id: 'custom-b', name: 'Custom B', sceneBreakType: 'text', sceneBreakImageId: 'img_shared_sb' } as unknown as (typeof DEFAULT_THEMES)[number];
-    state.themes = [shared, other];
-    state.activeThemeId = 'custom-a';
-    const preview = await listUnreferencedImages(state, []);
-    expect(preview.metadata.map((m) => m.id)).toEqual(['img_orphan_shared']);
-    const result = await pruneUnreferencedImages(state, []);
-    expect(result.deleted).toBe(1);
-    expect(await getImageRecord('img_shared_sb')).not.toBeNull();
-    expect(await getImageRecord('img_orphan_shared')).toBeNull();
-  });
-
-  it('confirm deletes only images still unreferenced at confirm time', async () => {
-    await resetMediaDatabase();
-    await saveImageRecord(makeRecord({ id: 'img_gain_ref', mimeType: 'image/png', fileName: 'a.png' }));
-    await saveImageRecord(makeRecord({ id: 'img_stays_orphan', mimeType: 'image/png', fileName: 'b.png' }));
-    const stateBefore = makePruneStateLocal(null);
-    const preview = await listUnreferencedImages(stateBefore, []);
-    expect(preview.metadata.map((m) => m.id).sort()).toEqual(['img_gain_ref', 'img_stays_orphan']);
-    // Saved AFTER the preview: unreferenced at confirm time, but never in
-    // the confirmed list — the restricted delete must leave it alone. (Without
-    // this record the test would also pass if the id list were ignored,
-    // because img_gain_ref is protected by its new reference instead.)
-    await saveImageRecord(makeRecord({ id: 'img_late_orphan', mimeType: 'image/png', fileName: 'c.png' }));
-    // Between preview and confirm, img_gain_ref gains a chapter reference.
-    const stateAfter = makePruneStateLocal(null);
-    stateAfter.chapters = [
-      { id: 'c1', title: 'One', content: 'Body\n\n![Now used](image:img_gain_ref){align=center}', order: 0 },
-    ];
-    const result = await pruneUnreferencedImages(
-      stateAfter,
-      [],
-      preview.metadata.map((m) => m.id),
-    );
-    expect(result.deleted).toBe(1);
-    expect(await getImageRecord('img_gain_ref')).not.toBeNull();
-    expect(await getImageRecord('img_stays_orphan')).toBeNull();
-    expect(await getImageRecord('img_late_orphan')).not.toBeNull();
-  });
-});

@@ -178,8 +178,8 @@ describe('PreviewPanel renders an appended chapter image token (r18 item 1)', ()
     await openTab(/\bchapters\b/);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Chapters' })).toBeTruthy());
     await waitFor(() => expect(screen.getByRole('img')).toBeTruthy());
-    // Manuscript tab: the token string is present verbatim in the raw markdown textarea.
-    await openTab(/\bmanuscript\b/);
+    // Text Editor tab: the token string is present verbatim in the raw markdown textarea.
+    await openTab(/text editor/);
     await waitFor(() => expect(document.querySelector('textarea')).toBeTruthy());
     expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toContain(token);
     // Preview tab: the figure renders (jump to the chapter page first —
@@ -222,13 +222,13 @@ describe('PreviewPanel image edit (r18 item 2)', () => {
     const captionInput = screen.getByLabelText('Caption') as HTMLInputElement;
     expect(captionInput.value).toBe('The light');
     fireEvent.change(captionInput, { target: { value: 'The new light' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit image' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save edit' }));
     await waitFor(() => expect(screen.getByText('The new light')).toBeTruthy());
     expect(screen.getAllByRole('button', { name: /Edit image:/ })).toHaveLength(1);
 
-    // The edited token is in the serialized manuscript: switch to Manuscript
+    // The edited token is in the serialized manuscript: switch to Text Editor
     // and check the raw markdown textarea carries the new caption.
-    await openTab(/\bmanuscript\b/);
+    await openTab(/text editor/);
     await waitFor(() => expect(document.querySelector('textarea')).toBeTruthy());
     expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toContain('The new light');
     expect((document.querySelector('textarea') as HTMLTextAreaElement).value).not.toContain('\"The light\"');

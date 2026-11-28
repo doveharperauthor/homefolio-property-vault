@@ -133,7 +133,7 @@ describe('ChaptersPanel image edit (r18 item 2)', () => {
     const altInput = screen.getByLabelText('Alt Text') as HTMLInputElement;
     expect(altInput.value).toBe('Old alt');
     fireEvent.change(altInput, { target: { value: 'New alt' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit image' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save edit' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit image: New alt' })).toBeTruthy());
     expect(screen.getAllByRole('button', { name: /Edit image:/ })).toHaveLength(1);
     expect(await getImageRecord('img_thumb1')).not.toBeNull();
