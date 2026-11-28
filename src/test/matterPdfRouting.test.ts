@@ -164,4 +164,31 @@ describe('Matter-page PDF routing (fix round 2, item 2)', () => {
     expect(texts).toContain('A closing line');
     expect(doc.drawn.some((t) => t.text.includes('image:img_matter_mix'))).toBe(false);
   });
+
+  it('PDF: scene-break image is drawn only when type is image', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_scene_pdf', mimeType: 'image/png', fileName: 'scene.png' }));
+    const sceneContent = 'First para.\n\n***\n\nSecond para.';
+    const withImage = makeState();
+    withImage.chapters = [{ id: 'c1', title: 'One', content: sceneContent, order: 0, includeInToc: true }];
+    withImage.themes = [{ ...DEFAULT_THEMES[0]!, sceneBreakType: 'image', sceneBreakImageId: 'img_scene_pdf' }];
+    withImage.activeThemeId = withImage.themes[0]!.id;
+    const resultImage = await buildPdf(withImage, '6x9');
+    expect(resultImage.warnings).toHaveLength(0);
+    const docImage = renderDoc();
+    expect(docImage.calls.addImage).toHaveLength(1);
+    expect(docImage.calls.addImage[0]!.format).toBe('PNG');
+    expect(String(docImage.calls.addImage[0]!.data)).toContain('data:image/png;base64');
+
+    resetRecordingDocs();
+    const withText = makeState();
+    withText.chapters = [{ id: 'c1', title: 'One', content: sceneContent, order: 0, includeInToc: true }];
+    withText.themes = [{ ...DEFAULT_THEMES[0]!, sceneBreakType: 'text' }];
+    withText.activeThemeId = withText.themes[0]!.id;
+    const resultText = await buildPdf(withText, '6x9');
+    expect(resultText.warnings).toHaveLength(0);
+    const docText = renderDoc();
+    expect(docText.calls.addImage).toHaveLength(0);
+    expect(docText.drawn.map((t) => t.text)).toContain('* * *');
+  });
 });

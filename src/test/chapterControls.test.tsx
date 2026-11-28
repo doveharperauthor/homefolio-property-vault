@@ -1,5 +1,8 @@
+import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { saveImageRecord, getImageRecord } from '../dovepress/imageStorage';
+import type { StoredImageRecord } from '../dovepress/types';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import JSZip from 'jszip';
@@ -76,6 +79,68 @@ function renderPanel() {
     </AppProvider>
   );
 }
+
+describe('ChaptersPanel image edit (r18 item 2)', () => {
+  async function resetMediaDatabase(): Promise<void> {
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase('dovepress_media');
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
+  }
+
+  function makeRecord(overrides: Partial<StoredImageRecord> = {}): StoredImageRecord {
+    const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    return {
+      id: 'img-1',
+      fileName: 'photo.jpg',
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      byteLength: bytes.byteLength,
+      aspectRatio: 800 / 600,
+      addedAt: Date.now(),
+      data: bytes.buffer,
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
+
+  it('tapping thumbnail opens edit modal and replaces token in place', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_thumb1', mimeType: 'image/png', fileName: 't1.png' }));
+    seed([
+      {
+        id: 'c1',
+        title: 'Chapter One',
+        content: 'Body text.\n\n![Old alt](image:img_thumb1 "Old cap"){align=center}',
+        order: 0,
+      },
+    ]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit image: Old alt' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit image: Old alt' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Edit image' })).toBeTruthy());
+    const altInput = screen.getByLabelText('Alt Text') as HTMLInputElement;
+    expect(altInput.value).toBe('Old alt');
+    fireEvent.change(altInput, { target: { value: 'New alt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit image' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit image: New alt' })).toBeTruthy());
+    expect(screen.getAllByRole('button', { name: /Edit image:/ })).toHaveLength(1);
+    expect(await getImageRecord('img_thumb1')).not.toBeNull();
+    cleanup();
+    localStorage.clear();
+  });
+});
 
 function renderedTitles(): string[] {
   return screen

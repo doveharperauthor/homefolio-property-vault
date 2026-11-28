@@ -390,6 +390,59 @@ describe('DovePress iOS bridge — dual environment behaviour', () => {
     }
   }, 20000)
 
+  it('mirror: mirrors every entry emitted within one wrapped call, in order', async () => {
+    setNative(true);
+    vi.resetModules();
+    const { initMobileLogger } = await import('../dovepress/mobileLogger');
+    const { logger } = await import('../dovepress/logger');
+    await initMobileLogger();
+    bridge.writeFile.mockClear();
+
+    logger.info('APP', 'mirror first entry');
+    logger.warn('APP', 'mirror second entry');
+
+    const containsBothInOrder = (data: unknown): boolean => {
+      const text = payloadReadings(data as never).join('\n');
+      return (
+        text.includes('mirror first entry') &&
+        text.includes('mirror second entry') &&
+        text.indexOf('mirror first entry') < text.indexOf('mirror second entry')
+      );
+    };
+    await until(() => writeArgs().some((args) => containsBothInOrder(args.data)), 20000);
+
+    const write = writeArgs().find((args) => containsBothInOrder(args.data));
+    expect(write).toBeTruthy();
+    const text = payloadReadings(write!.data as never).join('\n');
+    expect(text.indexOf('mirror first entry')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('mirror first entry')).toBeLessThan(text.indexOf('mirror second entry'));
+  }, 20000);
+
+  it('mirror: mirrors rapid consecutive calls', async () => {
+    setNative(true);
+    vi.resetModules();
+    const { initMobileLogger } = await import('../dovepress/mobileLogger');
+    const { logger } = await import('../dovepress/logger');
+    await initMobileLogger();
+    bridge.writeFile.mockClear();
+
+    for (let n = 0; n < 5; n++) logger.info('APP', `mirror rapid ${n}`);
+
+    const containsAll = (data: unknown): boolean => {
+      const text = payloadReadings(data as never).join('\n');
+      return [0, 1, 2, 3, 4].every((n) => text.includes(`mirror rapid ${n}`));
+    };
+    await until(() => writeArgs().some((args) => containsAll(args.data)), 20000);
+
+    const write = writeArgs().find((args) => containsAll(args.data));
+    expect(write).toBeTruthy();
+    const text = payloadReadings(write!.data as never).join('\n');
+    const indices = [0, 1, 2, 3, 4].map((n) => text.indexOf(`mirror rapid ${n}`));
+    for (let i = 1; i < indices.length; i++) {
+      expect(indices[i]).toBeGreaterThan(indices[i - 1]!);
+    }
+  }, 20000);
+
   it('error boundary: [EXPORT DIAGNOSTIC LOGS] is rendered and really downloads on web', async () => {
     setNative(false)
     vi.spyOn(console, 'error').mockImplementation(() => {})

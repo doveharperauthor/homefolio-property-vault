@@ -232,17 +232,30 @@ describe('Phase 3 — fullscreen proofing', () => {
     expect(overlayEl()).toBeNull();
   });
 
-  it('3. top bar carries all five devices + both view toggles and drives the shared device state', async () => {
+  it('3. top bar hides device and view controls; the options sheet carries them and drives the shared device state', async () => {
     await mountWorkspace();
     const overlay = openFullscreen();
 
-    for (const label of ['Phone', 'Tablet', 'Kindle', 'Print 6x9', 'Print 5.5x8.5']) {
-      expect(within(overlay).getByRole('button', { name: label })).toBeTruthy();
+    for (const label of ['Phone', 'Tablet', 'Kindle', 'Print 6x9', 'Print 5.5x8.5', 'Book spread', 'Single scroll']) {
+      expect(within(overlay).queryByRole('button', { name: label })).toBeNull();
     }
-    expect(within(overlay).getByRole('button', { name: 'Book spread' })).toBeTruthy();
-    expect(within(overlay).getByRole('button', { name: 'Single scroll' })).toBeTruthy();
+    expect(within(overlay).getByRole('button', { name: 'Proofing options' })).toBeTruthy();
+    expect(within(overlay).getByRole('button', { name: 'Previous' })).toBeTruthy();
+    expect(within(overlay).getByRole('button', { name: 'Next' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
 
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Print 5.5x8.5' }));
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
+    const sheet = screen.getByRole('dialog', { name: 'Proofing options' });
+    expect(sheet.id).toBe('proof-options-panel');
+    for (const label of ['Phone', 'Tablet', 'Kindle', 'Print 6x9', 'Print 5.5x8.5']) {
+      expect(within(sheet).getByRole('button', { name: label })).toBeTruthy();
+    }
+    expect(within(sheet).getByRole('button', { name: 'Book spread' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Single scroll' })).toBeTruthy();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Print 5.5x8.5' }));
+    // Device selections leave the sheet open (compare devices back to back).
+    expect(screen.getByRole('dialog', { name: 'Proofing options' })).toBeTruthy();
     fireEvent.click(within(overlay).getByRole('button', { name: 'Exit fullscreen' }));
 
     expect(overlayEl()).toBeNull();
@@ -294,8 +307,10 @@ describe('Phase 3 — fullscreen proofing', () => {
     const overlay = openFullscreen();
     expect(scaledFrame().style.transform).toMatch(/scale\(0\.\d+\)/);
 
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Phone' }));
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Single scroll' }));
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
+    const sheet = screen.getByRole('dialog', { name: 'Proofing options' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Phone' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Single scroll' }));
 
     const transform = scaledFrame().style.transform;
     expect(transform === 'scale(1)' || transform === '').toBe(true);
@@ -317,5 +332,79 @@ describe('Phase 3 — fullscreen proofing', () => {
     selectPage(CH2_TITLE);
     expect(bodyText()).toContain(CH2_TEXT);
     expect(overlayEl()).toBeNull();
+  });
+
+  it('8. options button reveals the sheet and toggles it closed', async () => {
+    await mountWorkspace();
+    const overlay = openFullscreen();
+    const options = within(overlay).getByRole('button', { name: 'Proofing options' });
+    expect(options.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(options);
+    expect(options.getAttribute('aria-expanded')).toBe('true');
+    const sheet = screen.getByRole('dialog', { name: 'Proofing options' });
+    expect(within(sheet).getByRole('combobox')).toBeTruthy();
+    fireEvent.click(options);
+    expect(options.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
+    expect(overlayEl()).not.toBeNull();
+  });
+
+  it('9. Escape closes the sheet before exiting fullscreen', async () => {
+    await mountWorkspace();
+    const overlay = openFullscreen();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
+    expect(screen.getByRole('dialog', { name: 'Proofing options' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
+    expect(overlayEl()).not.toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(overlayEl()).toBeNull();
+  });
+
+  it('10. leaving fullscreen closes the sheet', async () => {
+    await mountWorkspace();
+    let overlay = openFullscreen();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
+    expect(screen.getByRole('dialog', { name: 'Proofing options' })).toBeTruthy();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Exit fullscreen' }));
+    expect(overlayEl()).toBeNull();
+    overlay = openFullscreen();
+    expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
+    expect(within(overlay).getByRole('button', { name: 'Proofing options' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('11. focus moves to the first device button on open and returns to the options button on close', async () => {
+    await mountWorkspace();
+    const overlay = openFullscreen();
+    const options = within(overlay).getByRole('button', { name: 'Proofing options' });
+    fireEvent.click(options);
+    expect(document.activeElement).toBe(within(screen.getByRole('dialog', { name: 'Proofing options' })).getByRole('button', { name: 'Phone' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
+    expect(document.activeElement).toBe(options);
+  });
+
+  it('12. page-select change in the sheet jumps the page and closes the sheet', async () => {
+    await mountWorkspace({ deviceMode: 'kindle', viewMode: 'scroll' });
+    selectPage(CH1_TITLE);
+    const overlay = openFullscreen();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
+    const sheet = screen.getByRole('dialog', { name: 'Proofing options' });
+    const select = within(sheet).getByRole('combobox') as HTMLSelectElement;
+    const option = Array.from(select.options).find((o) => normalize(o.textContent) === normalize(CH2_TITLE));
+    if (!option) throw new Error('page option not found in sheet');
+    fireEvent.change(select, { target: { value: option.value } });
+    expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
+    expect(bodyText()).toContain(CH2_TEXT);
+  });
+
+  it('13. tap outside the sheet closes it', async () => {
+    await mountWorkspace();
+    const overlay = openFullscreen();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
+    expect(screen.getByRole('dialog', { name: 'Proofing options' })).toBeTruthy();
+    fireEvent.mouseDown(scaledFrame());
+    expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
+    expect(overlayEl()).not.toBeNull();
   });
 });

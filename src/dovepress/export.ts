@@ -469,6 +469,8 @@ function visualTocXhtml(title: string, entries: TocEntry[]): string {
 }
 
 export async function buildEpub(rawState: AppState, warnings?: string[]): Promise<Blob> {
+  const epubStartedAt = Date.now();
+  try {
   const state = withEffectiveFrontMatter(rawState);
   const matter = orderedMatter(state.frontMatter);
   const series = seriesPage(state);
@@ -657,6 +659,7 @@ export async function buildEpub(rawState: AppState, warnings?: string[]): Promis
   ) {
     if (!referencedImageIds.has(theme.sceneBreakImageId)) referencedImageIds.set(theme.sceneBreakImageId, true);
   }
+  logger.info('EPUB', 'EPUB export started', { chapterCount: chapters.length, imageCount: referencedImageIds.size });
 
   const imageHrefs = new Map<string, string | null>();
   const harvestedImages = new Map<string, { href: string; data: ArrayBuffer }>();
@@ -667,6 +670,7 @@ export async function buildEpub(rawState: AppState, warnings?: string[]): Promis
       warnings?.push(
         'Image "' + id + '" could not be found, so a placeholder was drawn in its place.',
       );
+      logger.warn('EPUB', 'Image missing; exported alt-text placeholder', { imageId: id, chapterIndex: chapters.findIndex((ch) => extractInlineImageTokens(ch.content).some((t) => t.imageId === id)) });
       continue;
     }
     const ext = IMAGE_EXT_BY_MIME[record.mimeType];
@@ -820,7 +824,18 @@ export async function buildEpub(rawState: AppState, warnings?: string[]): Promis
     oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme, i, imageHrefs));
   });
 
-  return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
+  const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
+  logger.info('EPUB', 'EPUB export completed', {
+    imagesEmbedded: harvestedImages.size,
+    imagesMissing: [...imageHrefs.values()].filter((h) => h === null).length,
+    bytes: blob.size,
+    durationMs: Date.now() - epubStartedAt,
+  });
+  return blob;
+  } catch (err) {
+    logger.error('EPUB', 'EPUB export failed', err instanceof Error ? err : new Error(String(err)), { stage: 'build' });
+    throw err;
+  }
 }
 
 function matterXhtml(p: MatterPage, images: Map<string, string | null> = new Map()): string {
@@ -1854,6 +1869,8 @@ export async function buildPdf(
   rawState: AppState,
   trim: TrimSize,
 ): Promise<PdfResult> {
+  const pdfStartedAt = Date.now();
+  try {
   const state = withEffectiveFrontMatter(rawState);
   const matter = orderedMatter(state.frontMatter);
   const theme = normalizeTheme(activeTheme(state));
@@ -2297,7 +2314,12 @@ export async function buildPdf(
   // (We do this by re-executing the same code path via a shared helper.)
   const result = await renderFullPdf(doc2, state, theme, trim, pageMap, bodyFont, headFont, warnings, resolvedImages);
   void doc;
+  logger.info('PDF', 'PDF export completed', { pageCount: result.pageCount, bytes: result.blob.size, durationMs: Date.now() - pdfStartedAt });
   return result;
+  } catch (err) {
+    logger.error('PDF', 'PDF export failed', err instanceof Error ? err : new Error(String(err)), { stage: 'build' });
+    throw err;
+  }
 }
 
 async function renderFullPdf(

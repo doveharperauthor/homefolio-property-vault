@@ -14,6 +14,7 @@ import {
   pruneUnreferencedImages,
   saveImageRecord,
 } from '../dovepress/imageStorage';
+import { logger } from '../dovepress/logger';
 import {
   chooseEncodingFormat,
   computeScaledDimensions,
@@ -50,6 +51,7 @@ import {
   appendImageTokenToChapter,
 } from '../dovepress/markdownInline';
 import InsertImageModal from '../dovepress/components/InsertImageModal';
+import * as imageStorage from '../dovepress/imageStorage';
 import type { AppState, CoverImage, StoredImageRecord } from '../dovepress/types';
 
 /** Deletes the real fake-indexeddb database between tests so records don't leak across tests. */
@@ -113,6 +115,36 @@ describe('imageStorage', () => {
     expect(first).not.toBeNull();
     expect(first).toMatch(/^blob:/);
     expect(second).toBe(first);
+  });
+
+  it('concurrent getImageUrl calls for one id share one object URL', async () => {
+    const record = makeRecord({ id: 'img-race' });
+    await saveImageRecord(record);
+    const createSpy = vi.spyOn(URL, 'createObjectURL');
+    const [first, second] = await Promise.all([
+      getImageUrl(record.id),
+      getImageUrl(record.id),
+    ]);
+    expect(first).not.toBeNull();
+    expect(first).toMatch(/^blob:/);
+    expect(second).toBe(first);
+    // Without in-flight dedup the second caller would create a second URL
+    // that nothing ever revokes (the registry keeps only the last one).
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    createSpy.mockRestore();
+  });
+
+  it('a missing-image warn fires again after the record returns and goes missing', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn');
+    expect(await getImageUrl('img-ghost')).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith('MEDIA', 'Image record not found', { imageId: 'img-ghost' });
+    warnSpy.mockClear();
+    await saveImageRecord(makeRecord({ id: 'img-ghost' }));
+    expect(await getImageUrl('img-ghost')).not.toBeNull();
+    await deleteImageRecord('img-ghost');
+    expect(await getImageUrl('img-ghost')).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith('MEDIA', 'Image record not found', { imageId: 'img-ghost' });
+    warnSpy.mockRestore();
   });
 
   it('getImageUrl returns null when the record is absent', async () => {
@@ -665,6 +697,162 @@ describe('InsertImageModal', () => {
     const stored = await getImageRecord(id);
     expect(stored).not.toBeNull();
     expect(stored!.fileName).toBe('photo.jpg');
+  });
+
+  it('edit mode pre-fills and keeps imageId for metadata-only change', async () => {
+    await saveImageRecord(makeRecord({ id: 'img_edit1', mimeType: 'image/png', fileName: 'edit.png' }));
+    const saveSpy = vi.spyOn(imageStorage, 'saveImageRecord');
+    const onInsert = vi.fn();
+    const onReplace = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <InsertImageModal
+        chapterTitle="Chapter One"
+        onClose={() => {}}
+        onInsert={onInsert}
+        onReplace={onReplace}
+        existing={{
+          token: { imageId: 'img_edit1', altText: 'Old alt', caption: 'Old cap', alignment: 'left' },
+          index: 0,
+        }}
+      />,
+    );
+
+    const altInput = screen.getByLabelText(/Alt Text/i) as HTMLInputElement;
+    const captionInput = screen.getByLabelText(/Caption/i) as HTMLInputElement;
+    expect(altInput.value).toBe('Old alt');
+    expect(captionInput.value).toBe('Old cap');
+    expect(screen.getByRole('button', { name: 'LEFT' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => {
+      expect(screen.getByRole('img')).toBeInTheDocument();
+    });
+
+    await user.clear(altInput);
+    await user.type(altInput, 'New alt');
+
+    await user.click(screen.getByRole('button', { name: 'Edit image' }));
+
+    await waitFor(() => {
+      expect(onReplace).toHaveBeenCalledTimes(1);
+    });
+    const [newToken, oldImageId] = onReplace.mock.calls[0]!;
+    expect(newToken).toMatch(/^!\[New alt\]\(image:img_edit1 "Old cap"\)\{align=left\}$/);
+    expect(oldImageId).toBe('img_edit1');
+    expect(saveSpy).not.toHaveBeenCalled();
+    const stillThere = await getImageRecord('img_edit1');
+    expect(stillThere).not.toBeNull();
+  });
+
+  it('edit mode with new file saves new record and returns new id', async () => {
+    await saveImageRecord(makeRecord({ id: 'img_edit1', mimeType: 'image/png', fileName: 'edit.png' }));
+    const onInsert = vi.fn();
+    const onReplace = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <InsertImageModal
+        chapterTitle="Chapter One"
+        onClose={() => {}}
+        onInsert={onInsert}
+        onReplace={onReplace}
+        existing={{
+          token: { imageId: 'img_edit1', altText: 'Old alt', alignment: 'center' },
+          index: 0,
+        }}
+      />,
+    );
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'replacement.jpg', { type: 'image/jpeg' });
+    const fileInput = screen.getByTestId('insert-image-file-input') as HTMLInputElement;
+    await user.upload(fileInput, file);
+
+    await waitFor(() => expect(screen.getByTestId('optimize-readout')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Edit image' }));
+
+    await waitFor(() => {
+      expect(onReplace).toHaveBeenCalledTimes(1);
+    });
+    const [newToken, oldImageId] = onReplace.mock.calls[0]!;
+    expect(oldImageId).toBe('img_edit1');
+    const newId = newToken.match(/image:(img_[A-Za-z0-9_]+)/)![1]!;
+    expect(newId).not.toBe('img_edit1');
+
+    const newRecord = await getImageRecord(newId);
+    expect(newRecord).not.toBeNull();
+    expect(newRecord!.fileName).toBe('replacement.jpg');
+
+    const oldRecord = await getImageRecord('img_edit1');
+    expect(oldRecord).not.toBeNull();
+  });
+
+  it('edit mode replace failure unlocks the modal instead of sticking on Saving…', async () => {
+    await saveImageRecord(makeRecord({ id: 'img_edit1', mimeType: 'image/png', fileName: 'edit.png' }));
+    const onInsert = vi.fn();
+    const onReplace = vi.fn().mockResolvedValue(false);
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <InsertImageModal
+        chapterTitle="Chapter One"
+        onClose={onClose}
+        onInsert={onInsert}
+        onReplace={onReplace}
+        existing={{
+          token: { imageId: 'img_edit1', altText: 'Old alt', caption: 'Old cap', alignment: 'left' as const },
+          index: 0,
+        }}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText(/Alt Text/i));
+    await user.type(screen.getByLabelText(/Alt Text/i), 'New alt');
+    await user.click(screen.getByRole('button', { name: 'Edit image' }));
+
+    await waitFor(() => expect(screen.getByText(/Could not replace that image/)).toBeTruthy());
+    // Unlocked: the confirm button is back to "Edit image" and enabled, and
+    // Escape closes the modal — both were disabled while isSaving stayed true.
+    expect(screen.getByRole('button', { name: 'Edit image' })).toBeEnabled();
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('edit mode with new file deletes the new record when replace fails', async () => {
+    await saveImageRecord(makeRecord({ id: 'img_edit1', mimeType: 'image/png', fileName: 'edit.png' }));
+    const onInsert = vi.fn();
+    const onReplace = vi.fn().mockResolvedValue(false);
+    const user = userEvent.setup();
+    render(
+      <InsertImageModal
+        chapterTitle="Chapter One"
+        onClose={() => {}}
+        onInsert={onInsert}
+        onReplace={onReplace}
+        existing={{
+          token: { imageId: 'img_edit1', altText: 'Old alt', caption: 'Old cap', alignment: 'left' as const },
+          index: 0,
+        }}
+      />,
+    );
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'replacement.jpg', { type: 'image/jpeg' });
+    const fileInput = screen.getByTestId('insert-image-file-input') as HTMLInputElement;
+    await user.upload(fileInput, file);
+
+    await waitFor(() => expect(screen.getByTestId('optimize-readout')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Edit image' }));
+
+    await waitFor(() => {
+      expect(onReplace).toHaveBeenCalledTimes(1);
+    });
+    const [newToken] = onReplace.mock.calls[0]!;
+    const newId = (newToken as string).match(/image:(img_[A-Za-z0-9_]+)/)![1]!;
+    expect(newId).not.toBe('img_edit1');
+    await waitFor(() => expect(screen.getByText(/Could not replace that image/)).toBeTruthy());
+    // The new record is referenced by nothing, so the failed replace must
+    // not leave it orphaned in storage; the old record is untouched.
+    expect(await getImageRecord(newId)).toBeNull();
+    expect(await getImageRecord('img_edit1')).not.toBeNull();
   });
 });
 
@@ -1774,5 +1962,137 @@ describe('pruneUnreferencedImages (fix 5, orphan cleanup)', () => {
     expect(preview.bytes).toBe(8); // makeRecord default bytes [1..8]
     expect(await getImageRecord('img_orphan')).not.toBeNull();
     expect(await getImageRecord('img_keep')).not.toBeNull();
+  });
+});
+
+
+describe('prune keeps chapter-token images (r18 item 1, test 8e)', () => {
+  // Local copy: the earlier prune describe's makePruneState is scoped to
+  // that describe and is not visible here.
+  function makePruneStateLocal(coverImageId: string | null): AppState {
+    return {
+      chapters: [
+        {
+          id: 'c1',
+          title: 'One',
+          content: 'Body\n\n![Kept](image:img_keep){align=center}',
+          order: 0,
+        },
+      ],
+      cover:
+        coverImageId === null
+          ? null
+          : { imageId: coverImageId, fileName: 'cover.jpg', width: 800, height: 1200 },
+      themes: [DEFAULT_THEMES[0]!],
+      activeThemeId: DEFAULT_THEMES[0]!.id,
+      frontMatter: { customFields: [] },
+    } as unknown as AppState;
+  }
+
+  it('insert a chapter token, run prune, the id survives listAllImageMetadata', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_prune_keep', mimeType: 'image/png', fileName: 'keep.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_prune_orphan', mimeType: 'image/png', fileName: 'orphan.png' }));
+    const state = makePruneStateLocal(null);
+    state.chapters = [{ id: 'c1', title: 'One', content: 'Body\n\n![Kept](image:img_prune_keep){align=center}', order: 0 }];
+    const result = await pruneUnreferencedImages(state, []);
+    expect(result.deleted).toBe(1);
+    const remaining = await listAllImageMetadata();
+    expect(remaining.map((m) => m.id)).toEqual(['img_prune_keep']);
+    expect(await getImageRecord('img_prune_keep')).not.toBeNull();
+  });
+  it('history-snapshot union: an image referenced only in a past snapshot survives prune', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_hist_only', mimeType: 'image/png', fileName: 'hist.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_prune_orphan2', mimeType: 'image/png', fileName: 'orphan2.png' }));
+    const historyState = makePruneStateLocal(null);
+    historyState.chapters = [{ id: 'c1', title: 'One', content: 'Body\n\n![Hist](image:img_hist_only){align=center}', order: 0 }];
+    const result = await pruneUnreferencedImages(makePruneStateLocal(null), [historyState]);
+    expect(result.deleted).toBe(1);
+    expect(await getImageRecord('img_hist_only')).not.toBeNull();
+    expect(await getImageRecord('img_prune_orphan2')).toBeNull();
+  });
+});
+
+describe('prune scene-break reference safety (r18 item 4)', () => {
+  function makePruneStateLocal(coverImageId: string | null): AppState {
+    return {
+      chapters: [
+        {
+          id: 'c1',
+          title: 'One',
+          content: 'Body\n\n![Kept](image:img_keep){align=center}',
+          order: 0,
+        },
+      ],
+      cover:
+        coverImageId === null
+          ? null
+          : { imageId: coverImageId, fileName: 'cover.jpg', width: 800, height: 1200 },
+      themes: [DEFAULT_THEMES[0]!],
+      activeThemeId: DEFAULT_THEMES[0]!.id,
+      frontMatter: { customFields: [] },
+    } as unknown as AppState;
+  }
+
+  it('prune keeps image whose sceneBreakImageId survives a type toggle', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_sb_text', mimeType: 'image/png', fileName: 'sb.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_orphan_sb', mimeType: 'image/png', fileName: 'orphan.png' }));
+    const state = makePruneStateLocal(null);
+    state.themes = [
+      { ...DEFAULT_THEMES[0]!, sceneBreakType: 'text', sceneBreakImageId: 'img_sb_text' },
+    ] as unknown as (typeof DEFAULT_THEMES);
+    const preview = await listUnreferencedImages(state, []);
+    expect(preview.metadata.map((m) => m.id)).toEqual(['img_orphan_sb']);
+    const result = await pruneUnreferencedImages(state, []);
+    expect(result.deleted).toBe(1);
+    expect(await getImageRecord('img_sb_text')).not.toBeNull();
+    expect(await getImageRecord('img_orphan_sb')).toBeNull();
+  });
+
+  it('record shared with another custom theme is not deleted', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_shared_sb', mimeType: 'image/png', fileName: 'shared.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_orphan_shared', mimeType: 'image/png', fileName: 'orphan.png' }));
+    const state = makePruneStateLocal(null);
+    const shared = { ...DEFAULT_THEMES[0]!, id: 'custom-a', name: 'Custom A', sceneBreakType: 'image', sceneBreakImageId: 'img_shared_sb' } as unknown as (typeof DEFAULT_THEMES)[number];
+    const other = { ...DEFAULT_THEMES[0]!, id: 'custom-b', name: 'Custom B', sceneBreakType: 'text', sceneBreakImageId: 'img_shared_sb' } as unknown as (typeof DEFAULT_THEMES)[number];
+    state.themes = [shared, other];
+    state.activeThemeId = 'custom-a';
+    const preview = await listUnreferencedImages(state, []);
+    expect(preview.metadata.map((m) => m.id)).toEqual(['img_orphan_shared']);
+    const result = await pruneUnreferencedImages(state, []);
+    expect(result.deleted).toBe(1);
+    expect(await getImageRecord('img_shared_sb')).not.toBeNull();
+    expect(await getImageRecord('img_orphan_shared')).toBeNull();
+  });
+
+  it('confirm deletes only images still unreferenced at confirm time', async () => {
+    await resetMediaDatabase();
+    await saveImageRecord(makeRecord({ id: 'img_gain_ref', mimeType: 'image/png', fileName: 'a.png' }));
+    await saveImageRecord(makeRecord({ id: 'img_stays_orphan', mimeType: 'image/png', fileName: 'b.png' }));
+    const stateBefore = makePruneStateLocal(null);
+    const preview = await listUnreferencedImages(stateBefore, []);
+    expect(preview.metadata.map((m) => m.id).sort()).toEqual(['img_gain_ref', 'img_stays_orphan']);
+    // Saved AFTER the preview: unreferenced at confirm time, but never in
+    // the confirmed list — the restricted delete must leave it alone. (Without
+    // this record the test would also pass if the id list were ignored,
+    // because img_gain_ref is protected by its new reference instead.)
+    await saveImageRecord(makeRecord({ id: 'img_late_orphan', mimeType: 'image/png', fileName: 'c.png' }));
+    // Between preview and confirm, img_gain_ref gains a chapter reference.
+    const stateAfter = makePruneStateLocal(null);
+    stateAfter.chapters = [
+      { id: 'c1', title: 'One', content: 'Body\n\n![Now used](image:img_gain_ref){align=center}', order: 0 },
+    ];
+    const result = await pruneUnreferencedImages(
+      stateAfter,
+      [],
+      preview.metadata.map((m) => m.id),
+    );
+    expect(result.deleted).toBe(1);
+    expect(await getImageRecord('img_gain_ref')).not.toBeNull();
+    expect(await getImageRecord('img_stays_orphan')).toBeNull();
+    expect(await getImageRecord('img_late_orphan')).not.toBeNull();
   });
 });

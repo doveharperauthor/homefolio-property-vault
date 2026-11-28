@@ -191,6 +191,46 @@ describe('Phase 2.2 — granular line spacing', () => {
     expect(screen.getByLabelText('Line spacing sample').style.lineHeight).toBe('1');
   });
 
+  it('line spacing slider dispatches update and rerenders value', async () => {
+    renderPanel();
+    await enterCustomMode();
+    const slider = screen.getByLabelText('Line spacing slider') as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '1.7' } });
+    expect(screen.getByText('Line spacing — 1.70')).toBeTruthy();
+    expect(screen.getByLabelText('Line spacing sample').style.lineHeight).toBe('1.7');
+  });
+
+  it('line spacing step buttons clamp at 1.0 and 2.5', async () => {
+    renderPanel();
+    await enterCustomMode();
+    const decrease = screen.getByRole('button', { name: 'Decrease line spacing' });
+    const increase = screen.getByRole('button', { name: 'Increase line spacing' });
+    for (let i = 0; i < 10; i++) fireEvent.click(decrease);
+    expect(screen.getByText('Line spacing — 1.00')).toBeTruthy();
+    for (let i = 0; i < 20; i++) fireEvent.click(increase);
+    expect(screen.getByText('Line spacing — 2.50')).toBeTruthy();
+  });
+
+  it('line spacing row is not rendered for a preset theme', async () => {
+    renderPanel();
+    await screen.findByText(LOCK_MESSAGE);
+    expect(screen.queryByLabelText('Line spacing slider')).toBeNull();
+    expect(screen.queryByLabelText('Line spacing')).toBeNull();
+  });
+
+  it('slider pins 44px touch-target and pan-y classes (regression lock only)', async () => {
+    // Regression lock only (comment in ThemesPanel): jsdom cannot prove a
+    // finger drag moves the thumb. This pins the classes that make the
+    // thumb hittable and keep vertical scroll working.
+    renderPanel();
+    await enterCustomMode();
+    const slider = screen.getByLabelText('Line spacing slider') as HTMLInputElement;
+    expect(slider.className).toContain('min-h-[44px]');
+    expect(slider.className).toContain('h-11');
+    expect(slider.className).toContain('[touch-action:pan-y]');
+    expect(slider.className).toContain('[&::-webkit-slider-thumb]:h-7');
+  });
+
   it('steps by exactly 0.1 without float drift', async () => {
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: /Serif Modern/ }));
