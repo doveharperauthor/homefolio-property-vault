@@ -382,11 +382,29 @@ function isNativeNotFound(err: unknown): boolean {
 /* ---------------------------------------------------------------------- */
 
 export async function saveImageRecord(record: StoredImageRecord): Promise<void> {
-  if (await isNative()) {
-    await nativeSaveImageRecord(record);
-  } else {
-    await webSaveImageRecord(record);
+  const native = await isNative();
+  const storage = native ? 'native' : 'web';
+  try {
+    if (native) {
+      await nativeSaveImageRecord(record);
+    } else {
+      await webSaveImageRecord(record);
+    }
+  } catch (err) {
+    logger.error(
+      'MEDIA',
+      'Image save failed',
+      err instanceof Error ? err : new Error(String(err)),
+      { mimeType: record.mimeType, bytes: record.byteLength, storage },
+    );
+    throw err;
   }
+  logger.info('MEDIA', 'Image saved', {
+    imageId: record.id,
+    mimeType: record.mimeType,
+    bytes: record.byteLength,
+    storage,
+  });
 }
 
 export async function getImageRecord(id: string): Promise<StoredImageRecord | null> {
@@ -409,16 +427,46 @@ export async function getImageDataUrl(id: string): Promise<string | null> {
   return `data:${record.mimeType};base64,${base64}`;
 }
 
+const warnedMissingImageIds = new Set<string>();
+
+// In-flight getImageUrl resolutions, one per id: two callers racing on the
+// same uncached id must share one createObjectURL, or the second overwrites
+// the first in the registry and the first URL leaks (never revoked).
+const pendingImageUrls = new Map<string, Promise<string | null>>();
+
 export async function getImageUrl(id: string): Promise<string | null> {
   const cached = objectUrlRegistry.get(id);
-  if (cached) return cached;
+  if (cached) {
+    warnedMissingImageIds.delete(id);
+    logger.debug('MEDIA', 'Image resolved', { imageId: id, fromCache: true });
+    return cached;
+  }
 
-  const blob = await getImageBlob(id);
-  if (!blob) return null;
+  const pending = pendingImageUrls.get(id);
+  if (pending) return pending;
 
-  const url = URL.createObjectURL(blob);
-  objectUrlRegistry.set(id, url);
-  return url;
+  const task = (async (): Promise<string | null> => {
+    const blob = await getImageBlob(id);
+    if (!blob) {
+      if (!warnedMissingImageIds.has(id)) {
+        warnedMissingImageIds.add(id);
+        logger.warn('MEDIA', 'Image record not found', { imageId: id });
+      }
+      return null;
+    }
+
+    const url = URL.createObjectURL(blob);
+    objectUrlRegistry.set(id, url);
+    warnedMissingImageIds.delete(id);
+    logger.debug('MEDIA', 'Image resolved', { imageId: id, fromCache: false });
+    return url;
+  })();
+  pendingImageUrls.set(id, task);
+  try {
+    return await task;
+  } finally {
+    pendingImageUrls.delete(id);
+  }
 }
 
 export async function deleteImageRecord(id: string): Promise<void> {
@@ -433,6 +481,9 @@ export async function deleteImageRecord(id: string): Promise<void> {
     URL.revokeObjectURL(cachedUrl);
     objectUrlRegistry.delete(id);
   }
+  // A later miss must warn again: the record may have been re-saved since.
+  warnedMissingImageIds.delete(id);
+  logger.info('STORAGE', 'Image record deleted', { imageId: id });
 }
 
 /**
@@ -451,7 +502,14 @@ export async function listUnreferencedImages(
     for (const id of collectReferencedImageIds(snapshot)) keep.add(id);
   }
   const all = await listAllImageMetadata();
+  for (const meta of all) {
+    logger.info('STORAGE', 'Prune candidate', {
+      id: meta.id,
+      referenced: keep.has(meta.id),
+    });
+  }
   const unreferenced = all.filter((meta) => !keep.has(meta.id));
+  logger.debug('STORAGE', 'Listed unreferenced images', { count: unreferenced.length });
   return {
     metadata: unreferenced,
     bytes: unreferenced.reduce((sum, meta) => sum + meta.byteLength, 0),
@@ -461,22 +519,40 @@ export async function listUnreferencedImages(
 export async function pruneUnreferencedImages(
   state: AppState,
   historyStates: AppState[],
+  onlyIds?: string[],
 ): Promise<{ deleted: number; bytesFreed: number }> {
   const preview = await listUnreferencedImages(state, historyStates);
+  const targets =
+    onlyIds === undefined
+      ? preview.metadata
+      : preview.metadata.filter((meta) => onlyIds.includes(meta.id));
   let deleted = 0;
+  let failed = 0;
   let bytesFreed = 0;
-  for (const meta of preview.metadata) {
+  for (const meta of targets) {
     try {
       await deleteImageRecord(meta.id);
       deleted += 1;
       bytesFreed += meta.byteLength;
+      logger.info('STORAGE', 'Deleted unreferenced image', {
+        id: meta.id,
+        fileName: meta.fileName,
+        byteLength: meta.byteLength,
+      });
     } catch (err) {
+      failed += 1;
       logger.warn('STORAGE', 'Failed to delete unreferenced image', {
         id: meta.id,
         error: err instanceof Error ? err.message : String(err),
       });
     }
   }
+  logger.info('STORAGE', 'Pruned unreferenced images', {
+    requested: targets.length,
+    deleted,
+    failed,
+    bytesFreed,
+  });
   return { deleted, bytesFreed };
 }
 

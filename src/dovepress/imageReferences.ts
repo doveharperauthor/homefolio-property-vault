@@ -14,7 +14,7 @@ export function collectReferencedImageIds(state: AppState): Set<string> {
   }
   if (state.cover?.imageId) ids.add(state.cover.imageId);
   for (const theme of state.themes ?? []) {
-    if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
+    if (theme.sceneBreakImageId) {
       ids.add(theme.sceneBreakImageId);
     }
   }

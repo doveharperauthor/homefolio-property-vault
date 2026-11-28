@@ -225,3 +225,38 @@ export function appendImageTokenToChapter(content: string, token: string): strin
   if (trimmedContent.length === 0) return token;
   return `${trimmedContent}\n\n${token}`;
 }
+
+export function replaceInlineImageTokenAt(
+  content: string,
+  index: number,
+  expectedImageId: string,
+  newToken: string,
+): string | null {
+  if (!Number.isInteger(index) || index < 0) return null;
+
+  let offset = 0;
+  let occurrence = 0;
+
+  while (offset <= content.length) {
+    const newlineIndex = content.indexOf('\n', offset);
+    const lineEnd = newlineIndex === -1 ? content.length : newlineIndex;
+    const rawLine = content.slice(offset, lineEnd);
+    const line = rawLine.replace(/\r$/, '');
+    const parsedToken = parseInlineImageToken(line.trim());
+
+    if (parsedToken) {
+      if (occurrence === index) {
+        if (parsedToken.imageId !== expectedImageId) return null;
+        const start = offset + (line.length - line.trimStart().length);
+        const end = offset + line.trimEnd().length;
+        return content.slice(0, start) + newToken + content.slice(end);
+      }
+      occurrence += 1;
+    }
+
+    if (newlineIndex === -1) break;
+    offset = newlineIndex + 1;
+  }
+
+  return null;
+}

@@ -125,12 +125,10 @@ export function appendToDiskLog(text: string): Promise<void> {
   return writeChain;
 }
 
-function mirrorLatestEntry(): void {
+function mirrorEntry(entry: LogEntry): void {
   if (suppressMirror) return;
   try {
-    const entries = logger.getEntries();
-    const entry: LogEntry | undefined = entries[entries.length - 1];
-    if (!entry || entry.id === lastMirroredEntryId) return;
+    if (entry.id === lastMirroredEntryId) return;
     lastMirroredEntryId = entry.id;
     void appendToDiskLog(`${serialize(entry)}\n`).catch(() => undefined);
   } catch {
@@ -139,6 +137,11 @@ function mirrorLatestEntry(): void {
 }
 
 type AnyLogMethod = (...args: unknown[]) => unknown;
+
+function isLogEntryLike(value: unknown): value is LogEntry {
+  if (typeof value !== 'object' || value === null) return false;
+  return typeof (value as { id?: unknown }).id === 'string';
+}
 
 function mirrorLoggerMethods(): void {
   const target = logger as unknown as Record<string, AnyLogMethod>;
@@ -149,7 +152,7 @@ function mirrorLoggerMethods(): void {
     const bound = original.bind(logger);
     target[level] = (...args: unknown[]): unknown => {
       const result = bound(...args);
-      mirrorLatestEntry();
+      if (isLogEntryLike(result)) mirrorEntry(result);
       return result;
     };
   }

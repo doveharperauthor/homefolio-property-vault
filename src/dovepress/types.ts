@@ -136,7 +136,7 @@ export interface ThemeSettings {
   marginLeft: number;
   marginRight: number;
   sceneBreakType?: 'text' | 'image'; // default 'text'
-  sceneBreakImageId?: string;
+  sceneBreakImageId?: string | undefined;
 }
 
 export interface SeriesSettings {
