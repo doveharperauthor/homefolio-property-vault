@@ -2,6 +2,26 @@
 
 Release notes for every DovePress build, in App Store style. Newest first.
 
+## Push 2.2 — Round 19 Fixes — 2026-11-28
+
+Build: run #22 (GitHub Actions), commit `d7251b1a`.
+
+Added:
+- Every picture now has its own "Remove image" button in the edit popup — it asks before removing anything, and only deletes the stored picture when nothing else in the book uses it
+- The scene-break picture picker now says what size to upload: it shows 160 wide on the page, so upload at least 320 wide for a crisp result
+
+Changed:
+- The "Manuscript" tab is now called "Text Editor"
+- Editing a picture: the confirm button now says "Save edit" once you've changed something, and the X at the top of the popup is gone
+- Cancelling a picture edit now warns you first, listing exactly which edits you'd lose, with Discard changes / Keep editing
+- "Delete unused images" is gone — it could delete pictures the app couldn't see a use for, in one go with no undo; removing one picture at a time from where it sits is the safe replacement
+- The line-spacing slider is gone; the − / + buttons and the typed box stay
+
+Fixed:
+- Fullscreen proofing: the page no longer sits shifted right — phone, tablet, and both print spreads should now be centred (needs confirming on your phone)
+- Front-matter pages (title, copyright, dedication) now fill the whole page in fullscreen proofing instead of showing as a small box in a big black area (needs confirming on your phone)
+- The exit button in fullscreen proofing no longer says "(ESC)"
+
 ## Push 2.1 — iPhone Test Fixes — 2026-11-28
 
 Build: run #21 (GitHub Actions), commit `2c90fe41`.
