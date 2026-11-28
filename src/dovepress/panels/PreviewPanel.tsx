@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
-import type { ThemeSettings, ViewMode, DeviceMode, AppState } from '../types';
+import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter } from '../types';
+import InsertImageModal from '../components/InsertImageModal';
+import { replaceChapterImageToken } from '../imageEdit';
 import { readingSequence, effectiveFrontMatter } from '../frontMatter';
 import type { ReadingItem } from '../frontMatter';
 import { plainTitle } from '../chapterFormat';
@@ -38,17 +40,20 @@ const DEVICE_LABELS: Record<DeviceMode, string> = {
 
 interface ChapterRendererProps {
   content: string;
+  chapterId: string;
   title: string;
   theme: ThemeSettings;
   viewMode: ViewMode;
   epigraph?: string | undefined;
   subtitle?: string | undefined;
+  onEditImage?: ((chapterId: string, index: number, token: InlineImageToken) => void) | undefined;
 }
 
-function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNode {
+function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: string, onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void): React.ReactNode {
   const lines = splitContentBlocks(content);
   const nodes: React.ReactNode[] = [];
   let paraIndex = 0;
+  let imageIndex = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = (lines[i] ?? '').trim();
@@ -56,7 +61,18 @@ function renderParagraphs(content: string, theme: ThemeSettings): React.ReactNod
 
     const imageToken = parseInlineImageToken(line);
     if (imageToken) {
-      nodes.push(<ChapterImageFigure key={`img-${i}`} token={imageToken} />);
+      const imageOccurrence = imageIndex++;
+      nodes.push(
+        <ChapterImageFigure
+          key={`img-${i}`}
+          token={imageToken}
+          onEdit={
+            chapterId && onEditImage
+              ? () => onEditImage(chapterId, imageOccurrence, imageToken)
+              : undefined
+          }
+        />,
+      );
       continue;
     }
 
@@ -112,11 +128,13 @@ import { chapterHeadingLines, toRoman } from '../chapterFormat';
 
 function ChapterRenderer({
   content,
+  chapterId,
   title,
   theme,
   index,
   epigraph,
   subtitle,
+  onEditImage,
 }: ChapterRendererProps & { index: number }) {
   const headingStyle: React.CSSProperties = {
     fontFamily: theme.headingFont,
@@ -185,7 +203,7 @@ function ChapterRenderer({
           <InlineText text={subtitle} />
         </p>
       ) : null}
-      <div>{renderParagraphs(content, theme)}</div>
+      <div>{renderParagraphs(content, theme, chapterId, onEditImage)}</div>
     </div>
   );
 }
@@ -204,7 +222,8 @@ function renderSequenceItem(
   theme: ThemeSettings,
   viewMode: ViewMode,
   state: AppState,
-  pageHeightPx: number = Infinity
+  pageHeightPx: number = Infinity,
+  onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void
 ): React.ReactNode {
   // Percentage padding/margins resolve against the container WIDTH, so all
   // vertical placement here is computed in pixels from the real page height.
@@ -320,12 +339,14 @@ function renderSequenceItem(
     return (
       <ChapterRenderer
         content={item.chapter.content}
+        chapterId={item.chapter.id}
         title={item.chapter.title}
         theme={theme}
         viewMode={viewMode}
         index={chapterIndex < 0 ? 0 : chapterIndex}
         epigraph={item.chapter.epigraph}
         subtitle={item.chapter.subtitle}
+        onEditImage={onEditImage}
       />
     );
   }
@@ -415,6 +436,24 @@ export default function PreviewPanel({
   const dispatch = useAppDispatch();
   const [toast, setToast] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [proofOptionsOpen, setProofOptionsOpen] = useState(false);
+  const proofOptionsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const proofOptionsSheetRef = useRef<HTMLDivElement | null>(null);
+  const fullscreenReturnFocusRef = useRef<HTMLElement | null>(null);
+
+  // The sheet never survives a fullscreen transition.
+  React.useEffect(() => {
+    setProofOptionsOpen(false);
+  }, [fullscreen]);
+
+  // Exiting fullscreen returns focus to whatever entered it.
+  React.useEffect(() => {
+    if (!fullscreen) return;
+    fullscreenReturnFocusRef.current = document.activeElement as HTMLElement | null;
+    return () => {
+      fullscreenReturnFocusRef.current?.focus?.();
+    };
+  }, [fullscreen]);
   const [scale, setScale] = useState(1);
 
   const viewMode = state.viewMode;
@@ -487,15 +526,44 @@ export default function PreviewPanel({
   const previewHeight = dims.height;
   const naturalH = previewHeight === 'auto' ? Infinity : previewHeight;
 
-  // Escape exits fullscreen proofing. Listener exists only while fullscreen.
+  // Escape exits fullscreen proofing, sheet first. Listener exists only while fullscreen.
   React.useEffect(() => {
     if (!fullscreen) return;
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setFullscreen(false);
+      if (e.key !== 'Escape') return;
+      if (proofOptionsOpen) {
+        e.stopPropagation();
+        setProofOptionsOpen(false);
+        proofOptionsButtonRef.current?.focus();
+        return;
+      }
+      setFullscreen(false);
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fullscreen]);
+  }, [fullscreen, proofOptionsOpen]);
+
+  // On open, focus moves to the first device button; on close it returns to
+  // the options button (the Escape path focuses it directly; this covers the
+  // outside-tap and page-select paths).
+  React.useEffect(() => {
+    if (!proofOptionsOpen) return;
+    const first = proofOptionsSheetRef.current?.querySelector<HTMLElement>('button:not([disabled]), select');
+    first?.focus();
+  }, [proofOptionsOpen]);
+
+  React.useEffect(() => {
+    if (!proofOptionsOpen) return;
+    function onPointerDown(e: MouseEvent) {
+      const target = e.target as Node;
+      if (proofOptionsSheetRef.current?.contains(target)) return;
+      if (proofOptionsButtonRef.current?.contains(target)) return;
+      setProofOptionsOpen(false);
+      proofOptionsButtonRef.current?.focus();
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [proofOptionsOpen]);
 
   // Fit the proofing frame to the viewport (margins + footers never clipped).
   React.useEffect(() => {
@@ -543,6 +611,32 @@ export default function PreviewPanel({
     setTimeout(() => setToast(null), 4000);
   }
 
+  const [editTarget, setEditTarget] = useState<{ chapter: Chapter; index: number; token: InlineImageToken } | null>(null);
+
+  const handleEditImage = (chapterId: string, index: number, token: InlineImageToken) => {
+    const chapter = state.chapters.find((c) => c.id === chapterId);
+    if (!chapter) return;
+    setEditTarget({ chapter, index, token });
+  };
+
+  const handleReplaceImage = async (target: { chapter: Chapter; index: number; token: InlineImageToken }, newToken: string, oldImageId: string): Promise<boolean> => {
+    const ok = await replaceChapterImageToken({
+      state,
+      dispatch,
+      chapterId: target.chapter.id,
+      index: target.index,
+      token: target.token,
+      newToken,
+      oldImageId,
+    });
+    if (!ok) {
+      showToast('Could not replace that image — it may have changed. Try again.');
+      return false;
+    }
+    setEditTarget(null);
+    return true;
+  };
+
   const toggleBase =
     'w-full border border-black dark:border-white px-3 py-2 text-left text-xs font-bold hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid';
 
@@ -581,21 +675,29 @@ export default function PreviewPanel({
     ));
   }
 
-  function renderPageControls(): React.ReactNode {
+  function renderPageJump(onJump?: () => void): React.ReactNode {
+    return (
+      <select
+        value={safeIndex}
+        onChange={(e) => {
+          setPageIndex(Number(e.target.value));
+          onJump?.();
+        }}
+        className="bg-white dark:bg-black text-black dark:text-white font-bold text-[14px] border border-black dark:border-white"
+        style={{ borderRadius: 0, padding: '16px' }}
+      >
+        {sequence.map((item, i) => (
+          <option key={i} value={i}>
+            {readingItemLabel(item)}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  function renderPageNav(): React.ReactNode {
     return (
       <>
-        <select
-          value={safeIndex}
-          onChange={(e) => setPageIndex(Number(e.target.value))}
-          className="bg-white dark:bg-black text-black dark:text-white font-bold text-[14px] border border-black dark:border-white"
-          style={{ borderRadius: 0, padding: '16px' }}
-        >
-          {sequence.map((item, i) => (
-            <option key={i} value={i}>
-              {readingItemLabel(item)}
-            </option>
-          ))}
-        </select>
         <button
           type="button"
           onClick={() => setPageIndex(Math.max(safeIndex - 1, 0))}
@@ -616,6 +718,40 @@ export default function PreviewPanel({
         </button>
       </>
     );
+  }
+
+  function renderPageControls(): React.ReactNode {
+    return (
+      <>
+        {renderPageJump()}
+        {renderPageNav()}
+      </>
+    );
+  }
+
+  function onProofOptionsKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      setProofOptionsOpen(false);
+      proofOptionsButtonRef.current?.focus();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const sheet = proofOptionsSheetRef.current;
+    if (!sheet) return;
+    const focusables = Array.from(
+      sheet.querySelectorAll<HTMLElement>('button:not([disabled]), select'),
+    );
+    if (focusables.length === 0) return;
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
   }
 
   // Single source of truth for the proofing frame — used by the normal panel
@@ -650,7 +786,7 @@ export default function PreviewPanel({
             {/* Left page */}
             <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
               {current ? (
-                renderSequenceItem(current, theme, viewMode, state, naturalH)
+                renderSequenceItem(current, theme, viewMode, state, naturalH, handleEditImage)
               ) : (
                 <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
                   No chapters yet. Import or write a manuscript first.
@@ -662,7 +798,7 @@ export default function PreviewPanel({
             {/* Right page — empty for now */}
             <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
               {nextItem ? (
-                renderSequenceItem(nextItem, theme, viewMode, state, naturalH)
+                renderSequenceItem(nextItem, theme, viewMode, state, naturalH, handleEditImage)
               ) : (
                 <p
                   style={{
@@ -678,7 +814,7 @@ export default function PreviewPanel({
             </div>
           </>
         ) : current ? (
-          renderSequenceItem(current, theme, viewMode, state, naturalH)
+          renderSequenceItem(current, theme, viewMode, state, naturalH, handleEditImage)
         ) : (
           <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
             No chapters yet. Import or write a manuscript first.
@@ -833,13 +969,25 @@ export default function PreviewPanel({
           className="fixed inset-0 z-[9999] bg-black dark:bg-[#111111] flex flex-col safe-bottom"
         >
           <div className="safe-top flex flex-wrap items-center gap-2 border-b border-white bg-black dark:bg-[#111111] p-2 text-white">
-            <div className="flex flex-wrap items-center gap-2">
-              {renderDeviceButtons(barToggleBase)}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {renderViewButtons(barToggleBase)}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">{renderPageControls()}</div>
+            <button
+              type="button"
+              aria-label="Exit fullscreen"
+              onClick={() => setFullscreen(false)}
+              className="border border-white bg-white dark:bg-black p-2 text-[13px] font-bold text-black dark:text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-white focus:outline-solid"
+            >
+              [✕ EXIT FULLSCREEN (ESC)]
+            </button>
+            <button
+              ref={proofOptionsButtonRef}
+              type="button"
+              aria-label="Proofing options"
+              aria-expanded={proofOptionsOpen}
+              aria-controls="proof-options-panel"
+              onClick={() => setProofOptionsOpen((v) => !v)}
+              className="border border-white px-3 py-2 text-[13px] font-bold text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-white focus:outline-solid"
+            >
+              Options
+            </button>
             <div className="flex min-w-[160px] flex-1 flex-col gap-1 px-2">
               <p className="text-[12px] font-mono text-white">
                 ITEM {progressItemNumber} OF {sequence.length} · {progressPercent}% PROOFED
@@ -848,15 +996,32 @@ export default function PreviewPanel({
                 <div className="h-[2px] bg-white" style={{ width: `${progressPercent}%` }} />
               </div>
             </div>
-            <button
-              type="button"
-              aria-label="Exit fullscreen"
-              onClick={() => setFullscreen(false)}
-              className="ml-auto border border-white bg-white dark:bg-black p-2 text-[13px] font-bold text-black dark:text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-white focus:outline-solid"
-            >
-              [✕ EXIT FULLSCREEN (ESC)]
-            </button>
+            <div className="flex flex-wrap items-center gap-2">{renderPageNav()}</div>
           </div>
+          {proofOptionsOpen && (
+            <div
+              ref={proofOptionsSheetRef}
+              role="dialog"
+              aria-label="Proofing options"
+              id="proof-options-panel"
+              onKeyDown={onProofOptionsKeyDown}
+              className="absolute right-2 top-14 z-20 w-[280px] border border-white bg-black p-3 text-white flex flex-col gap-2"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                {renderDeviceButtons(barToggleBase)}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {renderViewButtons(barToggleBase)}
+              </div>
+              <div className="border-t border-white/30" />
+              <div className="flex flex-wrap items-center gap-2">
+                {renderPageJump(() => {
+                  setProofOptionsOpen(false);
+                  proofOptionsButtonRef.current?.focus();
+                })}
+              </div>
+            </div>
+          )}
           <div className="flex-1 min-h-0 overflow-auto">
             <div className="flex justify-center p-4">
               <div
@@ -880,6 +1045,16 @@ export default function PreviewPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {editTarget !== null && (
+        <InsertImageModal
+          chapterTitle={editTarget.chapter.title}
+          onClose={() => setEditTarget(null)}
+          onInsert={() => {}}
+          existing={{ token: editTarget.token, index: editTarget.index }}
+          onReplace={(newToken, oldImageId) => handleReplaceImage(editTarget, newToken, oldImageId)}
+        />
       )}
 
       {/* Toast */}

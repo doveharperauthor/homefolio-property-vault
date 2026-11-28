@@ -8,8 +8,14 @@ import { DesignPreview } from '../components/DesignPreview';
 import { loadFont } from '../fontCatalog';
 import { useAppState, useAppDispatch } from '../store';
 import { DEFAULT_THEMES } from '../themes';
-import { ThemeSettings, ThemeId } from '../types';
+import { ThemeSettings, ThemeId, type AppState } from '../types';
 import { FontPicker } from '../components/FontPicker';
+import { ChapterImageFigure } from '../components/ChapterImageFigure';
+import { uploadImageFile } from '../imageUpload';
+import { deleteImageRecord } from '../imageStorage';
+import { collectReferencedImageIds } from '../imageReferences';
+import { logger } from '../logger';
+import { toAppError } from '../errors';
 
 // ---------------------------------------------------------------------------
 // Theme preview card
@@ -198,6 +204,19 @@ export default function ThemesPanel() {
     (activeTheme?.lineSpacing ?? 1.6).toFixed(2),
   );
   const [showFullPage, setShowFullPage] = useState(false);
+  const sceneBreakFileRef = useRef<HTMLInputElement | null>(null);
+  const [sceneBreakBusy, setSceneBreakBusy] = useState(false);
+  const [sceneBreakError, setSceneBreakError] = useState<string | null>(null);
+  // Picker UI state only: 'image' here means "show the image picker", NOT a
+  // committed theme change. sceneBreakType is committed only after a file
+  // saves successfully (Opus item 3 step 2).
+  const [sceneBreakPickerMode, setSceneBreakPickerMode] = useState<'text' | 'image' | null>(null);
+  // Reset the picker whenever the active theme changes.
+  useEffect(() => {
+    setSceneBreakPickerMode(null);
+  }, [activeTheme?.id]);
+  const sceneBreakMode: 'text' | 'image' =
+    sceneBreakPickerMode ?? (activeTheme?.sceneBreakType === 'image' && activeTheme?.sceneBreakImageId ? 'image' : 'text');
   const spacingFocusedRef = useRef(false);
 
   const lineSpacingValue = activeTheme?.lineSpacing ?? 1.6;
@@ -219,6 +238,56 @@ export default function ThemesPanel() {
     if (!isCustomActive) return;
     dispatch({ type: 'UPDATE_THEME', payload: { ...activeTheme, ...partial } });
   }
+
+  async function deleteSceneBreakImageIfUnreferenced(stateAfter: AppState, imageId: string): Promise<void> {
+    try {
+      if (!collectReferencedImageIds(stateAfter).has(imageId)) {
+        await deleteImageRecord(imageId);
+      }
+    } catch (err) {
+      logger.warn('STORAGE', 'Failed to delete replaced scene-break image record', {
+        id: imageId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  const handleSceneBreakFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeTheme) return;
+    setSceneBreakBusy(true);
+    setSceneBreakError(null);
+    try {
+      const { imageId } = await uploadImageFile(file);
+      const oldId = activeTheme.sceneBreakImageId;
+      const updatedTheme: ThemeSettings = { ...activeTheme, sceneBreakType: 'image', sceneBreakImageId: imageId };
+      update({ sceneBreakType: 'image', sceneBreakImageId: imageId });
+      logger.info('MEDIA', 'Scene break image set', { imageId });
+      setSceneBreakPickerMode('image');
+      if (oldId && oldId !== imageId) {
+        const stateAfter: AppState = { ...state, themes: state.themes.map((t) => (t.id === activeTheme.id ? updatedTheme : t)) };
+        await deleteSceneBreakImageIfUnreferenced(stateAfter, oldId);
+      }
+    } catch (err) {
+      setSceneBreakError(toAppError(err, 'MEDIA').message);
+    } finally {
+      setSceneBreakBusy(false);
+    }
+  };
+
+  const handleSceneBreakModeText = () => {
+    if (!activeTheme) return;
+    setSceneBreakPickerMode('text');
+    if (activeTheme.sceneBreakType !== 'image' && !activeTheme.sceneBreakImageId) return;
+    const oldId = activeTheme.sceneBreakImageId;
+    const updatedTheme: ThemeSettings = { ...activeTheme, sceneBreakType: 'text', sceneBreakImageId: undefined };
+    update({ sceneBreakType: 'text', sceneBreakImageId: undefined });
+    if (oldId) {
+      const stateAfter: AppState = { ...state, themes: state.themes.map((t) => (t.id === activeTheme.id ? updatedTheme : t)) };
+      void deleteSceneBreakImageIfUnreferenced(stateAfter, oldId);
+    }
+  };
 
   function clampSpacing(v: number) {
     return Math.min(2.5, Math.max(1.0, v));
@@ -447,6 +516,7 @@ export default function ThemesPanel() {
                   ▶
                 </button>
               </div>
+              {/* 44px touch target + pan-y: iOS range-thumb fix (r18 item 5). jsdom cannot prove finger drags — see phase2ThemesTypography.test.tsx; needs David's device test. */}
               <input
                 type="range"
                 aria-label="Line spacing slider"
@@ -454,11 +524,15 @@ export default function ThemesPanel() {
                 max={2.5}
                 step={0.1}
                 value={activeTheme.lineSpacing}
+                onPointerDown={(e) => e.stopPropagation()}
                 onChange={(e) => {
-                  void hapticSelection();
-                  update({ lineSpacing: parseFloat(e.target.value) });
+                  const next = Math.round(parseFloat(e.target.value) * 10) / 10;
+                  if (next !== activeTheme.lineSpacing) {
+                    void hapticSelection();
+                    update({ lineSpacing: next });
+                  }
                 }}
-                className="w-full accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full min-h-[44px] h-11 appearance-none bg-transparent [touch-action:pan-y] transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40 [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:bg-black dark:[&::-webkit-slider-runnable-track]:bg-white [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-7 [&::-webkit-slider-thumb]:w-7 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-black dark:[&::-webkit-slider-thumb]:bg-white [&::-moz-range-track]:h-1 [&::-moz-range-track]:bg-black dark:[&::-moz-range-track]:bg-white [&::-moz-range-thumb]:h-7 [&::-moz-range-thumb]:w-7 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-black dark:[&::-moz-range-thumb]:bg-white"
               />
               <div className="flex justify-between text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
                 <span>1.0</span>
@@ -562,6 +636,34 @@ export default function ThemesPanel() {
 
             {/* Scene-break ornament */}
             <Row label="Scene-break ornament">
+              <div className="mb-2 flex gap-2" role="group" aria-label="Scene-break type">
+                <button
+                  type="button"
+                  aria-pressed={sceneBreakMode === 'text'}
+                  onClick={handleSceneBreakModeText}
+                  className={`rounded-none border border-black dark:border-white px-4 py-2 text-[15px] transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
+                    sceneBreakMode === 'text'
+                      ? 'bg-black text-white dark:bg-white dark:text-black'
+                      : 'bg-white text-black dark:bg-black dark:text-white'
+                  }`}
+                >
+                  Text
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sceneBreakMode === 'image'}
+                  onClick={() => setSceneBreakPickerMode('image')}
+                  className={`rounded-none border border-black dark:border-white px-4 py-2 text-[15px] transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
+                    sceneBreakMode === 'image'
+                      ? 'bg-black text-white dark:bg-white dark:text-black'
+                      : 'bg-white text-black dark:bg-black dark:text-white'
+                  }`}
+                >
+                  Image
+                </button>
+              </div>
+              {sceneBreakMode === 'text' && (
+                <>
               <div className="mb-2 flex flex-wrap gap-2">
                 {['❦', '⁂', '★★★', '◆◆◆', '—', '* * *'].map((glyph) => (
                   <button
@@ -599,6 +701,43 @@ export default function ThemesPanel() {
                   </p>
                 </div>
               </MicroPreview>
+                </>
+              )}
+              {sceneBreakMode === 'image' && (
+                <>
+                  {activeTheme.sceneBreakImageId ? (
+                    <ChapterImageFigure
+                      token={{ imageId: activeTheme.sceneBreakImageId, altText: 'Scene break ornament', alignment: 'center' }}
+                      sceneBreak
+                    />
+                  ) : (
+                    <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                      No image chosen yet — pick one below. The text ornament stays until an image is saved.
+                    </p>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={sceneBreakBusy}
+                      onClick={() => sceneBreakFileRef.current?.click()}
+                      className="rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] text-white dark:text-black transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                    >
+                      {activeTheme.sceneBreakImageId ? 'Replace image' : 'Choose image'}
+                    </button>
+                  </div>
+                  <input
+                    ref={sceneBreakFileRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    aria-label="Scene-break image file"
+                    className="hidden"
+                    onChange={(e) => void handleSceneBreakFileChange(e)}
+                  />
+                  {sceneBreakError !== null && (
+                    <p role="alert" className="text-[13px] text-red-700 dark:text-red-300">{sceneBreakError}</p>
+                  )}
+                </>
+              )}
             </Row>
 
             {/* Chapter number format */}

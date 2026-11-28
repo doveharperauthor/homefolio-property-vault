@@ -3,7 +3,9 @@ import type { ThemeSettings, Chapter } from '../types';
 import { loadFont } from '../fontCatalog';
 import { chapterHeadingLines, plainTitle } from '../chapterFormat';
 import { isSceneBreakLine } from '../chapterDetector';
+import { splitContentBlocks, parseInlineImageToken } from '../markdownInline';
 import { InlineText } from './InlineMarkdown';
+import { ChapterImageFigure } from './ChapterImageFigure';
 
 export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeSettings; chapter?: Chapter | undefined; title: string; author: string }) {
   useEffect(() => { void loadFont(theme.bodyFont); void loadFont(theme.headingFont); }, [theme.bodyFont, theme.headingFont]);
@@ -17,10 +19,15 @@ export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeS
     <h3 className="mb-6 break-words" style={{ fontFamily: theme.headingFont, fontSize: theme.headingFontSize, lineHeight: 1.2, textAlign: theme.chapterHeadingStyle === 'left' ? 'left' : 'center', fontStyle: theme.chapterHeadingStyle === 'ornate' ? 'italic' : 'normal' }}><InlineText text={headingText} /></h3>
     {chapter?.epigraph ? <p className="break-words" style={{ fontStyle: 'italic', textAlign: 'center', marginBottom: '1em' }}><InlineText text={chapter.epigraph} /></p> : null}
     {chapter?.subtitle ? <p className="break-words" style={{ fontStyle: 'italic', textAlign: 'center', marginBottom: '1.5em' }}><InlineText text={chapter.subtitle} /></p> : null}
-    {content.split(/\n\s*\n/).filter(Boolean).map((paragraph, i) => {
-      if (isSceneBreakLine(paragraph.trim())) return <div key={i} className="text-center my-6 opacity-60">{theme.sceneBreakOrnament || paragraph}</div>;
+    {splitContentBlocks(content).map((block, i) => {
+      const imageToken = parseInlineImageToken(block.trim());
+      if (imageToken) return <ChapterImageFigure key={i} token={imageToken} />;
+      if (isSceneBreakLine(block.trim())) {
+        if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) return <ChapterImageFigure key={i} token={{ imageId: theme.sceneBreakImageId, altText: 'Scene break ornament', alignment: 'center' }} sceneBreak />;
+        return <div key={i} className="text-center my-6 opacity-60">{theme.sceneBreakOrnament || block}</div>;
+      }
       const isFirst = first; first = false;
-      return <p key={i} className={`${isFirst && theme.dropCaps ? 'drop-cap' : ''} ${isFirst && theme.firstLineSmallCaps ? 'small-caps-first-line' : ''}`} style={{ textIndent: theme.paragraphIndent && !isFirst ? '1.5em' : 0, marginBottom: theme.paragraphIndent ? 0 : '0.75em' }}><InlineText text={paragraph} /></p>;
+      return <p key={i} className={`${isFirst && theme.dropCaps ? 'drop-cap' : ''} ${isFirst && theme.firstLineSmallCaps ? 'small-caps-first-line' : ''}`} style={{ textIndent: theme.paragraphIndent && !isFirst ? '1.5em' : 0, marginBottom: theme.paragraphIndent ? 0 : '0.75em' }}><InlineText text={block} /></p>;
     })}
     {(theme.runningFooter || theme.pageNumbers) && <footer className="relative flex justify-between text-xs opacity-60 mt-8"><span>{theme.runningFooter ? author : ''}</span><span className={theme.pageNumberPosition === 'centered' ? 'absolute left-1/2 -translate-x-1/2' : ''}>{theme.pageNumbers ? '1' : ''}</span></footer>}
   </article>;

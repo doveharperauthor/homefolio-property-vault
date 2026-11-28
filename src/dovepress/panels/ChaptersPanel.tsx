@@ -6,10 +6,12 @@ import { toast } from 'sonner';
 import { readingSequence } from '../frontMatter';
 import { cleanTypographicText } from '../typographyCleaner';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
-import { extractInlineImageTokens, appendImageTokenToChapter } from '../markdownInline';
+import { extractInlineImageTokens, appendImageTokenToChapter, parseInlineImageToken } from '../markdownInline';
 import { getImageUrl } from '../imageStorage';
+import { logger } from '../logger';
 import PolishConfirmModal from '../components/PolishConfirmModal';
 import InsertImageModal from '../components/InsertImageModal';
+import { replaceChapterImageToken } from '../imageEdit';
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
@@ -148,6 +150,7 @@ interface ChapterRowProps {
   onPolishTypography: (id: string) => void;
   onSplitRequest: (chapter: Chapter) => void;
   onInsertImageRequest: (chapter: Chapter) => void;
+  onEditImageRequest: (chapter: Chapter, index: number, token: InlineImageToken) => void;
   parts: BookPart[];
   onAssignPart: (chapterId: string, partId: string | null) => void;
   effectivePart: BookPart | null;
@@ -156,9 +159,10 @@ interface ChapterRowProps {
 
 interface ChapterImageThumbnailsProps {
   tokens: InlineImageToken[];
+  onEditImage?: (index: number, token: InlineImageToken) => void;
 }
 
-const ChapterImageThumbnails: React.FC<ChapterImageThumbnailsProps> = ({ tokens }) => {
+const ChapterImageThumbnails: React.FC<ChapterImageThumbnailsProps> = ({ tokens, onEditImage }) => {
   const [urls, setUrls] = useState<Record<string, string | null>>({});
   const visibleTokens = tokens.slice(0, 3);
   const key = visibleTokens.map((t) => t.imageId).join(',');
@@ -186,26 +190,40 @@ const ChapterImageThumbnails: React.FC<ChapterImageThumbnailsProps> = ({ tokens 
 
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {visibleTokens.map((token) => {
+      {visibleTokens.map((token, i) => {
         const url = urls[token.imageId];
         if (url) {
           return (
-            <img
+            <button
+              type="button"
               key={token.imageId}
-              src={url}
-              alt={token.altText}
-              className="max-w-[64px] max-h-[64px] border border-black dark:border-white object-cover"
-            />
+              aria-label={`Edit image: ${token.altText}`}
+              onClick={() => onEditImage?.(i, token)}
+              className="p-0 bg-transparent border-0 cursor-pointer"
+            >
+              <img
+                src={url}
+                alt={token.altText}
+                className="max-w-[64px] max-h-[64px] border border-black dark:border-white object-cover"
+              />
+            </button>
           );
         }
         return (
-          <div
+          <button
+            type="button"
             key={token.imageId}
-            className="w-[64px] h-[64px] border border-black dark:border-white flex items-center justify-center p-1 text-[9px] text-center text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] overflow-hidden"
-            title={token.altText}
+            aria-label={`Edit image: ${token.altText}`}
+            onClick={() => onEditImage?.(i, token)}
+            className="p-0 bg-transparent border-0 cursor-pointer"
           >
-            {token.altText}
-          </div>
+            <div
+              className="w-[64px] h-[64px] border border-black dark:border-white flex items-center justify-center p-1 text-[9px] text-center text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] overflow-hidden"
+              title={token.altText}
+            >
+              {token.altText}
+            </div>
+          </button>
         );
       })}
     </div>
@@ -226,7 +244,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   onAddBreakAfter,
   onPolishTypography,
   onSplitRequest,
-  onInsertImageRequest,
+  onInsertImageRequest, onEditImageRequest,
   parts,
   onAssignPart,
   effectivePart,
@@ -410,7 +428,12 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
             Add break
           </button>
         </div>
-        {imageTokens.length > 0 && <ChapterImageThumbnails tokens={imageTokens} />}
+        {imageTokens.length > 0 && (
+          <ChapterImageThumbnails
+            tokens={imageTokens}
+            onEditImage={(index, token) => onEditImageRequest(chapter, index, token)}
+          />
+        )}
       </div>
     </div>
   );
@@ -674,6 +697,7 @@ const ChaptersPanel: React.FC = () => {
   const [splitTarget, setSplitTarget] = useState<Chapter | null>(null);
   const [polishTarget, setPolishTarget] = useState<Chapter | null>(null);
   const [imageTarget, setImageTarget] = useState<Chapter | null>(null);
+  const [editTarget, setEditTarget] = useState<{ chapter: Chapter; index: number; token: InlineImageToken } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BookPart | null>(null);
   const [lastAction, setLastAction] = useState<{
     description: string;
@@ -841,12 +865,42 @@ const ChaptersPanel: React.FC = () => {
         return;
       }
       const newContent = appendImageTokenToChapter(live.content, token);
+      const insertedId = parseInlineImageToken(token.trim())?.imageId;
+      logger.info('MEDIA', 'Chapter image token appended', { chapterId: live.id, hasToken: insertedId !== undefined && extractInlineImageTokens(newContent).some((t) => t.imageId === insertedId) });
       const updated = chapters.map((c) => (c.id === live.id ? { ...c, content: newContent } : c));
       dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, content: newContent } });
       dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
       setImageTarget(null);
     },
     [chapters, dispatch]
+  );
+
+  const handleEditImage = useCallback(
+    (chapter: Chapter, index: number, token: InlineImageToken) => {
+      setEditTarget({ chapter, index, token });
+    },
+    []
+  );
+
+  const handleReplaceImage = useCallback(
+    async (target: { chapter: Chapter; index: number; token: InlineImageToken }, newToken: string, oldImageId: string): Promise<boolean> => {
+      const ok = await replaceChapterImageToken({
+        state,
+        dispatch,
+        chapterId: target.chapter.id,
+        index: target.index,
+        token: target.token,
+        newToken,
+        oldImageId,
+      });
+      if (!ok) {
+        toast.error('Could not replace that image — it may have changed. Try again.');
+        return false;
+      }
+      setEditTarget(null);
+      return true;
+    },
+    [state, dispatch]
   );
 
   const handleDelete = useCallback(
@@ -1004,6 +1058,7 @@ const ChaptersPanel: React.FC = () => {
                   onPolishTypography={handlePolishTypography}
                   onSplitRequest={setSplitTarget}
                   onInsertImageRequest={setImageTarget}
+                  onEditImageRequest={handleEditImage}
                   effectivePart={item.effectivePart ?? null}
                   highlighted={item.chapter.id === highlightedId}
                 />
@@ -1025,6 +1080,15 @@ const ChaptersPanel: React.FC = () => {
           chapterTitle={imageTarget.title}
           onClose={() => setImageTarget(null)}
           onInsert={(token) => handleInsertImage(imageTarget, token)}
+        />
+      )}
+      {editTarget !== null && (
+        <InsertImageModal
+          chapterTitle={editTarget.chapter.title}
+          onClose={() => setEditTarget(null)}
+          onInsert={() => {}}
+          existing={{ token: editTarget.token, index: editTarget.index }}
+          onReplace={(newToken, oldImageId) => handleReplaceImage(editTarget, newToken, oldImageId)}
         />
       )}
 
