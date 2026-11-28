@@ -20,7 +20,7 @@ const PreviewPanel = React.lazy(() => import('./panels/PreviewPanel'))
 const OutputPanel = React.lazy(() => import('./panels/OutputPanel'))
 
 const NAV_TABS: { label: string; panel: ActivePanel }[] = [
-  { label: 'Manuscript', panel: 'manuscript' },
+  { label: 'Text Editor', panel: 'manuscript' },
   { label: 'Chapters', panel: 'chapters' },
   { label: 'Themes', panel: 'themes' },
   { label: 'Cover', panel: 'cover' },

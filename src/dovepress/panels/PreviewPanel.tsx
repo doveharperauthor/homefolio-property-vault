@@ -3,7 +3,7 @@ import { useAppState, useAppDispatch } from '../store';
 import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
 import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter } from '../types';
 import InsertImageModal from '../components/InsertImageModal';
-import { replaceChapterImageToken } from '../imageEdit';
+import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
 import { readingSequence, effectiveFrontMatter } from '../frontMatter';
 import type { ReadingItem } from '../frontMatter';
 import { plainTitle } from '../chapterFormat';
@@ -232,7 +232,7 @@ function renderSequenceItem(
   const pageH = Number.isFinite(pageHeightPx) ? pageHeightPx : 800;
   if (item.kind === 'half-title') {
     return (
-      <div style={{ textAlign: 'center', paddingTop: `${pageH * 0.35}px` }}>
+      <div style={{ textAlign: 'center', paddingTop: `${pageH * 0.35}px`, minHeight: `${pageH}px` }}>
         <h1
           style={{
             fontFamily: theme.headingFont,
@@ -305,7 +305,7 @@ function renderSequenceItem(
 
   if (item.kind === 'title') {
     return (
-      <div style={{ textAlign: 'center', paddingTop: '4em' }}>
+      <div style={{ textAlign: 'center', paddingTop: '4em', minHeight: `${pageH}px` }}>
         <h1
           style={{
             fontFamily: theme.headingFont,
@@ -362,6 +362,7 @@ function renderSequenceItem(
           color: theme.textColor,
           fontSize: `${Math.max(10, theme.bodyFontSize - 3)}px`,
           lineHeight: 1.5,
+          minHeight: `${pageH}px`,
         }}
       >
         {renderParagraphs(page.value, theme)}
@@ -378,6 +379,7 @@ function renderSequenceItem(
           paddingTop: '4em',
           fontFamily: theme.bodyFont,
           color: theme.textColor,
+          minHeight: `${pageH}px`,
         }}
       >
         {renderParagraphs(page.value, theme)}
@@ -617,6 +619,23 @@ export default function PreviewPanel({
     const chapter = state.chapters.find((c) => c.id === chapterId);
     if (!chapter) return;
     setEditTarget({ chapter, index, token });
+  };
+
+  const handleRemoveImage = async (target: { chapter: Chapter; index: number; token: InlineImageToken }, oldImageId: string): Promise<boolean> => {
+    const ok = await removeChapterImageToken({
+      state,
+      dispatch,
+      chapterId: target.chapter.id,
+      index: target.index,
+      token: target.token,
+      oldImageId,
+    });
+    if (!ok) {
+      showToast('Could not remove that image — it may have changed. Try again.');
+      return false;
+    }
+    setEditTarget(null);
+    return true;
   };
 
   const handleReplaceImage = async (target: { chapter: Chapter; index: number; token: InlineImageToken }, newToken: string, oldImageId: string): Promise<boolean> => {
@@ -975,7 +994,7 @@ export default function PreviewPanel({
               onClick={() => setFullscreen(false)}
               className="border border-white bg-white dark:bg-black p-2 text-[13px] font-bold text-black dark:text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-white focus:outline-solid"
             >
-              [✕ EXIT FULLSCREEN (ESC)]
+              [✕ EXIT FULLSCREEN]
             </button>
             <button
               ref={proofOptionsButtonRef}
@@ -1034,7 +1053,7 @@ export default function PreviewPanel({
                   data-testid="fullscreen-frame-scale"
                   style={{
                     transform: `scale(${scale})`,
-                    transformOrigin: 'top center',
+                    transformOrigin: 'top left',
                     width: `${previewWidth}px`,
                     height: naturalH === Infinity ? 'auto' : `${naturalH}px`,
                   }}
@@ -1054,6 +1073,7 @@ export default function PreviewPanel({
           onInsert={() => {}}
           existing={{ token: editTarget.token, index: editTarget.index }}
           onReplace={(newToken, oldImageId) => handleReplaceImage(editTarget, newToken, oldImageId)}
+          onRemove={(oldImageId) => handleRemoveImage(editTarget, oldImageId)}
         />
       )}
 

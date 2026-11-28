@@ -486,77 +486,8 @@ export async function deleteImageRecord(id: string): Promise<void> {
   logger.info('STORAGE', 'Image record deleted', { imageId: id });
 }
 
-/**
- * List images that WOULD be deleted by prune, without deleting anything.
- * Returns the unreferenced records and their total bytes, so the UI can
- * ask "are you sure?" with a real count first. Throws if the image
- * metadata list fails to load — the caller must show that error, never
- * silently treat "could not list" as "nothing to delete".
- */
-export async function listUnreferencedImages(
-  state: AppState,
-  historyStates: AppState[],
-): Promise<{ metadata: ImageMetadata[]; bytes: number }> {
-  const keep = collectReferencedImageIds(state);
-  for (const snapshot of historyStates) {
-    for (const id of collectReferencedImageIds(snapshot)) keep.add(id);
-  }
-  const all = await listAllImageMetadata();
-  for (const meta of all) {
-    logger.info('STORAGE', 'Prune candidate', {
-      id: meta.id,
-      referenced: keep.has(meta.id),
-    });
-  }
-  const unreferenced = all.filter((meta) => !keep.has(meta.id));
-  logger.debug('STORAGE', 'Listed unreferenced images', { count: unreferenced.length });
-  return {
-    metadata: unreferenced,
-    bytes: unreferenced.reduce((sum, meta) => sum + meta.byteLength, 0),
-  };
-}
-
-export async function pruneUnreferencedImages(
-  state: AppState,
-  historyStates: AppState[],
-  onlyIds?: string[],
-): Promise<{ deleted: number; bytesFreed: number }> {
-  const preview = await listUnreferencedImages(state, historyStates);
-  const targets =
-    onlyIds === undefined
-      ? preview.metadata
-      : preview.metadata.filter((meta) => onlyIds.includes(meta.id));
-  let deleted = 0;
-  let failed = 0;
-  let bytesFreed = 0;
-  for (const meta of targets) {
-    try {
-      await deleteImageRecord(meta.id);
-      deleted += 1;
-      bytesFreed += meta.byteLength;
-      logger.info('STORAGE', 'Deleted unreferenced image', {
-        id: meta.id,
-        fileName: meta.fileName,
-        byteLength: meta.byteLength,
-      });
-    } catch (err) {
-      failed += 1;
-      logger.warn('STORAGE', 'Failed to delete unreferenced image', {
-        id: meta.id,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-  logger.info('STORAGE', 'Pruned unreferenced images', {
-    requested: targets.length,
-    deleted,
-    failed,
-    bytesFreed,
-  });
-  return { deleted, bytesFreed };
-}
-
 export async function listAllImageMetadata(): Promise<ImageMetadata[]> {
+
   if (await isNative()) {
     return nativeListAllImageMetadata();
   }

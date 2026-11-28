@@ -6,9 +6,8 @@ import { useAppState, useAppDispatch } from '../store';
 import { exportProjectBackup, parseProjectBackup, parseProjectBackupFile, restoreCustomFontsFromBackup, restoreImagesFromBackup } from '../backup';
 import { useHistory } from '../historyStore';
 import { logger } from '../logger';
-import { getImageUrl, listUnreferencedImages, pruneUnreferencedImages } from '../imageStorage';
-import { formatBytes } from '../imageOptimizer';
-import type { CustomField, FrontMatter, ImageMetadata, SharedFrontMatter } from '../types';
+import { getImageUrl } from '../imageStorage';
+import type { CustomField, FrontMatter, SharedFrontMatter } from '../types';
 import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, createAlsoByAuthorPage, createNewsletterPage, createReviewPromptPage, effectiveFrontMatter, matterPages, resolveOrder } from '../frontMatter';
 
 /**
@@ -17,101 +16,13 @@ import { CHAPTERS_MARKER, EMPTY_SHARED, activeSeries, createAlsoByAuthorPage, cr
  */
 import { ERR_BACKUP_CORRUPT, toAppError, type AppError } from '../errors';
 import { ErrorDialog } from '../components/ErrorDialog';
-function PruneThumbnail({ imageId }: { imageId: string }): React.ReactElement {
-  const [url, setUrl] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    void getImageUrl(imageId).then((resolved) => {
-      if (cancelled) return;
-      if (resolved === null) {
-        logger.warn('STORAGE', 'Unreferenced image has no blob', { id: imageId });
-      }
-      setUrl(resolved);
-      setLoaded(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [imageId]);
-  if (!loaded || url === null) {
-    return (
-      <div className="w-[40px] h-[40px] shrink-0 border border-black/20 dark:border-white/20 flex items-center justify-center text-[10px] text-[rgba(0,0,0,0.5)] dark:text-[rgba(255,255,255,0.5)]">
-        No preview
-      </div>
-    );
-  }
-  return (
-    <img
-      src={url}
-      alt=""
-      className="w-[40px] h-[40px] shrink-0 border border-black/20 dark:border-white/20 object-contain"
-    />
-  );
-}
-
 export function BackupLibraryControls() {
+
   const state = useAppState();
   const dispatch = useAppDispatch();
   const { past, future, restoreHistory } = useHistory();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [restoreError, setRestoreError] = useState<AppError | null>(null);
-  const [pruneConfirm, setPruneConfirm] = useState<{ metadata: ImageMetadata[]; bytes: number } | null>(null);
-  const [pruneBusy, setPruneBusy] = useState(false);
-
-  // Two-step delete: first count what would go, then delete only on confirm.
-  // A storage-list failure shows an error instead of silently doing nothing.
-  const handlePrunePreview = (): void => {
-    if (pruneBusy) return;
-    setPruneBusy(true);
-    const historyStates = [...past, ...future].map((e) => e.state);
-    void listUnreferencedImages(state, historyStates)
-      .then((preview) => {
-        setPruneBusy(false);
-        if (preview.metadata.length === 0) {
-          toast('No unused images to delete');
-        } else {
-          setPruneConfirm({ metadata: preview.metadata, bytes: preview.bytes });
-        }
-      })
-      .catch((err) => {
-        setPruneBusy(false);
-        setRestoreError(toAppError(err, 'STORAGE'));
-      });
-  };
-
-  const handlePruneConfirm = (): void => {
-    if (pruneBusy || pruneConfirm === null) return;
-    setPruneBusy(true);
-    const previewedIds = pruneConfirm.metadata.map((meta) => meta.id);
-    const historyStates = [...past, ...future].map((e) => e.state);
-    void listUnreferencedImages(state, historyStates)
-      .then((fresh) => {
-        const stillUnreferenced = new Set(fresh.metadata.map((meta) => meta.id));
-        const idsToDelete = previewedIds.filter((id) => stillUnreferenced.has(id));
-        return pruneUnreferencedImages(state, historyStates, idsToDelete);
-      })
-      .then((result) => {
-        setPruneBusy(false);
-        setPruneConfirm(null);
-        if (result.deleted === 0) {
-          toast('No unused images to delete');
-        } else {
-          toast(
-            'Deleted ' +
-              result.deleted +
-              ' unused images (' +
-              formatBytes(result.bytesFreed) +
-              ' freed)',
-          );
-        }
-      })
-      .catch((err) => {
-        setPruneBusy(false);
-        setPruneConfirm(null);
-        setRestoreError(toAppError(err, 'STORAGE'));
-      });
-  };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
@@ -217,62 +128,7 @@ export function BackupLibraryControls() {
       >
         Restore from Backup
       </button>
-      <button
-        type="button"
-        className={buttonWhite}
-        disabled={pruneBusy}
-        onClick={handlePrunePreview}
-      >
-        Delete unused images
-      </button>
-      {pruneConfirm !== null && (
-        <div className="border border-black bg-white p-4 text-[15px] text-black dark:border-white dark:bg-black dark:text-white">
-          <p>
-            Delete {pruneConfirm.metadata.length} unused image{pruneConfirm.metadata.length === 1 ? '' : 's'} (
-            {formatBytes(pruneConfirm.bytes)} freed)? This cannot be undone.
-          </p>
-          <p className="mt-1 text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-            These images are not used anywhere — not in any chapter, the cover, a theme, or a custom page.
-          </p>
-          <div className="mt-3 max-h-[50vh] overflow-y-auto flex flex-col gap-2">
-            {pruneConfirm.metadata.map((image) => {
-              const added = new Date(image.addedAt);
-              const addedValid = !Number.isNaN(added.getTime());
-              return (
-                <div key={image.id} className="flex items-center gap-2 border border-black/10 dark:border-white/10 p-2">
-                  <PruneThumbnail imageId={image.id} />
-                  <div className="min-w-0 flex flex-col gap-0.5">
-                    <span className="truncate font-bold">{image.fileName || 'Untitled image'}</span>
-                    <span className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-                      {image.width && image.height ? `${image.width}×${image.height}px · ` : ''}
-                      {formatBytes(image.byteLength)}
-                      {addedValid ? ` · ${added.toLocaleDateString()}` : ''}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              className={buttonBlack}
-              disabled={pruneBusy}
-              onClick={handlePruneConfirm}
-            >
-              Delete {pruneConfirm.metadata.length} image{pruneConfirm.metadata.length === 1 ? '' : 's'}
-            </button>
-            <button
-              type="button"
-              className={buttonWhite}
-              disabled={pruneBusy}
-              onClick={() => setPruneConfirm(null)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
+
       <input
         ref={fileRef}
         type="file"

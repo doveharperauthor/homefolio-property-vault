@@ -516,28 +516,6 @@ export default function ThemesPanel() {
                   ▶
                 </button>
               </div>
-              {/* 44px touch target + pan-y: iOS range-thumb fix (r18 item 5). jsdom cannot prove finger drags — see phase2ThemesTypography.test.tsx; needs David's device test. */}
-              <input
-                type="range"
-                aria-label="Line spacing slider"
-                min={1.0}
-                max={2.5}
-                step={0.1}
-                value={activeTheme.lineSpacing}
-                onPointerDown={(e) => e.stopPropagation()}
-                onChange={(e) => {
-                  const next = Math.round(parseFloat(e.target.value) * 10) / 10;
-                  if (next !== activeTheme.lineSpacing) {
-                    void hapticSelection();
-                    update({ lineSpacing: next });
-                  }
-                }}
-                className="w-full min-h-[44px] h-11 appearance-none bg-transparent [touch-action:pan-y] transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40 [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:bg-black dark:[&::-webkit-slider-runnable-track]:bg-white [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-7 [&::-webkit-slider-thumb]:w-7 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-black dark:[&::-webkit-slider-thumb]:bg-white [&::-moz-range-track]:h-1 [&::-moz-range-track]:bg-black dark:[&::-moz-range-track]:bg-white [&::-moz-range-thumb]:h-7 [&::-moz-range-thumb]:w-7 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-black dark:[&::-moz-range-thumb]:bg-white"
-              />
-              <div className="flex justify-between text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-                <span>1.0</span>
-                <span>2.5</span>
-              </div>
               <div
                 aria-label="Line spacing sample"
                 className="rounded-none border border-black dark:border-white p-3"
@@ -725,6 +703,9 @@ export default function ThemesPanel() {
                       {activeTheme.sceneBreakImageId ? 'Replace image' : 'Choose image'}
                     </button>
                   </div>
+                  <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                    Renders 160 px wide in preview and ebook, 160 pt wide in print. For a crisp result upload at least 320 px wide — a bigger file won't make it bigger on the page.
+                  </p>
                   <input
                     ref={sceneBreakFileRef}
                     type="file"

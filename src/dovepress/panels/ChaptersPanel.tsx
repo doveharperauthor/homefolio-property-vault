@@ -11,7 +11,7 @@ import { getImageUrl } from '../imageStorage';
 import { logger } from '../logger';
 import PolishConfirmModal from '../components/PolishConfirmModal';
 import InsertImageModal from '../components/InsertImageModal';
-import { replaceChapterImageToken } from '../imageEdit';
+import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
@@ -882,6 +882,26 @@ const ChaptersPanel: React.FC = () => {
     []
   );
 
+  const handleRemoveImage = useCallback(
+    async (target: { chapter: Chapter; index: number; token: InlineImageToken }, oldImageId: string): Promise<boolean> => {
+      const ok = await removeChapterImageToken({
+        state,
+        dispatch,
+        chapterId: target.chapter.id,
+        index: target.index,
+        token: target.token,
+        oldImageId,
+      });
+      if (!ok) {
+        toast.error('Could not remove that image — it may have changed. Try again.');
+        return false;
+      }
+      setEditTarget(null);
+      return true;
+    },
+    [state, dispatch],
+  );
+
   const handleReplaceImage = useCallback(
     async (target: { chapter: Chapter; index: number; token: InlineImageToken }, newToken: string, oldImageId: string): Promise<boolean> => {
       const ok = await replaceChapterImageToken({
@@ -1019,7 +1039,7 @@ const ChaptersPanel: React.FC = () => {
 
       {chapters.length === 0 && parts.length === 0 ? (
         <div className="flex-1 flex items-center justify-center border border-black dark:border-white bg-white dark:bg-black p-4 text-[14px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] text-center">
-          No chapters yet. Paste or upload your manuscript in the Manuscript tab.
+          No chapters yet. Paste or upload your manuscript in the Text Editor tab.
         </div>
       ) : (
         <div className="flex flex-col gap-2 overflow-y-auto flex-1">
@@ -1089,6 +1109,7 @@ const ChaptersPanel: React.FC = () => {
           onInsert={() => {}}
           existing={{ token: editTarget.token, index: editTarget.index }}
           onReplace={(newToken, oldImageId) => handleReplaceImage(editTarget, newToken, oldImageId)}
+          onRemove={(oldImageId) => handleRemoveImage(editTarget, oldImageId)}
         />
       )}
 

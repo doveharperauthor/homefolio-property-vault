@@ -15,6 +15,8 @@ interface InsertImageModalProps {
   // Returns false when the token no longer matches (the chapter changed
   // under the modal); void/true means the replace landed.
   onReplace?: (newToken: string, oldImageId: string) => boolean | Promise<boolean> | void;
+  // Edit mode only. Returns false when the remove did not land (parent toasts).
+  onRemove?: (oldImageId: string) => boolean | Promise<boolean> | void;
 }
 
 
@@ -26,8 +28,21 @@ const alignmentOptions: { value: ImageAlignment; label: string }[] = [
   { value: 'full', label: 'FULL WIDTH' },
 ];
 
-const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClose, onInsert, existing, onReplace }) => {
+const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClose, onInsert, existing, onReplace, onRemove }) => {
   const isEditMode = existing !== undefined;
+  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
+
+  const handleRemove = async () => {
+    if (!existing || !onRemove || isRemoving) return;
+    setIsRemoving(true);
+    try {
+      const result = await onRemove(existing.token.imageId);
+      if (result !== false) onClose();
+    } finally {
+      setIsRemoving(false);
+    }
+  };
   const [altText, setAltText] = useState(existing?.token.altText ?? '');
   const [caption, setCaption] = useState(existing?.token.caption ?? '');
   const [alignment, setAlignment] = useState<ImageAlignment>(existing?.token.alignment ?? 'center');
@@ -38,6 +53,36 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
   const [error, setError] = useState<string | null>(null);
   const [existingUrl, setExistingUrl] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [showDiscardWarning, setShowDiscardWarning] = useState(false);
+
+  // Open-time values, captured once so a re-render (or the parent handing
+  // down a fresh `existing`) cannot shift the dirty baseline.
+  const initial = useRef({
+    altText: existing?.token.altText ?? '',
+    caption: existing?.token.caption ?? '',
+    alignment: existing?.token.alignment ?? 'center',
+    imageId: existing?.token.imageId,
+  });
+
+  // Alt text, caption, alignment and a picked replacement file are all
+  // editable here — any one of them counts as a change.
+  const isDirty =
+    altText.trim() !== initial.current.altText.trim() ||
+    caption.trim() !== initial.current.caption.trim() ||
+    alignment !== initial.current.alignment ||
+    optimized !== null;
+
+  const requestClose = useCallback(() => {
+    if (isSaving) return;
+    // The discard warning is edit-mode only: in insert mode Cancel/Escape
+    // close immediately, exactly as before (nothing is being replaced).
+    if (!isDirty || !isEditMode) {
+      onClose();
+      return;
+    }
+    setShowRemoveConfirm(false);
+    setShowDiscardWarning(true);
+  }, [isSaving, isDirty, isEditMode, onClose]);
 
   useEffect(() => {
     if (!isEditMode || !existing) return;
@@ -57,11 +102,21 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSaving) onClose();
+      if (e.key !== 'Escape') return;
+      if (isSaving) return;
+      if (showRemoveConfirm) {
+        setShowRemoveConfirm(false);
+        return;
+      }
+      if (showDiscardWarning) {
+        setShowDiscardWarning(false);
+        return;
+      }
+      requestClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isSaving]);
+  }, [requestClose, isSaving, showDiscardWarning, showRemoveConfirm]);
 
   const processFile = useCallback(async (file: File) => {
     if (!ACCEPTED_IMAGE_MIME.has(file.type)) {
@@ -205,19 +260,10 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]">
       <div className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white">
         <div className="p-4 border-b border-black dark:border-white flex flex-col gap-3">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start justify-start gap-3">
             <h3 className="text-[16px] font-bold text-black dark:text-white uppercase">
               {isEditMode ? 'Edit image' : 'Insert image'}
             </h3>
-            <button
-              onClick={() => {
-                if (!isSaving) onClose();
-              }}
-              className="shrink-0 w-10 h-10 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[18px] font-bold leading-none hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-              aria-label="Close"
-            >
-              &times;
-            </button>
           </div>
           <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Chapter: {chapterTitle}</p>
         </div>
@@ -226,7 +272,7 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
           <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             {isEditMode
               ? 'Editing this image — choose a new file below to replace it, or just change the text.'
-              : 'The image is added at the end of the chapter — move it in the Manuscript tab if you need it elsewhere.'}
+              : 'The image is added at the end of the chapter — move it in the Text Editor tab if you need it elsewhere.'}
           </p>
           {isEditMode && existingUrl !== null ? (
             <img
@@ -330,22 +376,79 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
         </div>
 
         <div className="p-4 border-t border-black dark:border-white flex flex-col gap-2">
+          {isEditMode && showRemoveConfirm ? (
+            <>
+              <p className="text-[15px] font-bold text-black dark:text-white">Remove this image from the chapter?</p>
+              <button
+                onClick={handleRemove}
+                disabled={isSaving || isRemoving}
+                className="w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              >
+                {isRemoving ? 'Removing…' : 'Remove image'}
+              </button>
+              <button
+                onClick={() => setShowRemoveConfirm(false)}
+                disabled={isSaving || isRemoving}
+                className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              >
+                Keep image
+              </button>
+            </>
+          ) : (
+            <>
           <button
             onClick={handleConfirm}
             disabled={!canConfirm}
             className="w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
-            {isSaving ? 'Saving…' : isEditMode ? 'Edit image' : 'Confirm'}
+            {isSaving ? 'Saving…' : isEditMode ? (isDirty ? 'Save edit' : 'Edit image') : 'Confirm'}
           </button>
+          {showDiscardWarning && (
+            <div
+              className="border border-black dark:border-white p-3 flex flex-col gap-2 text-black dark:text-white"
+              data-testid="discard-warning"
+            >
+              <p className="text-[15px] font-bold">Discard your changes to this image?</p>
+              <p className="text-[13px]">You'll lose:</p>
+              <ul className="list-disc pl-5 text-[13px]">
+                {optimized !== null && <li>the replacement image you picked</li>}
+                {altText.trim() !== initial.current.altText.trim() && <li>the alt text you changed</li>}
+                {caption.trim() !== initial.current.caption.trim() && <li>the caption you typed</li>}
+                {alignment !== initial.current.alignment && <li>the alignment you changed</li>}
+              </ul>
+            </div>
+          )}
           <button
             onClick={() => {
-              if (!isSaving) onClose();
+              if (isSaving) return;
+              if (showDiscardWarning) onClose();
+              else requestClose();
             }}
             disabled={isSaving}
             className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
-            Cancel
+            {showDiscardWarning ? 'Discard changes' : 'Cancel'}
           </button>
+          {showDiscardWarning && (
+            <button
+              onClick={() => setShowDiscardWarning(false)}
+              disabled={isSaving}
+              className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            >
+              Keep editing
+            </button>
+          )}
+              {isEditMode && (
+                <button
+                  onClick={() => { setShowDiscardWarning(false); setShowRemoveConfirm(true); }}
+                  disabled={isSaving}
+                  className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                >
+                  Remove image
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>
