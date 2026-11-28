@@ -5,7 +5,7 @@ import { isSceneBreakLine } from './chapterDetector';
 export type NarrativeBlock =
   | { kind: 'paragraph'; text: string }
   | { kind: 'image'; token: InlineImageToken }
-  | { kind: 'scene-break' }
+  | { kind: 'scene-break'; text: string }
   | { kind: 'verse'; lines: string[]; stanzas: string[][] }
   | { kind: 'letter'; text: string; paragraphs: string[] }
   | { kind: 'chat'; messages: Array<{ sender: 'left' | 'right' | 'neutral'; text: string }> }
@@ -102,6 +102,23 @@ export function parseChatBody(body: string): ChatMessage[] {
   return messages;
 }
 
+function isQuoteLine(line: string): boolean {
+  return line.startsWith('> ') || line.trim() === '>';
+}
+
+// A quote needs at least one real '> ' line; a lone bare '>' is ordinary text.
+function isQuoteRun(lines: string[]): boolean {
+  return lines.length > 0 && lines.every(isQuoteLine) && lines.some((line) => line.startsWith('> '));
+}
+
+function trimEmptyEdges(lines: string[]): string[] {
+  let start = 0;
+  let end = lines.length;
+  while (start < end && (lines[start] ?? '').trim() === '') start += 1;
+  while (end > start && (lines[end - 1] ?? '').trim() === '') end -= 1;
+  return lines.slice(start, end);
+}
+
 function classifySegment(segment: string): NarrativeBlock {
   const imageToken: InlineImageToken | null = parseInlineImageToken(segment.trim());
   if (imageToken) {
@@ -109,18 +126,20 @@ function classifySegment(segment: string): NarrativeBlock {
   }
 
   if (isSceneBreakLine(segment)) {
-    return { kind: 'scene-break' };
+    return { kind: 'scene-break', text: segment.trim() };
   }
 
   const nonEmptyLines = segment.split('\n').filter((line) => line.trim() !== '');
-  if (nonEmptyLines.length > 0 && nonEmptyLines.every((line) => line.startsWith('> '))) {
-    const quoteLines = nonEmptyLines.map((line) => line.slice(2));
+  if (isQuoteRun(nonEmptyLines)) {
+    const quoteLines = trimEmptyEdges(
+      nonEmptyLines.map((line) => (line.trim() === '>' ? '' : line.slice(2))),
+    );
     const lastLine = quoteLines[quoteLines.length - 1] ?? '';
     if (lastLine.startsWith('--') || lastLine.startsWith('—')) {
       const attribution = lastLine.replace(/^[—–-]+\s*/, '').trim();
       return {
         kind: 'blockquote',
-        text: quoteLines.slice(0, -1).join('\n'),
+        text: trimEmptyEdges(quoteLines.slice(0, -1)).join('\n'),
         attribution,
       };
     }
@@ -175,9 +194,14 @@ export function parseContentBlocks(content: string): NarrativeBlock[] {
       }
 
       if (closingIndex === -1) {
-        flushBuffer();
-        blocks.push(classifySegment(lines.slice(index).join('\n')));
-        return blocks;
+        // No closing fence anywhere in the rest of the chapter: treat the
+        // opener line as ordinary text and let normal line-by-line parsing
+        // continue. Paragraphs, scene breaks, images, quotes, and any later
+        // (unrelated) fences are still recognised individually instead of
+        // being swallowed into one block.
+        buffer.push(line);
+        index += 1;
+        continue;
       }
 
       flushBuffer();
@@ -202,6 +226,12 @@ export function parseContentBlocks(content: string): NarrativeBlock[] {
       blocks.push({ kind: 'image', token: imageToken });
       index += 1;
       continue;
+    }
+
+    // A quote directly followed by a non-quote line ends the quote: flush it
+    // so the following line starts its own block.
+    if (isQuoteRun(buffer) && !isQuoteLine(line)) {
+      flushBuffer();
     }
 
     buffer.push(line);

@@ -3,25 +3,39 @@ const VERSE_SNIPPET =
 const LETTER_SNIPPET =
   "\n\n```letter\nDate: October 14\n\nDear Friend,\n\nBody of the letter goes here.\n\nBest,\nName\n```\n\n";
 const CHAT_SNIPPET = "\n\n```chat\n< Are you there?\n> Yes, just arrived.\n```\n\n";
-const EPIGRAPH_SNIPPET =
-  "\n\n> \"A quotation to open a chapter or scene.\"\n> -- Author, Source\n\n";
+const EPIGRAPH_QUOTE_TEXT = 'A quotation to open a chapter or scene.';
+const EPIGRAPH_ATTRIBUTION = 'Author, Source';
+export const EPIGRAPH_VALUE = `"${EPIGRAPH_QUOTE_TEXT}" \u2014 ${EPIGRAPH_ATTRIBUTION}`;
 
-const OPTIONS: ReadonlyArray<{ label: string; snippet: string }> = [
+const CONTENT_OPTIONS: ReadonlyArray<{ label: string; snippet: string }> = [
   { label: '[VERSE / POETRY]', snippet: VERSE_SNIPPET },
   { label: '[LETTER / NOTE]', snippet: LETTER_SNIPPET },
   { label: '[TEXT MESSAGES]', snippet: CHAT_SNIPPET },
-  { label: '[EPIGRAPH / QUOTE]', snippet: EPIGRAPH_SNIPPET },
 ];
 
 export interface InsertNarrativeModalProps {
   chapterTitle: string;
+  hasEpigraph: boolean;
   onClose: () => void;
   onInsert: (snippet: string) => void;
+  onInsertEpigraph: (value: string) => void;
 }
 
-export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: InsertNarrativeModalProps) {
+export function InsertNarrativeModal({
+  chapterTitle,
+  hasEpigraph,
+  onClose,
+  onInsert,
+  onInsertEpigraph,
+}: InsertNarrativeModalProps) {
   const handleSelect = (snippet: string) => {
     onInsert(snippet);
+    onClose();
+  };
+
+  const handleSelectEpigraph = () => {
+    if (hasEpigraph) return;
+    onInsertEpigraph(EPIGRAPH_VALUE);
     onClose();
   };
 
@@ -52,7 +66,7 @@ export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: Insert
 
         <div className="p-4 flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2">
-            {OPTIONS.map((option) => (
+            {CONTENT_OPTIONS.map((option) => (
               <button
                 key={option.label}
                 type="button"
@@ -62,9 +76,21 @@ export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: Insert
                 {option.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={handleSelectEpigraph}
+              disabled={hasEpigraph}
+              title={hasEpigraph ? 'An epigraph is already set for this chapter.' : undefined}
+              className="border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[12px] font-bold font-mono uppercase px-4 py-4 hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white disabled:opacity-40 disabled:hover:bg-white disabled:dark:hover:bg-black disabled:hover:text-black disabled:dark:hover:text-white disabled:cursor-not-allowed"
+            >
+              [EPIGRAPH / QUOTE]
+            </button>
           </div>
           <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-            Inserts at the end of the chapter. Edit the placeholder text after inserting.
+            Verse, letter, and text message elements insert at the end of the chapter. Epigraph sets the
+            chapter's epigraph field, shown under the title.
+            {hasEpigraph ? ' This chapter already has an epigraph set.' : ''} Edit the placeholder text
+            after inserting.
           </p>
         </div>
       </div>

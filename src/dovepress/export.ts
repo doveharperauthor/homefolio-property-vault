@@ -305,7 +305,7 @@ function chapterXhtml(
             return '<figure class="fig-scene"><img src="' + sceneHref + '" alt="" /></figure>';
           }
         }
-        return '<p class="scene-break">' + escapeXml(theme.sceneBreakOrnament || '***') + '</p>';
+        return '<p class="scene-break">' + escapeXml(theme.sceneBreakOrnament || block.text) + '</p>';
       }
       if (block.kind === 'image') {
         const imageToken = block.token;
@@ -1040,7 +1040,7 @@ export function renderStyledParagraphs(
       }
       doc.setFont(bodyFont, 'normal');
       doc.setFontSize(bodySize);
-      doc.text(opts.sceneBreakOrnament || '***', x + maxWidth / 2, y, { align: 'center' });
+      doc.text(opts.sceneBreakOrnament || block.text, x + maxWidth / 2, y, { align: 'center' });
       y += lh;
       firstPara = false;
       continue;
@@ -1163,25 +1163,58 @@ export function renderStyledParagraphs(
           if (w > boxW) boxW = w;
         }
         boxW = Math.min(boxW, maxWidth * 0.7);
+        // Empty message: nothing to draw (a degenerate box would not advance y).
+        if (!wrappedLines.length) continue;
         const boxH = wrappedLines.length * lh + 10;
-        // Overflow check BEFORE drawing: a bubble never straddles a page.
-        if (y + boxH > pageH - margin) breakPage();
         const outgoing = msg.sender === 'right';
         const boxX = outgoing ? x + maxWidth - boxW - 8 : x + 8;
-        if (outgoing) {
-          doc.setFillColor(0, 0, 0);
-          doc.rect(boxX, y, boxW, boxH, 'F');
-          doc.setTextColor(255, 255, 255);
-        } else {
-          doc.setDrawColor(0);
-          doc.rect(boxX, y, boxW, boxH);
+        const pageBottom = pageH - margin;
+        // Draw one page-sized piece of the bubble: box first, then its text.
+        const drawChunk = (lines: string[], top: number): number => {
+          const chunkH = lines.length * lh + 10;
+          if (outgoing) {
+            doc.setFillColor(0, 0, 0);
+            doc.rect(boxX, top, boxW, chunkH, 'F');
+            doc.setTextColor(255, 255, 255);
+          } else {
+            doc.setDrawColor(0);
+            doc.rect(boxX, top, boxW, chunkH);
+            doc.setTextColor(0);
+          }
+          lines.forEach((wline, k) => {
+            doc.text(wline, boxX + 6, top + 6 + bodySize + k * lh);
+          });
           doc.setTextColor(0);
+          return chunkH;
+        };
+        if (y + boxH <= pageBottom) {
+          // Fits on the current page: one bubble, exactly as before.
+          drawChunk(wrappedLines, y);
+          y += boxH + 6;
+        } else {
+          if (boxH <= pageBottom - margin) {
+            // Too tall for the rest of this page, but it fits whole on a fresh
+            // one (breakPage resets y to the top margin): move the bubble intact.
+            breakPage();
+            drawChunk(wrappedLines, y);
+            y += boxH + 6;
+          } else {
+            // Over-long bubble: split it across pages. Every chunk must take at
+            // least one line, so if not even one line fits in what is left of
+            // this page, turn the page first (one line always fits on a fresh
+            // page, since lh + 10 is far smaller than the usable height).
+            if (pageBottom - y < lh + 10) breakPage();
+            const remaining = wrappedLines.slice();
+            while (remaining.length) {
+              // One line is at most wrapW wide and one line tall, so a chunk of
+              // floor((room - 10) / lh) lines never overflows the page bottom.
+              const maxLines = Math.max(1, Math.floor((pageBottom - y - 10) / lh));
+              const chunk = remaining.splice(0, maxLines);
+              y += drawChunk(chunk, y) + 6;
+              if (remaining.length) breakPage();
+            }
+          }
         }
-        wrappedLines.forEach((wline, k) => {
-          doc.text(wline, boxX + 6, y + 6 + bodySize + k * lh);
-        });
-        doc.setTextColor(0);
-        y += boxH + 6;
       }
       firstPara = false;
       continue;

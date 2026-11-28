@@ -900,6 +900,25 @@ const ChaptersPanel: React.FC = () => {
     [chapters, dispatch]
   );
 
+  const handleInsertEpigraph = useCallback(
+    (chapter: Chapter, value: string) => {
+      const live = chapters.find((c) => c.id === chapter.id);
+      if (!live) {
+        setNarrativeTarget(null);
+        return;
+      }
+      if (live.epigraph) {
+        setNarrativeTarget(null);
+        return;
+      }
+      const updated = chapters.map((c) => (c.id === live.id ? { ...c, epigraph: value } : c));
+      dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, epigraph: value } });
+      dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
+      setNarrativeTarget(null);
+    },
+    [chapters, dispatch]
+  );
+
   const handleEditImage = useCallback(
     (chapter: Chapter, index: number, token: InlineImageToken) => {
       setEditTarget({ chapter, index, token });
@@ -1131,8 +1150,12 @@ const ChaptersPanel: React.FC = () => {
       {narrativeTarget !== null && (
         <InsertNarrativeModal
           chapterTitle={narrativeTarget.title}
+          hasEpigraph={Boolean(
+            (chapters.find((c) => c.id === narrativeTarget.id) ?? narrativeTarget).epigraph
+          )}
           onClose={() => setNarrativeTarget(null)}
           onInsert={(snippet) => handleInsertNarrative(narrativeTarget, snippet)}
+          onInsertEpigraph={(value) => handleInsertEpigraph(narrativeTarget, value)}
         />
       )}
       {editTarget !== null && (
