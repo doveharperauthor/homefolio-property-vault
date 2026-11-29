@@ -428,3 +428,108 @@ describe('ManuscriptPanel Opus fix round 2', () => {
     expect(screen.getByText(/Opening quote: none set/i)).toBeTruthy();
   });
 });
+
+describe('ManuscriptPanel Opus fix round 3', () => {
+  it('aborts the save when a same-title heading is typed above the target, keeping the typed quote', () => {
+    renderPanel(RAW);
+    const ta = manuscript();
+    // Cursor inside Chapter Two, then open its editor.
+    const caret = ta.value.indexOf('Second para.');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(caret, caret);
+    fireEvent.select(ta);
+    fireEvent.click(ta);
+    fireEvent.click(screen.getByText(/Opening quote: none set/i));
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+    fireEvent.change(screen.getByPlaceholderText('Optional'), { target: { value: 'Plato' } });
+
+    // A second '# Chapter Two' heading appears above the target in the live
+    // text, but the chapter list has not been re-parsed yet: live has two
+    // 'Chapter Two's, state still has one.
+    const diverged =
+      '# Chapter One\n\nFirst para.\n\n# Chapter Two\n\nNew text.\n\n# Chapter Two\n\nSecond para.\n';
+    act(() => {
+      dispatchRef.current?.({ type: 'SET_RAW_TEXT', payload: diverged });
+    });
+    expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    // Aborted: the editor stays open with the typed quote and author, the
+    // message explains why, and nothing was written anywhere.
+    expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Quote text') as HTMLInputElement).value).toBe('Be kind.');
+    expect((screen.getByPlaceholderText('Optional') as HTMLInputElement).value).toBe('Plato');
+    expect(statusText()).toMatch(/couldn't save that quote/i);
+    expect(manuscript().value).not.toContain('"Be kind."');
+    const stored = JSON.parse(localStorage.getItem('dovepress-state') ?? '{}') as {
+      chapters: { title: string; epigraph?: string }[];
+    };
+    expect(stored.chapters.every((c) => !(c.epigraph ?? '').includes('Be kind.'))).toBe(true);
+  });
+
+  it('still aborts a retry after the lists sync, when the recorded occurrence has shifted', () => {
+    renderPanel(RAW);
+    const ta = manuscript();
+    const caret = ta.value.indexOf('Second para.');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(caret, caret);
+    fireEvent.select(ta);
+    fireEvent.click(ta);
+    fireEvent.click(screen.getByText(/Opening quote: none set/i));
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+
+    const diverged =
+      '# Chapter One\n\nFirst para.\n\n# Chapter Two\n\nNew text.\n\n# Chapter Two\n\nSecond para.\n';
+    act(() => {
+      dispatchRef.current?.({ type: 'SET_RAW_TEXT', payload: diverged });
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
+
+    // The re-parse catches up: live and state now agree with each other
+    // (two 'Chapter Two's each), but the occurrence recorded at open has
+    // shifted under the new heading, so a retry must still abort rather
+    // than write the quote under the new heading.
+    act(() => {
+      dispatchRef.current?.({ type: 'SET_CHAPTERS', payload: detectChapters(diverged) });
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Quote text') as HTMLInputElement).value).toBe('Be kind.');
+    expect(manuscript().value).not.toContain('"Be kind."');
+  });
+
+  it('saves the quote to the renamed chapter when its heading is renamed while the editor is open', async () => {
+    renderPanel(RAW);
+    const ta = manuscript();
+    const caret = ta.value.indexOf('Second para.');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(caret, caret);
+    fireEvent.select(ta);
+    fireEvent.click(ta);
+    fireEvent.click(screen.getByText(/Opening quote: none set/i));
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+
+    // Rename Chapter Two's heading in the manuscript while the editor is open.
+    fireEvent.change(ta, { target: { value: ta.value.replace('# Chapter Two', '# Chapter Two Revised') } });
+
+    // The editor stays open (a rename is not a delete) with the typed quote.
+    expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Quote text') as HTMLInputElement).value).toBe('Be kind.');
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await screen.findByText(/Saved ✓/);
+    const value = manuscript().value;
+    const revised = value.split('# Chapter Two Revised')[1] ?? '';
+    expect(revised).toContain('"Be kind."');
+    const stored = JSON.parse(localStorage.getItem('dovepress-state') ?? '{}') as {
+      chapters: { title: string; epigraph?: string }[];
+    };
+    expect(stored.chapters.find((c) => c.title === 'Chapter Two Revised')?.epigraph).toContain(
+      'Be kind.',
+    );
+  });
+});

@@ -126,10 +126,48 @@ const ManuscriptPanel: React.FC = () => {
     return [...state.chapters].sort((a, b) => a.order - b.order);
   }
 
-  // Stable identity of the chapter whose epigraph editor is open: chapter ids
-  // are regenerated on every parse, so the editor tracks title + occurrence
-  // (in the state list at open time) instead of the id.
-  const epigraphEditTargetRef = useRef<{ title: string; occurrence: number } | null>(null);
+  // Stable identity of the chapter whose epigraph editor is open. Chapter
+  // ids are regenerated on every parse, so the editor tracks the chapter by
+  // title + occurrence — counted separately on each side, because the live
+  // list is in text order and the state list is in user-reordered order and
+  // the two orders only agree when nothing was reordered. The live index
+  // and live count let the editor tell a rename (same count, chapter still
+  // at the recorded index) from a delete (count changed or index gone), and
+  // the live title count catches a same-title heading added above the target
+  // after open, which would otherwise shift the recorded occurrence.
+  const epigraphEditTargetRef = useRef<{
+    title: string;
+    liveOccurrence: number;
+    stateOccurrence: number;
+    liveIndex: number;
+    liveCount: number;
+    liveTitleCount: number;
+  } | null>(null);
+
+  // Resolve the editor's target chapter in a fresh live parse. Returns the
+  // live chapter's current title, occurrence and index, or null when the
+  // chapter is gone. A rename is tolerated: when the title no longer
+  // resolves but the chapter count is unchanged and a chapter still sits at
+  // the recorded live index, that chapter is the renamed target. A delete
+  // changes the count (or removes the chapter), so it resolves to null.
+  function resolveEditTarget(live: ChapterList): {
+    title: string;
+    occurrence: number;
+    liveIndex: number;
+  } | null {
+    const target = epigraphEditTargetRef.current;
+    if (!target) return null;
+    const byTitle = findByTitleOccurrence(live, target.title, target.liveOccurrence);
+    if (byTitle) {
+      return { title: target.title, occurrence: target.liveOccurrence, liveIndex: byTitle.index };
+    }
+    const atIndex = live[target.liveIndex];
+    if (atIndex && live.length === target.liveCount) {
+      const title = atIndex.title?.trim() ?? '';
+      return { title, occurrence: titleOccurrence(live, target.liveIndex), liveIndex: target.liveIndex };
+    }
+    return null;
+  }
 
   // The chapter the cursor is in, or null when there is none.
   // A cursor before the first heading (including position 0, i.e. before any
@@ -141,13 +179,17 @@ const ManuscriptPanel: React.FC = () => {
     const chapters = orderedChapters();
     const live = detectChapters(rawText);
     const idx = chapterIndexAtCursor(rawText, cursorPos);
-    if (idx < 0) return chapters[0] ?? null;
-    const liveChapter = live[idx];
-    if (!liveChapter) return chapters[0] ?? null;
+    // The fallback chapter is the TEXT-first chapter, not the first chapter
+    // in user-reordered state order: a cursor before the first heading
+    // belongs to chapter one as it appears in the text. With no headings
+    // the live parse holds the single fallback chapter; with no text at
+    // all there is no live chapter and the state fallback is all that's left.
+    const liveTarget = live[idx] ?? live[0];
+    if (!liveTarget) return chapters[0] ?? null;
     const hit = findByTitleOccurrence(
       [...state.chapters],
-      liveChapter.title?.trim() ?? '',
-      titleOccurrence(live, idx),
+      liveTarget.title?.trim() ?? '',
+      titleOccurrence(live, live.indexOf(liveTarget)),
     );
     return hit ? hit.chapter : null;
   }
@@ -161,9 +203,23 @@ const ManuscriptPanel: React.FC = () => {
       epigraphSavedTimer.current = null;
     }
     const sIdx = state.chapters.findIndex((c) => c.id === id);
+    // The editor opens for the chapter the cursor is in, so its live
+    // position comes from the cursor, not from the state id: ids are
+    // regenerated on every parse. Occurrence is counted separately on each
+    // side — live order for the live lookup, state order for the state
+    // lookup — because a reorder makes the two orders differ, and one
+    // shared occurrence can point at different chapters on each side.
+    const live = detectChapters(rawText);
+    const rawIdx = chapterIndexAtCursor(rawText, cursorPos);
+    const liveIdx = rawIdx < 0 ? 0 : rawIdx;
+    const refTitle = chapter.title?.trim() ?? '';
     epigraphEditTargetRef.current = {
-      title: chapter.title?.trim() ?? '',
-      occurrence: sIdx >= 0 ? titleOccurrence([...state.chapters], sIdx) : 0,
+      title: refTitle,
+      liveOccurrence: live[liveIdx] ? titleOccurrence(live, liveIdx) : 0,
+      stateOccurrence: sIdx >= 0 ? titleOccurrence([...state.chapters], sIdx) : 0,
+      liveIndex: liveIdx,
+      liveCount: live.length,
+      liveTitleCount: live.filter((c) => (c.title?.trim() ?? '') === refTitle).length,
     };
     setEpigraphEditId(id);
     setEpigraphQuote(quote);
@@ -171,10 +227,12 @@ const ManuscriptPanel: React.FC = () => {
     setEpigraphSaved(false);
   }
 
+  // Closing the editor keeps the typed quote and author in state instead of
+  // clearing them: an abort or an auto-close must not throw the user's input
+  // away. Opening an editor always reseeds both fields from the chapter, so
+  // a later open never shows stale text.
   function closeEpigraphEditor() {
     setEpigraphEditId(null);
-    setEpigraphQuote('');
-    setEpigraphAuthor('');
     epigraphEditTargetRef.current = null;
   }
 
@@ -188,21 +246,58 @@ const ManuscriptPanel: React.FC = () => {
     }
     const liveText = liveRawTextRef.current;
     const liveChapters = detectChapters(liveText);
-    // Match by heading title + occurrence on BOTH sides: a bare index would
-    // write the epigraph into the wrong chapter when the live list and the
-    // state list disagree about the chapter count (e.g. a heading typed
-    // above the target that hasn't been re-parsed yet).
-    const liveHit = findByTitleOccurrence(liveChapters, target.title, target.occurrence);
-    const stateHit = findByTitleOccurrence([...state.chapters], target.title, target.occurrence);
-    if (!liveHit || !stateHit) {
+    // Resolve the target in the live list (tolerating a rename), then match
+    // it on each side with the occurrence counted over THAT side's list: the
+    // live list is in text order and the state list in user-reordered order,
+    // so one shared occurrence can point at different chapters after a
+    // reorder. A bare index would do the same.
+    const resolved = resolveEditTarget(liveChapters);
+    const liveChapter = resolved ? liveChapters[resolved.liveIndex] : undefined;
+    const stateHit = resolved
+      ? findByTitleOccurrence([...state.chapters], resolved.title, target.stateOccurrence)
+      : null;
+    // A same-title heading typed above the target shifts the occurrence on
+    // one side only until the lists are re-parsed together: the two sides
+    // must agree about how many chapters share the resolved title, or the
+    // match could silently land on the wrong chapter. The same check against
+    // the count recorded at open catches a retry after the lists sync, when
+    // the counts agree with each other but the recorded occurrence has
+    // shifted under a new same-title heading.
+    const titleCount = (list: { title?: string }[], title: string) =>
+      list.filter((c) => (c.title?.trim() ?? '') === title).length;
+    const liveTitleCount = resolved ? titleCount(liveChapters, resolved.title) : 0;
+    const stateTitleCount = resolved ? titleCount(state.chapters, resolved.title) : 0;
+    if (
+      !resolved ||
+      !liveChapter ||
+      !stateHit ||
+      liveTitleCount !== stateTitleCount ||
+      liveTitleCount !== target.liveTitleCount
+    ) {
       // The chapter changed under the editor — abort without dispatching
-      // anything, so no text is lost or misplaced.
-      closeEpigraphEditor();
-      showMarkerMsg("Couldn't save that quote — the chapter changed. Open it again to retry.");
+      // anything, so no text is lost or misplaced. The editor stays open
+      // with the typed quote intact: the user can fix the heading and retry
+      // without retyping. Refresh the target from the current state chapter
+      // (by id) so a retry resolves against the lists as they are now; when
+      // the id no longer resolves (a re-parse regenerated it) the recorded
+      // target is left alone and the auto-close effect handles a truly gone
+      // chapter.
+      const current = state.chapters.find((c) => c.id === id);
+      if (current) {
+        const sIdx = state.chapters.findIndex((c) => c.id === id);
+        epigraphEditTargetRef.current = {
+          ...target,
+          title: current.title?.trim() ?? '',
+          stateOccurrence: sIdx >= 0 ? titleOccurrence([...state.chapters], sIdx) : 0,
+        };
+      }
+      showMarkerMsg("Couldn't save that quote — the chapter changed. Fix the heading and try again.");
       return;
     }
     const value = joinEpigraph(epigraphQuote, epigraphAuthor);
-    const liveUpdated = liveChapters.map((c, i) => (i === liveHit.index ? { ...c, epigraph: value } : c));
+    const liveUpdated = liveChapters.map((c, i) =>
+      i === resolved.liveIndex ? { ...c, epigraph: value } : c,
+    );
     dispatch({ type: 'UPDATE_CHAPTER', payload: { id: stateHit.chapter.id, epigraph: value } });
     dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(liveUpdated) });
     closeEpigraphEditor();
@@ -249,8 +344,28 @@ const ManuscriptPanel: React.FC = () => {
     const target = epigraphEditTargetRef.current;
     if (!target) return;
     const live = detectChapters(rawText);
-    if (live.length > 0 && !findByTitleOccurrence(live, target.title, target.occurrence)) {
+    if (live.length === 0) return;
+    const resolved = resolveEditTarget(live);
+    if (!resolved) {
       closeEpigraphEditor();
+      return;
+    }
+    // The chapter moved or was renamed under the editor: refresh the
+    // recorded target so the editor (and a later save) track it, including
+    // the title count baseline the save guards against.
+    if (
+      resolved.title !== target.title ||
+      resolved.occurrence !== target.liveOccurrence ||
+      resolved.liveIndex !== target.liveIndex
+    ) {
+      epigraphEditTargetRef.current = {
+        ...target,
+        title: resolved.title,
+        liveOccurrence: resolved.occurrence,
+        liveIndex: resolved.liveIndex,
+        liveCount: live.length,
+        liveTitleCount: live.filter((c) => (c.title?.trim() ?? '') === resolved.title).length,
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [epigraphEditId, rawText]);
@@ -811,7 +926,7 @@ const ManuscriptPanel: React.FC = () => {
           if (!chapter && epigraphEditId === null) return null;
           // The editor must have a resolvable owner: if its chapter stopped
           // resolving (row deleted, heading gone), hide it — the effect
-          // above clears the id. Matched by title + occurrence, like the
+          // above clears the id. Resolution is rename-tolerant, like the
           // save path, because ids are regenerated on every parse. With no
           // chapters at all (manuscript cleared) there is nothing to resolve
           // against, so the editor stays visible and the typed quote isn't lost.
@@ -821,7 +936,7 @@ const ManuscriptPanel: React.FC = () => {
             const resolves =
               live.length === 0 ||
               (target
-                ? findByTitleOccurrence(live, target.title, target.occurrence) !== null
+                ? resolveEditTarget(live) !== null
                 : state.chapters.some((c) => c.id === epigraphEditId));
             if (!resolves) return null;
           }
