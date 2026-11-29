@@ -103,9 +103,9 @@ const ManuscriptPanel: React.FC = () => {
   // A cursor before the first heading (including position 0, i.e. before any
   // click) belongs to chapter one, so the line is visible on first render.
   function epigraphChapterAtCursor() {
-    const idx = chapterIndexAtCursor(rawText, cursorPos);
-    if (idx < 0) return null;
     const chapters = orderedChapters();
+    const idx = chapterIndexAtCursor(rawText, cursorPos);
+    if (idx < 0) return chapters[0] ?? null;
     return chapters[idx] ?? null;
   }
 

@@ -272,4 +272,27 @@ describe('ManuscriptPanel Opus fix round', () => {
     expect((screen.getByPlaceholderText('Quote text') as HTMLInputElement).value).toBe('Be kind.');
     expect(screen.getByRole('button', { name: /^save$/i })).toBeTruthy();
   });
+
+  it('epigraph line renders for a manuscript with no headings', async () => {
+    // No headings at all: the opening-quote line must still render (it used
+    // to vanish because the cursor chapter resolved to null), and the editor
+    // must open and save against the single fallback chapter.
+    const withoutQuote = 'Body text, no headings, no epigraph.\n';
+    renderPanel(withoutQuote);
+    expect(screen.getByText(/Opening quote: none set/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByText(/Opening quote: none set/i));
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await screen.findByText(/Saved ✓/);
+    expect(screen.getByText(/Opening quote: "Be kind\."/i)).toBeTruthy();
+    cleanup();
+
+    // A leading `> ...` line in heading-less text stays in the body (the
+    // no-heading fallback does not parse epigraphs), but the line still renders.
+    const withQuote = '> "A quote" — Someone\n\nBody text, no headings at all.\n';
+    renderPanel(withQuote);
+    expect(screen.getByText(/Opening quote: none set/i)).toBeTruthy();
+  });
 });
