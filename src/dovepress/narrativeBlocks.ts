@@ -187,7 +187,13 @@ export function parseContentBlocks(content: string): NarrativeBlock[] {
     if (fence !== null) {
       let closingIndex = -1;
       for (let probe = index + 1; probe < lines.length; probe += 1) {
-        if (isClosingFence(lines[probe]?.trim() ?? '')) {
+        const probeTrimmed = lines[probe]?.trim() ?? '';
+        if (matchNarrativeFence(probeTrimmed) !== null) {
+          // A new fence opener before any closer: this fence is unclosed.
+          // Leave closingIndex at -1 so the unclosed branch runs.
+          break;
+        }
+        if (isClosingFence(probeTrimmed)) {
           closingIndex = probe;
           break;
         }
@@ -231,6 +237,20 @@ export function parseContentBlocks(content: string): NarrativeBlock[] {
     // A quote directly followed by a non-quote line ends the quote: flush it
     // so the following line starts its own block.
     if (isQuoteRun(buffer) && !isQuoteLine(line)) {
+      flushBuffer();
+    }
+
+    // A real quote line ("> text", not a bare ">") arriving while the buffer
+    // holds plain paragraph text ends that paragraph: flush so the quote
+    // starts its own block. No flush inside unclosed-fence fallback text
+    // (the buffer holds a fence opener): those lines are ordinary text,
+    // not a paragraph followed by a quote.
+    if (
+      line.startsWith('> ') &&
+      buffer.length > 0 &&
+      !isQuoteRun(buffer) &&
+      !buffer.some((buffered) => matchNarrativeFence(buffered.trim()) !== null)
+    ) {
       flushBuffer();
     }
 

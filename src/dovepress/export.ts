@@ -1969,6 +1969,8 @@ function renderMatterPdf(
     x: lm, y, maxWidth: tw, lineHeight: lineH, pageH: c.pageH, margin: c.baseMargin,
     bodyFont: c.bodyFont, bodySize,
     justify: false, dropCaps: false, firstLineSmallCaps: false, paragraphIndent: false,
+    // Empty ornament is a sentinel, not a value: renderStyledParagraphs falls
+    // back to the writer's typed mark via `||`, so do not change this to `??`.
     sceneBreakOrnament: '', finishPage: c.finishPage, newPage: c.newPage,
     images: c.images ?? new Map(),
   });

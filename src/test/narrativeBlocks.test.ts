@@ -267,6 +267,55 @@ describe('parseContentBlocks edge cases and round-trip', () => {
     expect(text).toContain('A final paragraph.');
   });
 
+  it('an unclosed verse fence does not swallow a complete chat block later in the chapter', () => {
+    const content = [
+      '```verse',
+      'Unclosed verse line one',
+      'Unclosed verse line two',
+      '',
+      'A plain paragraph here.',
+      '',
+      '```chat',
+      '< Hello there',
+      '> Hi back',
+      '```',
+      '',
+      'A closing paragraph.',
+    ].join('\n');
+
+    const blocks = parseContentBlocks(content);
+
+    expect(blocks.some((block) => block.kind === 'verse')).toBe(false);
+    expect(blocks.map((block) => block.kind)).toEqual([
+      'paragraph',
+      'paragraph',
+      'chat',
+      'paragraph',
+    ]);
+    const firstBlock = blocks[0];
+    if (!firstBlock || firstBlock.kind !== 'paragraph') {
+      throw new Error('expected a paragraph block');
+    }
+    expect(firstBlock.text).toContain('```verse');
+    const chat = blocks[2];
+    if (!chat || chat.kind !== 'chat') throw new Error('expected a chat block');
+    expect(chat.messages).toEqual([
+      { sender: 'left', text: 'Hello there' },
+      { sender: 'right', text: 'Hi back' },
+    ]);
+  });
+
+  it('ends a paragraph at a quote directly after it with no blank line', () => {
+    const blocks = parse(['Plain paragraph', '> Quote'].join('\n'));
+    expect(blocks.map((block) => block.kind)).toEqual(['paragraph', 'blockquote']);
+    const para = blocks[0];
+    if (!para || para.kind !== 'paragraph') throw new Error('expected a paragraph block');
+    expect(para.text).toBe('Plain paragraph');
+    const quote = blocks[1];
+    if (!quote || quote.kind !== 'blockquote') throw new Error('expected a blockquote block');
+    expect(quote.text).toBe('Quote');
+  });
+
   it('parses a multi-paragraph quote split by a bare ">" line as one blockquote', () => {
     const block = first(['> One', '>', '> Two'].join('\n'));
     expect(block.kind).toBe('blockquote');
