@@ -1,43 +1,70 @@
-const VERSE_SNIPPET =
-  "\n\n```verse\nLine one of poem\nLine two of poem\n\nSecond stanza line one\n```\n\n";
-const LETTER_SNIPPET =
-  "\n\n```letter\nDate: October 14\n\nDear Friend,\n\nBody of the letter goes here.\n\nBest,\nName\n```\n\n";
-const CHAT_SNIPPET = "\n\n```chat\n< Are you there?\n> Yes, just arrived.\n```\n\n";
-const EPIGRAPH_QUOTE_TEXT = 'A quotation to open a chapter or scene.';
-const EPIGRAPH_ATTRIBUTION = 'Author, Source';
-export const EPIGRAPH_VALUE = `"${EPIGRAPH_QUOTE_TEXT}" \u2014 ${EPIGRAPH_ATTRIBUTION}`;
+import { useEffect, useState } from 'react';
+import {
+  buildChatSnippet,
+  buildLetterSnippet,
+  buildQuoteSnippet,
+  buildSceneBreakSnippet,
+  buildVerseSnippet,
+} from '../narrativeInsert';
 
-const CONTENT_OPTIONS: ReadonlyArray<{ label: string; snippet: string }> = [
-  { label: '[VERSE / POETRY]', snippet: VERSE_SNIPPET },
-  { label: '[LETTER / NOTE]', snippet: LETTER_SNIPPET },
-  { label: '[TEXT MESSAGES]', snippet: CHAT_SNIPPET },
+type Kind = 'poem' | 'letter' | 'chat' | 'quote' | 'scene';
+type Side = 'left' | 'right';
+interface ChatRow {
+  side: Side;
+  text: string;
+}
+
+const KINDS: ReadonlyArray<{ kind: Kind; label: string }> = [
+  { kind: 'poem', label: 'Poem' },
+  { kind: 'letter', label: 'Letter' },
+  { kind: 'chat', label: 'Text Messages' },
+  { kind: 'quote', label: 'Quotation' },
+  { kind: 'scene', label: 'Scene break' },
 ];
+
+const BTN =
+  'border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[12px] font-bold font-mono uppercase px-4 py-4 hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white disabled:opacity-40 disabled:cursor-not-allowed';
+const FIELD =
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] p-2';
+const LABEL = 'flex flex-col gap-1 text-[12px] font-mono text-black dark:text-white';
 
 export interface InsertNarrativeModalProps {
   chapterTitle: string;
-  hasEpigraph: boolean;
   onClose: () => void;
   onInsert: (snippet: string) => void;
-  onInsertEpigraph: (value: string) => void;
 }
 
-export function InsertNarrativeModal({
-  chapterTitle,
-  hasEpigraph,
-  onClose,
-  onInsert,
-  onInsertEpigraph,
-}: InsertNarrativeModalProps) {
-  const handleSelect = (snippet: string) => {
+export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: InsertNarrativeModalProps) {
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [poem, setPoem] = useState('');
+  const [greeting, setGreeting] = useState('');
+  const [body, setBody] = useState('');
+  const [signoff, setSignoff] = useState('');
+  const [rows, setRows] = useState<ChatRow[]>([{ side: 'left', text: '' }]);
+  const [quote, setQuote] = useState('');
+  const [author, setAuthor] = useState('');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const add = (snippet: string) => {
     onInsert(snippet);
     onClose();
   };
 
-  const handleSelectEpigraph = () => {
-    if (hasEpigraph) return;
-    onInsertEpigraph(EPIGRAPH_VALUE);
-    onClose();
-  };
+  const setRow = (i: number, patch: Partial<ChatRow>) =>
+    setRows((r) => r.map((row, idx) => (idx === i ? { ...row, ...patch } : row)));
+
+  const addButton = (label: string, disabled: boolean, snippet: () => string) => (
+    <button type="button" className={BTN} disabled={disabled} onClick={() => add(snippet())}>
+      {label}
+    </button>
+  );
 
   return (
     <div
@@ -64,34 +91,116 @@ export function InsertNarrativeModal({
           </button>
         </div>
 
-        <div className="p-4 flex flex-col gap-2">
-          <div className="grid grid-cols-2 gap-2">
-            {CONTENT_OPTIONS.map((option) => (
+        <div className="p-4 flex flex-col gap-3">
+          {kind === null ? (
+            <div className="grid grid-cols-2 gap-2">
+              {KINDS.map((k) => (
+                <button key={k.kind} type="button" className={BTN} onClick={() => setKind(k.kind)}>
+                  {k.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
               <button
-                key={option.label}
                 type="button"
-                onClick={() => handleSelect(option.snippet)}
-                className="border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[12px] font-bold font-mono uppercase px-4 py-4 hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                onClick={() => setKind(null)}
+                className="self-start text-[12px] font-mono underline text-black dark:text-white"
               >
-                {option.label}
+                ← Back
               </button>
-            ))}
-            <button
-              type="button"
-              onClick={handleSelectEpigraph}
-              disabled={hasEpigraph}
-              title={hasEpigraph ? 'An epigraph is already set for this chapter.' : undefined}
-              className="border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[12px] font-bold font-mono uppercase px-4 py-4 hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white disabled:opacity-40 disabled:hover:bg-white disabled:dark:hover:bg-black disabled:hover:text-black disabled:dark:hover:text-white disabled:cursor-not-allowed"
-            >
-              [EPIGRAPH / QUOTE]
-            </button>
-          </div>
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-            Verse, letter, and text message elements insert at the end of the chapter. Epigraph sets the
-            chapter's epigraph field, shown under the title.
-            {hasEpigraph ? ' This chapter already has an epigraph set.' : ''} Edit the placeholder text
-            after inserting.
-          </p>
+
+              {kind === 'poem' && (
+                <>
+                  <label className={LABEL}>
+                    Type or paste your poem. Each line stays its own line.
+                    <textarea className={FIELD} rows={6} value={poem} onChange={(e) => setPoem(e.target.value)} />
+                  </label>
+                  {addButton('Add poem', !poem.trim(), () => buildVerseSnippet(poem.split('\n')))}
+                </>
+              )}
+
+              {kind === 'letter' && (
+                <>
+                  <label className={LABEL}>
+                    Greeting (optional)
+                    <input className={FIELD} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
+                  </label>
+                  <label className={LABEL}>
+                    Letter
+                    <textarea className={FIELD} rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
+                  </label>
+                  <label className={LABEL}>
+                    Sign-off (optional)
+                    <input className={FIELD} value={signoff} onChange={(e) => setSignoff(e.target.value)} />
+                  </label>
+                  {addButton('Add letter', !body.trim(), () =>
+                    buildLetterSnippet(greeting, body, signoff),
+                  )}
+                </>
+              )}
+
+              {kind === 'chat' && (
+                <>
+                  {rows.map((row, i) => (
+                    <div key={i} className="flex gap-2">
+                      <select
+                        aria-label="Who's speaking"
+                        className={FIELD + ' !w-auto'}
+                        value={row.side}
+                        onChange={(e) => setRow(i, { side: e.target.value as Side })}
+                      >
+                        <option value="left">Left</option>
+                        <option value="right">Right</option>
+                      </select>
+                      <input
+                        aria-label="Message"
+                        className={FIELD}
+                        value={row.text}
+                        onChange={(e) => setRow(i, { text: e.target.value })}
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setRows((r) => [...r, { side: 'left', text: '' }])}
+                    className="self-start text-[12px] font-mono underline text-black dark:text-white"
+                  >
+                    [+ another message]
+                  </button>
+                  {addButton(
+                    'Add text messages',
+                    rows.every((r) => !r.text.trim()),
+                    () => buildChatSnippet(rows.map((r) => ({ speaker: r.side, text: r.text }))),
+                  )}
+                </>
+              )}
+
+              {kind === 'quote' && (
+                <>
+                  <label className={LABEL}>
+                    Quote
+                    <textarea className={FIELD} rows={4} value={quote} onChange={(e) => setQuote(e.target.value)} />
+                  </label>
+                  <label className={LABEL}>
+                    Who said it (optional)
+                    <input className={FIELD} value={author} onChange={(e) => setAuthor(e.target.value)} />
+                  </label>
+                  {addButton('Add quotation', !quote.trim(), () => buildQuoteSnippet(quote, author))}
+                </>
+              )}
+
+              {kind === 'scene' && (
+                <>
+                  <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                    A shaded divider reading “— scene break —” will appear where your cursor is. Its printed
+                    look is chosen in Themes → Scene-break ornament.
+                  </p>
+                  {addButton('Add scene break', false, () => buildSceneBreakSnippet())}
+                </>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

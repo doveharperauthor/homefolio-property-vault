@@ -13,6 +13,7 @@ import PolishConfirmModal from '../components/PolishConfirmModal';
 import InsertImageModal from '../components/InsertImageModal';
 import { InsertNarrativeModal } from '../components/InsertNarrativeModal';
 import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
+import { joinEpigraph, splitEpigraph } from '../narrativeInsert';
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
@@ -145,6 +146,7 @@ interface ChapterRowProps {
   onMoveDown: (id: string) => void;
   onToggleToc: (id: string, include: boolean) => void;
   onRename: (id: string, title: string) => void;
+  onEpigraph: (id: string, value: string) => void;
   onDelete: (id: string) => void;
   onMergeWithNext: (id: string) => void;
   onAddBreakAfter: (id: string) => void;
@@ -241,6 +243,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   onMoveDown,
   onToggleToc,
   onRename,
+  onEpigraph,
   onDelete,
   onMergeWithNext,
   onAddBreakAfter,
@@ -255,6 +258,43 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   const imageTokens = extractInlineImageTokens(chapter.content);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(chapter.title);
+
+  // ── Opening quote (epigraph) ───────────────────────────────────────────────
+  const [quote, setQuote] = useState<string>(
+    () => splitEpigraph(chapter.epigraph ?? '').quote
+  );
+  const [attribution, setAttribution] = useState<string>(
+    () => splitEpigraph(chapter.epigraph ?? '').attribution
+  );
+  const [epigraphSaved, setEpigraphSaved] = useState(false);
+  const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tickTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedEpigraphText = (chapter.epigraph ?? '').trim();
+
+  React.useEffect(() => {
+    const parsed = splitEpigraph(chapter.epigraph ?? '');
+    setQuote(parsed.quote);
+    setAttribution(parsed.attribution);
+  }, [chapter.id, chapter.epigraph]);
+
+  React.useEffect(
+    () => () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      if (tickTimer.current) clearTimeout(tickTimer.current);
+    },
+    []
+  );
+
+  const scheduleEpigraphSave = (nextQuote: string, nextAttribution: string) => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      onEpigraph(chapter.id, joinEpigraph(nextQuote, nextAttribution));
+      setEpigraphSaved(true);
+      if (tickTimer.current) clearTimeout(tickTimer.current);
+      tickTimer.current = setTimeout(() => setEpigraphSaved(false), 2000);
+    }, 300);
+  };
 
   const commitRename = () => {
     const trimmed = editTitle.trim();
@@ -301,6 +341,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
           <input
             autoFocus
             type="text"
+            aria-label="Chapter title"
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
             onBlur={commitRename}
@@ -441,6 +482,45 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
             tokens={imageTokens}
             onEditImage={(index, token) => onEditImageRequest(chapter, index, token)}
           />
+        )}
+      </div>
+
+      <div className="mt-3 border-t border-dashed border-gray-300 pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={quote}
+            aria-label="Opening quote"
+            placeholder="Opening quote (optional)"
+            className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm"
+            onChange={(e) => {
+              const next = e.target.value;
+              setQuote(next);
+              scheduleEpigraphSave(next, attribution);
+            }}
+          />
+          <input
+            type="text"
+            value={attribution}
+            aria-label="Author / source"
+            placeholder="Author / source (optional)"
+            className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm"
+            onChange={(e) => {
+              const next = e.target.value;
+              setAttribution(next);
+              scheduleEpigraphSave(quote, next);
+            }}
+          />
+          {epigraphSaved && (
+            <span className="text-xs text-green-600" role="status">
+              Saved ✓
+            </span>
+          )}
+        </div>
+        {savedEpigraphText ? (
+          <p className="mt-2 text-center text-sm italic text-gray-600">{savedEpigraphText}</p>
+        ) : (
+          <p className="mt-2 text-center text-sm text-gray-400">No opening quote set.</p>
         )}
       </div>
     </div>
@@ -900,21 +980,14 @@ const ChaptersPanel: React.FC = () => {
     [chapters, dispatch]
   );
 
-  const handleInsertEpigraph = useCallback(
-    (chapter: Chapter, value: string) => {
-      const live = chapters.find((c) => c.id === chapter.id);
-      if (!live) {
-        setNarrativeTarget(null);
-        return;
-      }
-      if (live.epigraph) {
-        setNarrativeTarget(null);
-        return;
-      }
+  const handleEpigraph = useCallback(
+    (id: string, value: string) => {
+      const live = chapters.find((c) => c.id === id);
+      if (!live) return;
+      if ((live.epigraph ?? '') === value) return;
       const updated = chapters.map((c) => (c.id === live.id ? { ...c, epigraph: value } : c));
       dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, epigraph: value } });
       dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
-      setNarrativeTarget(null);
     },
     [chapters, dispatch]
   );
@@ -1116,6 +1189,7 @@ const ChaptersPanel: React.FC = () => {
                   onMoveDown={handleMoveDown}
                   onToggleToc={handleToggleToc}
                   onRename={handleRename}
+                  onEpigraph={handleEpigraph}
                   onDelete={handleDelete}
                   onMergeWithNext={handleMergeWithNext}
                   onAddBreakAfter={handleAddBreakAfter}
@@ -1150,12 +1224,8 @@ const ChaptersPanel: React.FC = () => {
       {narrativeTarget !== null && (
         <InsertNarrativeModal
           chapterTitle={narrativeTarget.title}
-          hasEpigraph={Boolean(
-            (chapters.find((c) => c.id === narrativeTarget.id) ?? narrativeTarget).epigraph
-          )}
           onClose={() => setNarrativeTarget(null)}
           onInsert={(snippet) => handleInsertNarrative(narrativeTarget, snippet)}
-          onInsertEpigraph={(value) => handleInsertEpigraph(narrativeTarget, value)}
         />
       )}
       {editTarget !== null && (

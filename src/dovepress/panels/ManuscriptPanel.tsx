@@ -1,6 +1,12 @@
-import React, { useRef, useCallback, useState } from 'react';
+import React, { useRef, useCallback, useState, useEffect } from 'react';
+import { insertAtCursor } from '../narrativeInsert';
+import { InsertNarrativeModal } from '../components/InsertNarrativeModal';
 import { useAppState, useAppDispatch } from '../store';
 import { detectChapters, detectChaptersWithFallback, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
+import { serializeChaptersToMarkdown } from '../chapterFormat';
+import { splitEpigraph, joinEpigraph } from '../narrativeInsert';
+import { findUnclosedFences, unclosedFenceWarning } from '../narrativeInsert';
+import { parseContentBlocks } from '../narrativeBlocks';
 import { ERR_IMPORT_ZERO_CHAPTERS, toAppError, type AppError } from '../errors';
 import { ErrorAlert } from '../components/ErrorDialog';
 import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../sample';
@@ -48,6 +54,25 @@ function formatWordCount(n: number): string {
   return n.toLocaleString() + ' words';
 }
 
+// Title of the chapter containing `cursor`, or "Manuscript" before the first heading.
+// Detects chapters on the text up to the cursor; the last one found is the one the cursor is in.
+function chapterTitleAtCursor(text: string, cursor: number): string {
+  const chapters = detectChapters(text.slice(0, cursor));
+  const last = chapters.length > 0 ? chapters[chapters.length - 1] : undefined;
+  const title = last && typeof last.title === 'string' ? last.title.trim() : '';
+  return title || 'Manuscript';
+}
+
+// Human label for a built narrative snippet.
+function snippetKind(snippet: string): string {
+  const s = snippet.trimStart();
+  if (s.startsWith('```verse')) return 'Poem';
+  if (s.startsWith('```letter')) return 'Letter';
+  if (s.startsWith('```chat')) return 'Text Messages';
+  if (/^>\s/m.test(s)) return 'Quotation';
+  return 'Scene break';
+}
+
 const ManuscriptPanel: React.FC = () => {
   const state = useAppState();
   const dispatch = useAppDispatch();
@@ -61,6 +86,65 @@ const ManuscriptPanel: React.FC = () => {
   const [importError, setImportErrorState] = useState<AppError | null>(null);
   const [importFormat, setImportFormat] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingImport | null>(null);
+
+  // D2: opening-quote (epigraph) line for the chapter the cursor sits in.
+  const [epigraphEditId, setEpigraphEditId] = useState<string | null>(null);
+  const [epigraphQuote, setEpigraphQuote] = useState('');
+  const [epigraphAuthor, setEpigraphAuthor] = useState('');
+  const [epigraphSaved, setEpigraphSaved] = useState(false);
+  const epigraphSavedTimer = useRef<number | null>(null);
+
+  // Chapters in document order — the store is the source of truth for epigraphs.
+  function orderedChapters() {
+    return [...state.chapters].sort((a, b) => a.order - b.order);
+  }
+
+  // The chapter the cursor is in, or null when there is none.
+  // A cursor before the first heading (including position 0, i.e. before any
+  // click) belongs to chapter one, so the line is visible on first render.
+  function epigraphChapterAtCursor() {
+    const chapters = orderedChapters();
+    if (chapters.length === 0) return null;
+    const head = rawText.slice(0, cursorPos);
+    const before = detectChapters(head).length;
+    if (before < 1) return chapters[0] ?? null;
+    return chapters[before - 1] ?? null;
+  }
+
+  function openEpigraphEditor(id: string) {
+    const chapter = state.chapters.find((c) => c.id === id);
+    if (!chapter) return;
+    const { quote, attribution } = splitEpigraph(chapter.epigraph ?? '');
+    setEpigraphEditId(id);
+    setEpigraphQuote(quote);
+    setEpigraphAuthor(attribution);
+    setEpigraphSaved(false);
+  }
+
+  function closeEpigraphEditor() {
+    setEpigraphEditId(null);
+    setEpigraphQuote('');
+    setEpigraphAuthor('');
+  }
+
+  function handleEpigraphSave() {
+    const id = epigraphEditId;
+    if (id === null) return;
+    const current = state.chapters.find((c) => c.id === id);
+    if (!current) {
+      closeEpigraphEditor();
+      return;
+    }
+    const value = joinEpigraph(epigraphQuote, epigraphAuthor);
+    const updatedChapter = { ...current, epigraph: value };
+    const updated = state.chapters.map((c) => (c.id === id ? updatedChapter : c));
+    dispatch({ type: 'UPDATE_CHAPTER', payload: { id, epigraph: value } });
+    dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
+    closeEpigraphEditor();
+    setEpigraphSaved(true);
+    if (epigraphSavedTimer.current !== null) window.clearTimeout(epigraphSavedTimer.current);
+    epigraphSavedTimer.current = window.setTimeout(() => setEpigraphSaved(false), 2000);
+  }
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [encoding, setEncoding] = useState<string>('auto');
@@ -77,21 +161,159 @@ const ManuscriptPanel: React.FC = () => {
 
   const rawText: string = state.rawText ?? '';
 
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const hasFocusedRef = useRef(false);
+  const insertCursorRef = useRef(0);
+  const insertChapterTitleRef = useRef('Manuscript');
+  const pendingCaretRef = useRef<number | null>(null);
+  const liveRawTextRef = useRef(rawText);
+  liveRawTextRef.current = rawText;
+  const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showInsert, setShowInsert] = useState(false);
+  const [insertMsg, setInsertMsg] = useState('');
+
+  useEffect(() => () => {
+    if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+  }, []);
+
+  // Apply the caret after React has committed the new textarea value.
+  useEffect(() => {
+    const pos = pendingCaretRef.current;
+    if (pos === null) return;
+    pendingCaretRef.current = null;
+    const ta = textareaRef.current;
+    if (!ta) return;
+    // If the caret cannot be set, the text stays inserted as-is; we just don't move the caret.
+    try {
+      ta.focus({ preventScroll: true });
+      const p = Math.min(pos, ta.value.length);
+      ta.setSelectionRange(p, p);
+    } catch {
+      /* caret not settable: text remains inserted */
+    }
+  }, [rawText]);
+
+  const handleOpenInsert = useCallback(() => {
+    const text = liveRawTextRef.current;
+    const ta = textareaRef.current;
+    let cursor = text.length;
+    if (ta && hasFocusedRef.current) {
+      cursor = Math.max(0, Math.min(ta.selectionStart ?? text.length, text.length));
+    }
+    insertCursorRef.current = cursor;
+    insertChapterTitleRef.current = chapterTitleAtCursor(text, cursor);
+    setShowInsert(true);
+  }, []);
+
+  const handleInsertSnippet = useCallback(
+    (snippet: string) => {
+      const live = liveRawTextRef.current;
+      const cursor = Math.max(0, Math.min(insertCursorRef.current, live.length));
+      const result = insertAtCursor(live, cursor, snippet);
+      setShowInsert(false);
+      if (result.text !== live) {
+        pendingCaretRef.current = result.cursorAfter;
+        dispatch({ type: 'SET_RAW_TEXT', payload: result.text });
+        dispatch({ type: 'SET_CHAPTERS', payload: detectChapters(result.text) });
+      }
+      setInsertMsg(`${snippetKind(snippet)} added here`);
+      if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+      msgTimerRef.current = setTimeout(() => {
+        setInsertMsg('');
+        msgTimerRef.current = null;
+      }, 4000);
+    },
+    [dispatch]
+  );
+
   const resetInput = useCallback(() => {
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   }, []);
 
+  const [cursorPos, setCursorPos] = useState(0);
+  const [markerMsg, setMarkerMsg] = useState('');
+  const markerTimerRef = useRef<number | null>(null);
+  const showMarkerMsg = useCallback((message: string) => {
+    setMarkerMsg(message);
+    if (markerTimerRef.current !== null) window.clearTimeout(markerTimerRef.current);
+    markerTimerRef.current = window.setTimeout(() => setMarkerMsg(''), 4000);
+  }, []);
+
+  const FENCE_LINES = ['```verse', '```letter', '```chat', '```'];
+  const countFenceLines = (text: string): Record<string, number> => {
+    const counts: Record<string, number> = {};
+    for (const line of text.split('\n')) {
+      const trimmed = line.trim();
+      if (FENCE_LINES.indexOf(trimmed) !== -1) counts[trimmed] = (counts[trimmed] ?? 0) + 1;
+    }
+    return counts;
+  };
+  const losesFenceLine = (prev: string, next: string): boolean => {
+    const before = countFenceLines(prev);
+    const after = countFenceLines(next);
+    return Object.keys(before).some((line) => (after[line] ?? 0) < (before[line] ?? 0));
+  };
+
   const handleTextChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       const text = e.target.value;
+      setCursorPos(e.target.selectionStart ?? 0);
+      if (losesFenceLine(rawText, text)) {
+        showMarkerMsg("Marker lines can't be deleted — edit the lines inside the block instead.");
+        return;
+      }
       dispatch({ type: 'SET_RAW_TEXT', payload: text });
       const chapters = detectChapters(text);
       dispatch({ type: 'SET_CHAPTERS', payload: chapters });
     },
-    [dispatch]
+    [dispatch, rawText, showMarkerMsg]
   );
+
+  // Companion to chapterTitleAtCursor: reuses detectChapters, returns the cursor chapter's body.
+  const chapterContentAtCursor = (text: string, at: number): string => {
+    const cursor = Math.max(0, Math.min(at, text.length));
+    const before = text.slice(0, cursor);
+    const chaptersBefore = detectChapters(before);
+    if (chaptersBefore.length === 0) return text;
+    const title = String(chaptersBefore[chaptersBefore.length - 1]?.title ?? '');
+    const start = title ? before.lastIndexOf(title) : -1;
+    const all = detectChapters(text);
+    const nextTitle = all.length > chaptersBefore.length ? String(all[chaptersBefore.length]?.title ?? '') : '';
+    const tail = text.slice(cursor);
+    const nextAt = nextTitle ? tail.indexOf(nextTitle) : -1;
+    const end = nextAt >= 0 ? cursor + nextAt : text.length;
+    return text.slice(start >= 0 ? start : 0, end);
+  };
+
+  const BLOCK_LABELS: Record<string, string> = {
+    verse: 'POEM',
+    letter: 'LETTER',
+    chat: 'TEXT MESSAGES',
+    blockquote: 'QUOTATION',
+    'scene-break': 'SCENE BREAK',
+  };
+  const listedBlocks = parseContentBlocks(chapterContentAtCursor(rawText, cursorPos))
+    .filter((block) => BLOCK_LABELS[block.kind] !== undefined)
+    .map((block, index) => {
+      // First content line per kind: verse lines, chat first message, the rest text.
+      const body =
+        block.kind === 'verse'
+          ? (block.lines[0] ?? '')
+          : block.kind === 'chat'
+            ? (block.messages[0]?.text ?? '')
+            : block.kind === 'image'
+              ? ''
+              : block.text;
+      const firstLine = body.split('\n').map((line) => line.trim()).filter((line) => line !== '')[0] ?? '';
+      return {
+        key: `${block.kind}-${index}`,
+        label: BLOCK_LABELS[block.kind],
+        preview: firstLine.length > 80 ? `${firstLine.slice(0, 80)}…` : firstLine,
+      };
+    });
+  const unclosedFences = findUnclosedFences(rawText);
 
   const applyImport = useCallback(
     (next: PendingImport) => {
@@ -479,14 +701,141 @@ const ManuscriptPanel: React.FC = () => {
       </div>
 
       <div className="flex flex-col gap-3 flex-1 border border-black dark:border-white bg-white dark:bg-black p-4">
-        <h3 className="text-[16px] font-bold text-black dark:text-white">Manuscript text</h3>
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="text-[16px] font-bold text-black dark:text-white">Manuscript text</h3>
+          <div className="flex flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={handleOpenInsert}
+              className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+            >
+              Insert
+            </button>
+            <span
+              role="status"
+              className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]"
+            >
+              {insertMsg}
+            </span>
+          </div>
+        </div>
+        {(() => {
+          const chapter = epigraphChapterAtCursor();
+          if (!chapter) return null;
+          const stored = typeof chapter.epigraph === 'string' ? chapter.epigraph : '';
+          return (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEpigraphEditor(chapter.id)}
+                  className="text-left text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] hover:underline"
+                >
+                  Opening quote: {stored.trim() === '' ? 'none set (tap to add)' : `${stored} (tap to edit)`}
+                </button>
+                {epigraphSaved && (
+                  <span role="status" className="text-[13px] font-bold text-black dark:text-white">
+                    Saved ✓
+                  </span>
+                )}
+              </div>
+              {epigraphEditId !== null && (
+                <div className="flex flex-col gap-2 p-2 border border-black dark:border-white">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[12px] font-bold text-black dark:text-white">Quote</span>
+                    <input
+                      type="text"
+                      value={epigraphQuote}
+                      onChange={(e) => setEpigraphQuote(e.target.value)}
+                      placeholder="Quote text"
+                      className="w-full px-2 py-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[14px]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[12px] font-bold text-black dark:text-white">Author / Source</span>
+                    <input
+                      type="text"
+                      value={epigraphAuthor}
+                      onChange={(e) => setEpigraphAuthor(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full px-2 py-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[14px]"
+                    />
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleEpigraphSave}
+                      className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeEpigraphEditor}
+                      className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
         <textarea
           className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           placeholder="Paste your manuscript here..."
           value={rawText}
+          ref={textareaRef}
+          onFocus={() => { hasFocusedRef.current = true; }}
           onChange={handleTextChange}
+          onSelect={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
+          onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
+          onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
           spellCheck={false}
         />
+      </div>
+
+      {markerMsg !== '' && (
+        <p role="status" className="text-[13px] font-bold text-black dark:text-white">{markerMsg}</p>
+      )}
+
+      {unclosedFences.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {unclosedFences.map((fence) => (
+            <p
+              key={`${fence.kind}-${fence.line}`}
+              className="text-[13px] text-black dark:text-white border-l-2 border-black dark:border-white pl-2"
+            >
+              Line {fence.line}: {unclosedFenceWarning(fence.kind)}
+            </p>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <h4 className="text-[14px] font-bold text-black dark:text-white">Blocks in this chapter</h4>
+        {listedBlocks.length === 0 ? (
+          <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+            No poems, letters, messages, quotes or scene breaks in this chapter yet.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {listedBlocks.map((block) => (
+              <li
+                key={block.key}
+                className="flex items-baseline gap-2 px-2 py-1 bg-[rgba(0,0,0,0.05)] dark:bg-[rgba(255,255,255,0.1)]"
+              >
+                <span className="text-[11px] font-bold tracking-wide text-black dark:text-white">{block.label}</span>
+                {block.preview !== '' && (
+                  <span className="text-[13px] text-[rgba(0,0,0,0.7)] dark:text-[rgba(255,255,255,0.7)] truncate">
+                    {block.preview}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
@@ -495,6 +844,14 @@ const ManuscriptPanel: React.FC = () => {
 
       {showFindReplace && (
         <FindReplaceModal onClose={() => setShowFindReplace(false)} />
+      )}
+
+      {showInsert && (
+        <InsertNarrativeModal
+          chapterTitle={insertChapterTitleRef.current}
+          onClose={() => setShowInsert(false)}
+          onInsert={handleInsertSnippet}
+        />
       )}
     </div>
   );
