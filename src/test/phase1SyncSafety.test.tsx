@@ -324,7 +324,7 @@ it('renaming a chapter rewrites the manuscript heading', async () => {
   renderApp(<ChaptersPanel />);
 
   await user.click(screen.getByRole('button', { name: 'Chapter One' }));
-  const input = screen.getByRole('textbox');
+  const input = screen.getByRole('textbox', { name: 'Chapter title' });
   await user.clear(input);
   await user.type(input, 'Renamed Chapter{Enter}');
 
@@ -421,7 +421,7 @@ describe('chapter action undo', () => {
 
     // Do something else afterwards — undo still restores the captured snapshot.
     await user.click(screen.getByRole('button', { name: 'Chapter One' }));
-    const input = screen.getByRole('textbox');
+    const input = screen.getByRole('textbox', { name: 'Chapter title' });
     await user.clear(input);
     await user.type(input, 'Renamed{Enter}');
     expect(rawText()).toBe('# Renamed\n\nAlpha.');
