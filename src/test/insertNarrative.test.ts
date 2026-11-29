@@ -1,85 +1,118 @@
-import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { InsertNarrativeModal } from '../dovepress/components/InsertNarrativeModal';
 
-function setup(hasEpigraph = false) {
+afterEach(cleanup);
+
+function setup() {
   const onClose = vi.fn();
   const onInsert = vi.fn();
-  const onInsertEpigraph = vi.fn();
-  render(
-    React.createElement(InsertNarrativeModal, {
-      chapterTitle: 'Chapter One',
-      hasEpigraph,
-      onClose,
-      onInsert,
-      onInsertEpigraph,
-    }),
-  );
-  return { onClose, onInsert, onInsertEpigraph };
+  render(createElement(InsertNarrativeModal, { chapterTitle: 'Ch 1', onClose, onInsert }));
+  return { onClose, onInsert };
 }
+const pick = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const type = (el: HTMLElement | undefined, value: string) => {
+  if (!el) throw new Error('expected an input element');
+  fireEvent.change(el, { target: { value } });
+};
 
 describe('InsertNarrativeModal', () => {
-  afterEach(() => cleanup());
-
-  it('renders all four option buttons', () => {
+  it('renders five kind buttons and no epigraph', () => {
     setup();
-    expect(screen.getByRole('button', { name: '[VERSE / POETRY]' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '[LETTER / NOTE]' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '[TEXT MESSAGES]' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '[EPIGRAPH / QUOTE]' })).toBeTruthy();
+    for (const n of ['Poem', 'Letter', 'Text Messages', 'Quotation', 'Scene break']) {
+      expect(screen.getByRole('button', { name: n })).toBeTruthy();
+    }
+    expect(screen.queryByText(/epigraph/i)).toBeNull();
   });
 
-  it('inserts a verse fence when [VERSE / POETRY] is clicked', () => {
-    const { onInsert } = setup();
-    fireEvent.click(screen.getByRole('button', { name: '[VERSE / POETRY]' }));
-    expect(onInsert).toHaveBeenCalledTimes(1);
-    const snippet = onInsert.mock.calls[0]?.[0] as string;
-    expect(snippet.startsWith('\n\n```verse')).toBe(true);
-    expect(snippet.endsWith('```\n\n')).toBe(true);
-  });
-
-  it('inserts a letter fence when [LETTER / NOTE] is clicked', () => {
-    const { onInsert } = setup();
-    fireEvent.click(screen.getByRole('button', { name: '[LETTER / NOTE]' }));
-    const snippet = onInsert.mock.calls[0]?.[0] as string;
-    expect(snippet.startsWith('\n\n```letter')).toBe(true);
-    expect(snippet.endsWith('```\n\n')).toBe(true);
-  });
-
-  it('inserts a chat fence when [TEXT MESSAGES] is clicked', () => {
-    const { onInsert } = setup();
-    fireEvent.click(screen.getByRole('button', { name: '[TEXT MESSAGES]' }));
-    const snippet = onInsert.mock.calls[0]?.[0] as string;
-    expect(snippet.startsWith('\n\n```chat')).toBe(true);
-    expect(snippet.endsWith('```\n\n')).toBe(true);
-  });
-
-  it('sets the epigraph field (not a blockquote) when [EPIGRAPH / QUOTE] is clicked', () => {
-    const { onInsert, onInsertEpigraph, onClose } = setup();
-    fireEvent.click(screen.getByRole('button', { name: '[EPIGRAPH / QUOTE]' }));
+  it('poem: no auto insert, adds once with both lines', () => {
+    const { onInsert, onClose } = setup();
+    pick('Poem');
     expect(onInsert).not.toHaveBeenCalled();
-    expect(onInsertEpigraph).toHaveBeenCalledTimes(1);
-    const value = onInsertEpigraph.mock.calls[0]?.[0] as string;
-    expect(value).toContain('A quotation to open a chapter or scene.');
-    expect(value).toContain('Author, Source');
-    expect(value).not.toContain('\n');
+    const add = screen.getByRole('button', { name: 'Add poem' }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    type(screen.getByRole('textbox'), 'Roses red\nViolets blue');
+    fireEvent.click(add);
+    expect(onInsert).toHaveBeenCalledTimes(1);
+    const s = (onInsert.mock.calls[0]?.[0] ?? '') as string;
+    expect(s.startsWith('\n\n```verse')).toBe(true);
+    expect(s.endsWith('```\n\n')).toBe(true);
+    expect(s).toContain('Roses red');
+    expect(s).toContain('Violets blue');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('disables [EPIGRAPH / QUOTE] when an epigraph is already set', () => {
-    const { onInsert, onInsertEpigraph } = setup(true);
-    const button = screen.getByRole('button', { name: '[EPIGRAPH / QUOTE]' });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(button);
-    expect(onInsert).not.toHaveBeenCalled();
-    expect(onInsertEpigraph).not.toHaveBeenCalled();
+  it('letter: includes all three parts', () => {
+    const { onInsert } = setup();
+    pick('Letter');
+    const boxes = screen.getAllByRole('textbox');
+    type(boxes[0], 'Dear Sam,');
+    type(boxes[1], 'Hello there.');
+    type(boxes[2], 'Yours, Al');
+    fireEvent.click(screen.getByRole('button', { name: 'Add letter' }));
+    const s = (onInsert.mock.calls[0]?.[0] ?? '') as string;
+    expect(s).toContain('```letter');
+    expect(s).toContain('Dear Sam,');
+    expect(s).toContain('Hello there.');
+    expect(s).toContain('Yours, Al');
   });
 
-  it('Close calls onClose and does not call onInsert', () => {
+  it('chat: two rows give < and > lines', () => {
+    const { onInsert } = setup();
+    pick('Text Messages');
+    fireEvent.click(screen.getByText('[+ another message]'));
+    const msgs = screen.getAllByLabelText('Message');
+    expect(msgs.length).toBe(2);
+    type(msgs[0], 'Hi');
+    type(msgs[1], 'Hello');
+    const secondSpeaker = screen.getAllByLabelText("Who's speaking")[1];
+    if (!secondSpeaker) throw new Error('expected a second speaker select');
+    fireEvent.change(secondSpeaker, { target: { value: 'right' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text messages' }));
+    const s = (onInsert.mock.calls[0]?.[0] ?? '') as string;
+    expect(s).toContain('```chat');
+    expect(s).toContain('< Hi');
+    expect(s).toContain('> Hello');
+  });
+
+  it('quotation: author line only when given', () => {
+    const a = setup();
+    pick('Quotation');
+    const boxes = screen.getAllByRole('textbox');
+    type(boxes[0], 'Be kind.');
+    type(boxes[1], 'Plato');
+    fireEvent.click(screen.getByRole('button', { name: 'Add quotation' }));
+    const s = (a.onInsert.mock.calls[0]?.[0] ?? '') as string;
+    expect(s).toContain('> Be kind.');
+    expect(s).toContain('— Plato');
+    cleanup();
+    const b = setup();
+    pick('Quotation');
+    type(screen.getAllByRole('textbox')[0], 'Be kind.');
+    fireEvent.click(screen.getByRole('button', { name: 'Add quotation' }));
+    expect((b.onInsert.mock.calls[0]?.[0] ?? '') as string).not.toContain('—');
+  });
+
+  it('scene break inserts *** and mentions the theme setting', () => {
+    const { onInsert } = setup();
+    pick('Scene break');
+    expect(screen.getByText(/Themes → Scene-break ornament/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add scene break' }));
+    expect(onInsert).toHaveBeenCalledWith('\n\n***\n\n');
+  });
+
+  it('close never inserts', () => {
     const { onClose, onInsert } = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onInsert).not.toHaveBeenCalled();
+  });
+
+  it('has no fake sample text', () => {
+    const src = readFileSync('src/dovepress/components/InsertNarrativeModal.tsx', 'utf8');
+    expect(src).not.toContain('A quotation to open a chapter or scene.');
+    expect(src).not.toContain('EPIGRAPH_VALUE');
   });
 });

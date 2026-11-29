@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { AppProvider } from '../dovepress/store';
+import ManuscriptPanel from '../dovepress/panels/ManuscriptPanel';
+import { DEFAULT_THEMES } from '../dovepress/themes';
+import { detectChapters } from '../dovepress/chapterDetector';
+
+const RAW = '# Chapter One\n\nFirst para.\n\n# Chapter Two\n\nSecond para.\n';
+const RAW_VERSE =
+  '# Chapter One\n\nFirst para.\n\n```verse\nRoses are red\nViolets are blue\n```\n\n# Chapter Two\n\nSecond para.\n';
+const RAW_OPEN_VERSE = '# Chapter One\n\n```verse\nRoses are red\n';
+const POEM = 'Roses are red\nViolets are blue';
+
+function seed(rawText: string) {
+  const state = {
+    frontMatter: { title: 'Test Book', author: 'A. Writer' },
+    chapters: detectChapters(rawText),
+    cover: null,
+    series: [],
+    themes: DEFAULT_THEMES,
+    activeThemeId: 'modern-minimal',
+    books: [{ id: 'book-1', title: 'Test Book', rawText, chapters: detectChapters(rawText) }],
+    activeBookId: 'book-1',
+    viewMode: 'scroll',
+    deviceMode: 'print',
+    activePanel: 'manuscript',
+    rawText,
+    isSaving: false,
+    lastSaved: 0,
+  };
+  localStorage.setItem('dovepress-state', JSON.stringify(state));
+}
+
+function renderPanel(rawText: string = RAW) {
+  seed(rawText);
+  return render(
+    <AppProvider>
+      <ManuscriptPanel />
+    </AppProvider>,
+  );
+}
+
+function textboxes(): HTMLTextAreaElement[] {
+  return screen.getAllByRole('textbox') as HTMLTextAreaElement[];
+}
+
+function manuscript(): HTMLTextAreaElement {
+  const found = textboxes().find((box) => box.value.includes('# Chapter One'));
+  if (!found) throw new Error('manuscript textarea not found');
+  return found;
+}
+
+function statusText(): string {
+  return screen
+    .queryAllByRole('status')
+    .map((node) => node.textContent ?? '')
+    .join(' | ');
+}
+
+function bodyText(): string {
+  return document.body.textContent ?? '';
+}
+
+function insertPoemAtEndOfChapterOne() {
+  const ta = manuscript();
+  const splitAt = ta.value.indexOf('# Chapter Two');
+  const caret = splitAt > 0 ? splitAt - 1 : ta.value.length;
+  fireEvent.focus(ta);
+  ta.setSelectionRange(caret, caret);
+  fireEvent.select(ta);
+  fireEvent.click(ta);
+
+  fireEvent.click(screen.getByRole('button', { name: /^insert$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^poem$/i }));
+
+  const modalBox = textboxes().find((box) => box !== ta && box.tagName === 'TEXTAREA');
+  if (!modalBox) throw new Error('poem textarea did not open');
+  fireEvent.change(modalBox, { target: { value: POEM } });
+  fireEvent.click(screen.getByRole('button', { name: /add poem/i }));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('ManuscriptPanel insert flow', () => {
+  it('renders the Insert button', () => {
+    renderPanel();
+    expect(screen.getByRole('button', { name: /^insert$/i })).toBeTruthy();
+    expect(screen.getByText(/manuscript text/i)).toBeTruthy();
+  });
+
+  it('inserts a verse block at the remembered caret inside Chapter One', () => {
+    renderPanel();
+    insertPoemAtEndOfChapterOne();
+
+    const value = manuscript().value;
+    const parts = value.split('# Chapter Two');
+    const chapterOne = parts[0] ?? '';
+    const chapterTwo = parts[1] ?? '';
+
+    expect(chapterOne).toContain('```verse');
+    expect(chapterOne).toContain('Roses are red');
+    expect(chapterTwo).not.toContain('Roses are red');
+    expect(statusText()).toContain('Poem added here');
+  });
+
+  it('lists the inserted poem in the chapter block list with its first line', () => {
+    renderPanel();
+    insertPoemAtEndOfChapterOne();
+
+    const heading = screen.getByText(/blocks in this chapter/i);
+    const container = heading.parentElement?.parentElement ?? heading.parentElement ?? heading;
+    const text = container.textContent ?? '';
+
+    expect(text.toUpperCase()).toContain('POEM');
+    expect(text.toLowerCase()).toContain('roses are red');
+  });
+
+  it('rejects an edit that deletes a fence marker line', () => {
+    renderPanel(RAW_VERSE);
+    const ta = manuscript();
+    const before = ta.value;
+
+    fireEvent.change(ta, { target: { value: before.replace('```verse\n', '') } });
+
+    expect(manuscript().value).toBe(before);
+    expect(statusText()).toMatch(/marker lines can.t be deleted/i);
+  });
+
+  it('allows an edit that deletes an ordinary line', () => {
+    renderPanel(RAW);
+    const ta = manuscript();
+    const before = ta.value;
+    const after = before.replace('Second para.\n', '');
+
+    expect(after).not.toBe(before);
+    fireEvent.change(ta, { target: { value: after } });
+    expect(manuscript().value).toBe(after);
+  });
+
+  it('warns about an unclosed poem fence with its line number', () => {
+    renderPanel(RAW_OPEN_VERSE);
+    const openerLine =
+      RAW_OPEN_VERSE.split('\n').findIndex((line) => line.trim() === '```verse') + 1;
+
+    const text = bodyText();
+    expect(text).toMatch(/This poem has no ending line\.\s*Fix it\?/);
+    expect(text).toContain(`Line ${openerLine}`);
+  });
+
+  it('shows no unclosed-fence warning for a closed verse block', () => {
+    renderPanel(RAW_VERSE);
+    expect(bodyText()).not.toMatch(/has no ending line/i);
+  });
+
+  it('adds an opening quote from the manuscript panel and shows it on the grey line', async () => {
+    renderPanel(RAW);
+
+    const ta = document.querySelector('textarea');
+    if (!(ta instanceof HTMLTextAreaElement)) throw new Error('no textarea');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(5, 5);
+    fireEvent.click(ta);
+
+    const line = screen.getByText(/Opening quote: none set/i);
+    expect(line.textContent).toContain('tap to add');
+
+    fireEvent.click(line);
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+    fireEvent.change(screen.getByPlaceholderText('Optional'), { target: { value: 'Plato' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await screen.findByText(/Saved ✓/);
+    await screen.findByText(/Opening quote: "Be kind\."/i);
+  });
+
+  it('cancels the opening quote editor without saving', () => {
+    renderPanel(RAW);
+
+    fireEvent.click(screen.getByText(/Opening quote: none set/i));
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+
+    expect(screen.getByText(/Opening quote: none set/i)).toBeTruthy();
+    expect(screen.queryByText(/Opening quote: "Be kind\."/i)).toBeNull();
+  });
+
+  it('shows the detected opening quote for the chapter at the cursor', () => {
+    renderPanel('# Chapter One\n> "Be kind." — Plato\n\nFirst para.\n\n# Chapter Two\n\nSecond para.\n');
+
+    expect(screen.getByText(/Opening quote: "Be kind\."/i)).toBeTruthy();
+    expect(screen.queryByText(/Opening quote: none set/i)).toBeNull();
+  });
+});
