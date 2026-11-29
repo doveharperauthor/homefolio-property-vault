@@ -512,8 +512,18 @@ describe('ManuscriptPanel Opus fix round 3', () => {
     fireEvent.click(screen.getByText(/Opening quote: none set/i));
     fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
 
-    // Rename Chapter Two's heading in the manuscript while the editor is open.
-    fireEvent.change(ta, { target: { value: ta.value.replace('# Chapter Two', '# Chapter Two Revised') } });
+    // Rename Chapter Two's heading in the manuscript while the editor is
+    // open, one keystroke at a time: handleTextChange re-parses on every
+    // keystroke with fresh ids, so the target must survive every
+    // intermediate state (e.g. '# Chapter Two R'), not just the final one.
+    const suffix = ' Revised';
+    for (let i = 1; i <= suffix.length; i++) {
+      fireEvent.change(manuscript(), {
+        target: {
+          value: manuscript().value.replace(/^# Chapter Two.*$/m, '# Chapter Two' + suffix.slice(0, i)),
+        },
+      });
+    }
 
     // The editor stays open (a rename is not a delete) with the typed quote.
     expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
@@ -522,14 +532,71 @@ describe('ManuscriptPanel Opus fix round 3', () => {
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
     await screen.findByText(/Saved ✓/);
-    const value = manuscript().value;
-    const revised = value.split('# Chapter Two Revised')[1] ?? '';
-    expect(revised).toContain('"Be kind."');
+    const text = manuscript().value;
+    // Exactly one insertion, in the right place: not twice, not into
+    // Chapter One, not under a recreated old heading, not after the body.
+    expect(text.split('"Be kind."').length - 1).toBe(1);
+    expect(text.split('# Chapter Two Revised')[0]).not.toContain('Be kind.');
+    expect(text).not.toMatch(/^# Chapter Two$/m);
+    const revised = text.split('# Chapter Two Revised')[1] ?? '';
+    expect(revised.indexOf('"Be kind."')).toBeGreaterThan(-1);
+    expect(revised.indexOf('"Be kind."')).toBeLessThan(revised.indexOf('Second para.'));
     const stored = JSON.parse(localStorage.getItem('dovepress-state') ?? '{}') as {
       chapters: { title: string; epigraph?: string }[];
     };
     expect(stored.chapters.find((c) => c.title === 'Chapter Two Revised')?.epigraph).toContain(
       'Be kind.',
     );
+    // Exact stored list: no duplicate or leftover chapter, one epigraph only.
+    expect(stored.chapters.map((c) => c.title)).toEqual(['Chapter One', 'Chapter Two Revised']);
+    expect(stored.chapters.filter((c) => c.epigraph?.includes('Be kind.')).length).toBe(1);
+  });
+});
+
+describe('ManuscriptPanel Opus fix round 4', () => {
+  it('renaming the target still saves after a chapter is added elsewhere while the editor is open', async () => {
+    renderPanel(RAW);
+    const ta = manuscript();
+    const caret = ta.value.indexOf('Second para.');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(caret, caret);
+    fireEvent.select(ta);
+    fireEvent.click(ta);
+    fireEvent.click(screen.getByText(/Opening quote: none set/i));
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+
+    // A chapter is added elsewhere (target unchanged, only the total count
+    // moves): the editor must stay open with the typed quote, not close.
+    fireEvent.change(manuscript(), {
+      target: { value: `${manuscript().value}\n# Chapter Three\n\nThird para.\n` },
+    });
+    expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Quote text') as HTMLInputElement).value).toBe('Be kind.');
+
+    // Rename the target heading: with the stale-count bug the editor would
+    // false-close here because the recorded count no longer matches.
+    fireEvent.change(manuscript(), {
+      target: { value: manuscript().value.replace('# Chapter Two', '# Chapter Two Revised') },
+    });
+    expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Quote text') as HTMLInputElement).value).toBe('Be kind.');
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await screen.findByText(/Saved ✓/);
+    const text = manuscript().value;
+    expect(text.split('"Be kind."').length - 1).toBe(1);
+    const revised = text.split('# Chapter Two Revised')[1] ?? '';
+    expect(revised.indexOf('"Be kind."')).toBeGreaterThan(-1);
+    expect(revised.indexOf('"Be kind."')).toBeLessThan(revised.indexOf('Second para.'));
+    const stored = JSON.parse(localStorage.getItem('dovepress-state') ?? '{}') as {
+      chapters: { title: string; epigraph?: string }[];
+    };
+    expect(stored.chapters.map((c) => c.title)).toEqual([
+      'Chapter One',
+      'Chapter Two Revised',
+      'Chapter Three',
+    ]);
+    expect(stored.chapters.filter((c) => c.epigraph?.includes('Be kind.')).length).toBe(1);
   });
 });

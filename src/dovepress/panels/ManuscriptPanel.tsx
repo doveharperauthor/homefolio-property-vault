@@ -227,12 +227,10 @@ const ManuscriptPanel: React.FC = () => {
     setEpigraphSaved(false);
   }
 
-  // Closing the editor keeps the typed quote and author in state instead of
-  // clearing them: an abort or an auto-close must not throw the user's input
-  // away. Opening an editor always reseeds both fields from the chapter, so
-  // a later open never shows stale text.
   function closeEpigraphEditor() {
     setEpigraphEditId(null);
+    setEpigraphQuote('');
+    setEpigraphAuthor('');
     epigraphEditTargetRef.current = null;
   }
 
@@ -351,12 +349,22 @@ const ManuscriptPanel: React.FC = () => {
       return;
     }
     // The chapter moved or was renamed under the editor: refresh the
-    // recorded target so the editor (and a later save) track it, including
-    // the title count baseline the save guards against.
+    // recorded target so the editor (and a later save) track it. The total
+    // count is part of the change check: a chapter added or removed
+    // elsewhere leaves the target unchanged but the recorded liveCount
+    // stale, and a later rename would then fail resolveEditTarget's
+    // count-unchanged check (false close) or let the rename branch fire
+    // on the wrong chapter at the recorded index. liveTitleCount is
+    // deliberately NOT refreshed here: it is the open-time baseline the
+    // save guard compares against, and refreshing it would let a shifted
+    // occurrence slip through (a same-title heading added above the target
+    // must still abort on retry). A stale title count can only abort,
+    // never misplace.
     if (
       resolved.title !== target.title ||
       resolved.occurrence !== target.liveOccurrence ||
-      resolved.liveIndex !== target.liveIndex
+      resolved.liveIndex !== target.liveIndex ||
+      live.length !== target.liveCount
     ) {
       epigraphEditTargetRef.current = {
         ...target,
@@ -364,7 +372,6 @@ const ManuscriptPanel: React.FC = () => {
         liveOccurrence: resolved.occurrence,
         liveIndex: resolved.liveIndex,
         liveCount: live.length,
-        liveTitleCount: live.filter((c) => (c.title?.trim() ?? '') === resolved.title).length,
       };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
