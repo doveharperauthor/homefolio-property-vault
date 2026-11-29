@@ -116,7 +116,7 @@ export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: Insert
                     Type or paste your poem. Each line stays its own line.
                     <textarea className={FIELD} rows={6} value={poem} onChange={(e) => setPoem(e.target.value)} />
                   </label>
-                  {addButton('Add poem', !poem.trim(), () => buildVerseSnippet(poem.split('\n')))}
+                  {addButton('Add poem', !poem.trim(), () => buildVerseSnippet(poem.split(/\r?\n/)))}
                 </>
               )}
 

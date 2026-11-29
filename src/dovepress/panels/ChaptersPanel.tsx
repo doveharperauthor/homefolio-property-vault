@@ -269,26 +269,49 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   const [epigraphSaved, setEpigraphSaved] = useState(false);
   const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const tickTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingEpigraphRef = React.useRef<{ id: string; quote: string; attribution: string } | null>(null);
   const savedEpigraphText = (chapter.epigraph ?? '').trim();
+
+  const flushPendingEpigraph = () => {
+    const pending = pendingEpigraphRef.current;
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    if (pending) {
+      pendingEpigraphRef.current = null;
+      onEpigraph(pending.id, joinEpigraph(pending.quote, pending.attribution));
+    }
+  };
 
   React.useEffect(() => {
     const parsed = splitEpigraph(chapter.epigraph ?? '');
     setQuote(parsed.quote);
     setAttribution(parsed.attribution);
-  }, [chapter.id, chapter.epigraph]);
+  }, [chapter.id]);
+
+  React.useEffect(() => {
+    if (saveTimer.current !== null) return;
+    if (joinEpigraph(quote, attribution) === chapter.epigraph) return;
+    const parsed = splitEpigraph(chapter.epigraph ?? '');
+    setQuote(parsed.quote);
+    setAttribution(parsed.attribution);
+  }, [chapter.epigraph]);
 
   React.useEffect(
     () => () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
+      flushPendingEpigraph();
       if (tickTimer.current) clearTimeout(tickTimer.current);
     },
     []
   );
 
   const scheduleEpigraphSave = (nextQuote: string, nextAttribution: string) => {
+    pendingEpigraphRef.current = { id: chapter.id, quote: nextQuote, attribution: nextAttribution };
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       saveTimer.current = null;
+      pendingEpigraphRef.current = null;
       onEpigraph(chapter.id, joinEpigraph(nextQuote, nextAttribution));
       setEpigraphSaved(true);
       if (tickTimer.current) clearTimeout(tickTimer.current);
@@ -498,6 +521,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
               setQuote(next);
               scheduleEpigraphSave(next, attribution);
             }}
+            onBlur={() => flushPendingEpigraph()}
           />
           <input
             type="text"
@@ -510,6 +534,7 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
               setAttribution(next);
               scheduleEpigraphSave(quote, next);
             }}
+            onBlur={() => flushPendingEpigraph()}
           />
           {epigraphSaved && (
             <span className="text-xs text-green-600" role="status">
@@ -803,6 +828,8 @@ const ChaptersPanel: React.FC = () => {
   }, []);
 
   const chapters: Chapter[] = [...(state.chapters ?? [])].sort((a, b) => a.order - b.order);
+  const chaptersRef = useRef(chapters);
+  chaptersRef.current = chapters;
   const parts: BookPart[] = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
   const sequence = readingSequence(state);
 
@@ -982,14 +1009,15 @@ const ChaptersPanel: React.FC = () => {
 
   const handleEpigraph = useCallback(
     (id: string, value: string) => {
-      const live = chapters.find((c) => c.id === id);
+      const current = chaptersRef.current;
+      const live = current.find((c) => c.id === id);
       if (!live) return;
       if ((live.epigraph ?? '') === value) return;
-      const updated = chapters.map((c) => (c.id === live.id ? { ...c, epigraph: value } : c));
+      const updated = current.map((c) => (c.id === live.id ? { ...c, epigraph: value } : c));
       dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, epigraph: value } });
       dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
     },
-    [chapters, dispatch]
+    [dispatch]
   );
 
   const handleEditImage = useCallback(

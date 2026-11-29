@@ -21,6 +21,13 @@ export function isSceneBreakLine(line: string): boolean {
   return SCENE_BREAK_LINE_RE.test(line.trim());
 }
 
+// Mirrors detectChapters' own heading test (see MD_HEADING_RE below).
+export function isChapterHeadingLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (isSceneBreakLine(trimmed)) return false;
+  return (HEADING_RE.test(trimmed) && !trimmed.endsWith(':')) || MD_HEADING_RE.test(trimmed);
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------

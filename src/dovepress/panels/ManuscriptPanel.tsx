@@ -1,5 +1,5 @@
 import React, { useRef, useCallback, useState, useEffect } from 'react';
-import { insertAtCursor } from '../narrativeInsert';
+import { insertAtCursor, chapterIndexAtCursor, chapterSpanAtCursor } from '../narrativeInsert';
 import { InsertNarrativeModal } from '../components/InsertNarrativeModal';
 import { useAppState, useAppDispatch } from '../store';
 import { detectChapters, detectChaptersWithFallback, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
@@ -57,10 +57,10 @@ function formatWordCount(n: number): string {
 // Title of the chapter containing `cursor`, or "Manuscript" before the first heading.
 // Detects chapters on the text up to the cursor; the last one found is the one the cursor is in.
 function chapterTitleAtCursor(text: string, cursor: number): string {
-  const chapters = detectChapters(text.slice(0, cursor));
-  const last = chapters.length > 0 ? chapters[chapters.length - 1] : undefined;
-  const title = last && typeof last.title === 'string' ? last.title.trim() : '';
-  return title || 'Manuscript';
+  const idx = chapterIndexAtCursor(text, cursor);
+  if (idx < 0) return 'Manuscript';
+  const chapters = detectChapters(text);
+  return chapters[idx]?.title?.trim() || 'Manuscript';
 }
 
 // Human label for a built narrative snippet.
@@ -103,18 +103,20 @@ const ManuscriptPanel: React.FC = () => {
   // A cursor before the first heading (including position 0, i.e. before any
   // click) belongs to chapter one, so the line is visible on first render.
   function epigraphChapterAtCursor() {
+    const idx = chapterIndexAtCursor(rawText, cursorPos);
+    if (idx < 0) return null;
     const chapters = orderedChapters();
-    if (chapters.length === 0) return null;
-    const head = rawText.slice(0, cursorPos);
-    const before = detectChapters(head).length;
-    if (before < 1) return chapters[0] ?? null;
-    return chapters[before - 1] ?? null;
+    return chapters[idx] ?? null;
   }
 
   function openEpigraphEditor(id: string) {
     const chapter = state.chapters.find((c) => c.id === id);
     if (!chapter) return;
     const { quote, attribution } = splitEpigraph(chapter.epigraph ?? '');
+    if (epigraphSavedTimer.current !== null) {
+      window.clearTimeout(epigraphSavedTimer.current);
+      epigraphSavedTimer.current = null;
+    }
     setEpigraphEditId(id);
     setEpigraphQuote(quote);
     setEpigraphAuthor(attribution);
@@ -130,16 +132,19 @@ const ManuscriptPanel: React.FC = () => {
   function handleEpigraphSave() {
     const id = epigraphEditId;
     if (id === null) return;
-    const current = state.chapters.find((c) => c.id === id);
-    if (!current) {
+    const liveText = liveRawTextRef.current;
+    const liveChapters = detectChapters(liveText);
+    const ordered = orderedChapters();
+    const idx = ordered.findIndex((c) => c.id === id);
+    const stateChapter = idx >= 0 ? ordered[idx] : undefined;
+    if (idx < 0 || !stateChapter || idx >= liveChapters.length) {
       closeEpigraphEditor();
       return;
     }
     const value = joinEpigraph(epigraphQuote, epigraphAuthor);
-    const updatedChapter = { ...current, epigraph: value };
-    const updated = state.chapters.map((c) => (c.id === id ? updatedChapter : c));
-    dispatch({ type: 'UPDATE_CHAPTER', payload: { id, epigraph: value } });
-    dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
+    const liveUpdated = liveChapters.map((c, i) => (i === idx ? { ...c, epigraph: value } : c));
+    dispatch({ type: 'UPDATE_CHAPTER', payload: { id: stateChapter.id, epigraph: value } });
+    dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(liveUpdated) });
     closeEpigraphEditor();
     setEpigraphSaved(true);
     if (epigraphSavedTimer.current !== null) window.clearTimeout(epigraphSavedTimer.current);
@@ -174,6 +179,7 @@ const ManuscriptPanel: React.FC = () => {
 
   useEffect(() => () => {
     if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    if (epigraphSavedTimer.current !== null) window.clearTimeout(epigraphSavedTimer.current);
   }, []);
 
   // Apply the caret after React has committed the new textarea value.
@@ -200,6 +206,7 @@ const ManuscriptPanel: React.FC = () => {
     if (ta && hasFocusedRef.current) {
       cursor = Math.max(0, Math.min(ta.selectionStart ?? text.length, text.length));
     }
+    // The Insert modal blocks the textarea while open, so this open-time capture is the live caret.
     insertCursorRef.current = cursor;
     insertChapterTitleRef.current = chapterTitleAtCursor(text, cursor);
     setShowInsert(true);
@@ -261,6 +268,10 @@ const ManuscriptPanel: React.FC = () => {
       const text = e.target.value;
       setCursorPos(e.target.selectionStart ?? 0);
       if (losesFenceLine(rawText, text)) {
+        e.currentTarget.value = rawText;
+        const p = Math.min(cursorPos, rawText.length);
+        e.currentTarget.setSelectionRange(p, p);
+        setCursorPos(p);
         showMarkerMsg("Marker lines can't be deleted — edit the lines inside the block instead.");
         return;
       }
@@ -268,23 +279,13 @@ const ManuscriptPanel: React.FC = () => {
       const chapters = detectChapters(text);
       dispatch({ type: 'SET_CHAPTERS', payload: chapters });
     },
-    [dispatch, rawText, showMarkerMsg]
+    [dispatch, rawText, cursorPos, showMarkerMsg]
   );
 
   // Companion to chapterTitleAtCursor: reuses detectChapters, returns the cursor chapter's body.
   const chapterContentAtCursor = (text: string, at: number): string => {
-    const cursor = Math.max(0, Math.min(at, text.length));
-    const before = text.slice(0, cursor);
-    const chaptersBefore = detectChapters(before);
-    if (chaptersBefore.length === 0) return text;
-    const title = String(chaptersBefore[chaptersBefore.length - 1]?.title ?? '');
-    const start = title ? before.lastIndexOf(title) : -1;
-    const all = detectChapters(text);
-    const nextTitle = all.length > chaptersBefore.length ? String(all[chaptersBefore.length]?.title ?? '') : '';
-    const tail = text.slice(cursor);
-    const nextAt = nextTitle ? tail.indexOf(nextTitle) : -1;
-    const end = nextAt >= 0 ? cursor + nextAt : text.length;
-    return text.slice(start >= 0 ? start : 0, end);
+    const span = chapterSpanAtCursor(text, at);
+    return text.slice(span.start, span.end);
   };
 
   const BLOCK_LABELS: Record<string, string> = {
@@ -721,10 +722,11 @@ const ManuscriptPanel: React.FC = () => {
         </div>
         {(() => {
           const chapter = epigraphChapterAtCursor();
-          if (!chapter) return null;
-          const stored = typeof chapter.epigraph === 'string' ? chapter.epigraph : '';
+          if (!chapter && epigraphEditId === null) return null;
+          const stored = chapter && typeof chapter.epigraph === 'string' ? chapter.epigraph : '';
           return (
             <div className="flex flex-col gap-2">
+              {chapter && (
               <div className="flex flex-wrap items-baseline gap-2">
                 <button
                   type="button"
@@ -739,6 +741,7 @@ const ManuscriptPanel: React.FC = () => {
                   </span>
                 )}
               </div>
+              )}
               {epigraphEditId !== null && (
                 <div className="flex flex-col gap-2 p-2 border border-black dark:border-white">
                   <label className="flex flex-col gap-1">

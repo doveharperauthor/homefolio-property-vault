@@ -101,3 +101,53 @@ describe('chapter opening quote', () => {
     expect(screen.getAllByText(/No opening quote set/i)).toHaveLength(1);
   });
 });
+
+describe('chapter opening quote fix round', () => {
+  it('saves the pending quote on blur, before the debounce fires', () => {
+    vi.useFakeTimers();
+    seed();
+
+    fireEvent.change(firstOf('Opening quote'), { target: { value: 'Carpe diem' } });
+    fireEvent.change(firstOf('Author / source'), { target: { value: 'Horace' } });
+    // No timer advance: the 300 ms save has not fired yet.
+    fireEvent.blur(firstOf('Opening quote'));
+
+    // The preview shows the stored epigraph, so the blur flushed the save.
+    expect(screen.getByText(/Carpe diem/)).toBeTruthy();
+  });
+
+  it('does not revert characters typed after the save round-trip', () => {
+    vi.useFakeTimers();
+    seed();
+
+    const quote = firstOf('Opening quote') as HTMLInputElement;
+    fireEvent.change(quote, { target: { value: 'Carpe diem ' } });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    // The save normalises the stored value, but the field keeps what was typed.
+    expect((firstOf('Opening quote') as HTMLInputElement).value).toBe('Carpe diem ');
+  });
+
+  it('keeps both chapters epigraphs when their debounced saves overlap', () => {
+    vi.useFakeTimers();
+    seed();
+
+    const quotes = screen.getAllByLabelText('Opening quote') as HTMLInputElement[];
+    const authors = screen.getAllByLabelText('Author / source') as HTMLInputElement[];
+    if (!quotes[0] || !quotes[1] || !authors[0] || !authors[1]) {
+      throw new Error('expected two chapter rows');
+    }
+    fireEvent.change(quotes[0], { target: { value: 'First quote' } });
+    fireEvent.change(authors[0], { target: { value: 'First author' } });
+    fireEvent.change(quotes[1], { target: { value: 'Second quote' } });
+    fireEvent.change(authors[1], { target: { value: 'Second author' } });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    expect(screen.getByText(/First quote/)).toBeTruthy();
+    expect(screen.getByText(/Second quote/)).toBeTruthy();
+  });
+});
