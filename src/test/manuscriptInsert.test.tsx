@@ -1,6 +1,7 @@
+import { type Dispatch } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { AppProvider } from '../dovepress/store';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { AppProvider, useAppDispatch, type AppAction } from '../dovepress/store';
 import ManuscriptPanel from '../dovepress/panels/ManuscriptPanel';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 import { detectChapters } from '../dovepress/chapterDetector';
@@ -35,9 +36,19 @@ function renderPanel(rawText: string = RAW) {
   seed(rawText);
   return render(
     <AppProvider>
+      <DispatchProbe />
       <ManuscriptPanel />
     </AppProvider>,
   );
+}
+
+// Exposes the store dispatch to the test body for driving state the UI
+// cannot reach directly (reorders, text-only updates without a re-parse).
+const dispatchRef: { current: Dispatch<AppAction> | null } = { current: null };
+function DispatchProbe() {
+  const dispatch = useAppDispatch();
+  dispatchRef.current = dispatch;
+  return null;
 }
 
 function textboxes(): HTMLTextAreaElement[] {
@@ -293,6 +304,127 @@ describe('ManuscriptPanel Opus fix round', () => {
     // no-heading fallback does not parse epigraphs), but the line still renders.
     const withQuote = '> "A quote" — Someone\n\nBody text, no headings at all.\n';
     renderPanel(withQuote);
+    expect(screen.getByText(/Opening quote: none set/i)).toBeTruthy();
+  });
+});
+
+describe('ManuscriptPanel Opus fix round 2', () => {
+  it('epigraph line follows the cursor chapter after a reorder, not the state index', () => {
+    const raw =
+      '# Chapter One\n\nFirst para.\n\n# Chapter Two\n> "Second quote." — Someone\n\nSecond para.\n';
+    seed(raw);
+    const seeded = JSON.parse(localStorage.getItem('dovepress-state') ?? '{}') as {
+      chapters: { id: string; title: string }[];
+    };
+    const oneId = seeded.chapters.find((c) => c.title === 'Chapter One')?.id;
+    const twoId = seeded.chapters.find((c) => c.title === 'Chapter Two')?.id;
+    if (!oneId || !twoId) throw new Error('seeded chapters not found');
+    render(
+      <AppProvider>
+        <DispatchProbe />
+        <ManuscriptPanel />
+      </AppProvider>,
+    );
+    // Move Chapter Two above Chapter One in the store order; the text is unchanged.
+    act(() => {
+      dispatchRef.current?.({ type: 'REORDER_CHAPTERS', payload: { newOrder: [twoId, oneId] } });
+    });
+
+    const ta = manuscript();
+    const caret = ta.value.indexOf('Second para.');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(caret, caret);
+    fireEvent.select(ta);
+    fireEvent.click(ta);
+
+    // The cursor is in Chapter Two's text, so its quote shows — not Chapter One's.
+    expect(screen.getByText(/Opening quote: "Second quote\."/i)).toBeTruthy();
+  });
+
+  it('saves the quote to the chapter named on the editor when the live list has one more chapter', () => {
+    renderPanel(RAW);
+    const ta = manuscript();
+    // Cursor inside Chapter Two, then open its editor.
+    const caret = ta.value.indexOf('Second para.');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(caret, caret);
+    fireEvent.select(ta);
+    fireEvent.click(ta);
+    fireEvent.click(screen.getByText(/Opening quote: none set/i));
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+
+    // A heading was typed above Chapter Two in the text but the chapter list
+    // has not been re-parsed yet: live text has 3 chapters, state still has 2.
+    const diverged =
+      '# Chapter One\n\nFirst para.\n\n# New Chapter\n\nNew text.\n\n# Chapter Two\n\nSecond para.\n';
+    act(() => {
+      dispatchRef.current?.({ type: 'SET_RAW_TEXT', payload: diverged });
+    });
+    expect(screen.getByPlaceholderText('Quote text')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    // The editor closes on save; the quote lands under Chapter Two in the
+    // text (not under the newer heading above it).
+    expect(screen.queryByPlaceholderText('Quote text')).toBeNull();
+    const value = manuscript().value;
+    const twoSection = value.split('# Chapter Two')[1] ?? '';
+    const newSection = (value.split('# New Chapter')[1] ?? '').split('# Chapter Two')[0] ?? '';
+    expect(twoSection).toContain('"Be kind."');
+    expect(newSection).not.toContain('"Be kind."');
+
+    // The store chapter got the epigraph too, not just the serialised text.
+    const stored = JSON.parse(localStorage.getItem('dovepress-state') ?? '{}') as {
+      chapters: { title: string; epigraph?: string }[];
+    };
+    expect(stored.chapters.find((c) => c.title === 'Chapter Two')?.epigraph).toContain('Be kind.');
+    expect(stored.chapters.find((c) => c.title === 'Chapter One')?.epigraph ?? '').not.toContain(
+      'Be kind.',
+    );
+  });
+
+  it('Insert modal names the fallback chapter for a manuscript with no headings', () => {
+    renderPanel('Just some prose, no headings.\n\nMore prose.\n');
+    fireEvent.click(screen.getByRole('button', { name: /^insert$/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Insert element' });
+    expect(dialog.textContent).toContain('Chapter 1');
+    expect(dialog.textContent).not.toContain('Manuscript');
+  });
+
+  it('restores the caret from the edit event after a rejected fence-line deletion', () => {
+    renderPanel(RAW_VERSE);
+    const ta = manuscript();
+    const before = ta.value;
+    const caret = before.indexOf('Roses are red');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(caret, caret);
+
+    fireEvent.change(ta, { target: { value: before.replace('```verse\n', '') } });
+
+    expect(manuscript().value).toBe(before);
+    expect(statusText()).toMatch(/marker lines can.t be deleted/i);
+    // jsdom moves the caret to the end when the value is set, so the edit
+    // event reports the end of the attempted text — the caret must be
+    // restored there, not to the stale cursorPos (0: no click happened yet).
+    expect(manuscript().selectionStart).toBe(before.replace('```verse\n', '').length);
+  });
+
+  it('closes the epigraph editor when its chapter heading is deleted', () => {
+    renderPanel(RAW);
+    const ta = manuscript();
+    const caret = ta.value.indexOf('Second para.');
+    fireEvent.focus(ta);
+    ta.setSelectionRange(caret, caret);
+    fireEvent.select(ta);
+    fireEvent.click(ta);
+    fireEvent.click(screen.getByText(/Opening quote: none set/i));
+    fireEvent.change(screen.getByPlaceholderText('Quote text'), { target: { value: 'Be kind.' } });
+
+    // Delete Chapter Two's heading line.
+    fireEvent.change(ta, { target: { value: '# Chapter One\n\nFirst para.\n' } });
+
+    expect(screen.queryByPlaceholderText('Quote text')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^save$/i })).toBeNull();
     expect(screen.getByText(/Opening quote: none set/i)).toBeTruthy();
   });
 });

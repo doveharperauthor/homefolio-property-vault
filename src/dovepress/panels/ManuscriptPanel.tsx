@@ -54,12 +54,39 @@ function formatWordCount(n: number): string {
   return n.toLocaleString() + ' words';
 }
 
-// Title of the chapter containing `cursor`, or "Manuscript" before the first heading.
-// Detects chapters on the text up to the cursor; the last one found is the one the cursor is in.
+// Occurrence number of list[i]'s title among chapters sharing that title.
+// Chapter ids are regenerated on every parse, so title + occurrence is the
+// stable key for matching a live-derived chapter to a state chapter.
+function titleOccurrence(list: { title?: string }[], i: number): number {
+  const t = list[i]?.title?.trim() ?? '';
+  let n = 0;
+  for (let k = 0; k < i; k++) {
+    if ((list[k]?.title?.trim() ?? '') === t) n++;
+  }
+  return n;
+}
+
+// State chapter whose title (and occurrence among same-title chapters) matches.
+function findByTitleOccurrence<T extends { title?: string }>(
+  list: T[],
+  title: string,
+  occurrence: number,
+): { index: number; chapter: T } | null {
+  let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    if ((list[i]?.title?.trim() ?? '') !== title) continue;
+    if (n === occurrence) return { index: i, chapter: list[i] as T };
+    n++;
+  }
+  return null;
+}
+
+// Title of the chapter containing `cursor`, or the fallback chapter's title
+// for a manuscript with no headings. Detects chapters on the full text.
 function chapterTitleAtCursor(text: string, cursor: number): string {
-  const idx = chapterIndexAtCursor(text, cursor);
-  if (idx < 0) return 'Manuscript';
   const chapters = detectChapters(text);
+  const idx = chapterIndexAtCursor(text, cursor);
+  if (idx < 0) return chapters[0]?.title?.trim() || 'Manuscript';
   return chapters[idx]?.title?.trim() || 'Manuscript';
 }
 
@@ -99,14 +126,30 @@ const ManuscriptPanel: React.FC = () => {
     return [...state.chapters].sort((a, b) => a.order - b.order);
   }
 
+  // Stable identity of the chapter whose epigraph editor is open: chapter ids
+  // are regenerated on every parse, so the editor tracks title + occurrence
+  // (in the state list at open time) instead of the id.
+  const epigraphEditTargetRef = useRef<{ title: string; occurrence: number } | null>(null);
+
   // The chapter the cursor is in, or null when there is none.
   // A cursor before the first heading (including position 0, i.e. before any
   // click) belongs to chapter one, so the line is visible on first render.
+  // Resolved from LIVE TEXT ONLY and matched to the state chapter by title +
+  // occurrence: indexing the user-reorderable state list with a text-order
+  // index would write the epigraph to the wrong chapter after a reorder.
   function epigraphChapterAtCursor() {
     const chapters = orderedChapters();
+    const live = detectChapters(rawText);
     const idx = chapterIndexAtCursor(rawText, cursorPos);
     if (idx < 0) return chapters[0] ?? null;
-    return chapters[idx] ?? null;
+    const liveChapter = live[idx];
+    if (!liveChapter) return chapters[0] ?? null;
+    const hit = findByTitleOccurrence(
+      [...state.chapters],
+      liveChapter.title?.trim() ?? '',
+      titleOccurrence(live, idx),
+    );
+    return hit ? hit.chapter : null;
   }
 
   function openEpigraphEditor(id: string) {
@@ -117,6 +160,11 @@ const ManuscriptPanel: React.FC = () => {
       window.clearTimeout(epigraphSavedTimer.current);
       epigraphSavedTimer.current = null;
     }
+    const sIdx = state.chapters.findIndex((c) => c.id === id);
+    epigraphEditTargetRef.current = {
+      title: chapter.title?.trim() ?? '',
+      occurrence: sIdx >= 0 ? titleOccurrence([...state.chapters], sIdx) : 0,
+    };
     setEpigraphEditId(id);
     setEpigraphQuote(quote);
     setEpigraphAuthor(attribution);
@@ -127,23 +175,35 @@ const ManuscriptPanel: React.FC = () => {
     setEpigraphEditId(null);
     setEpigraphQuote('');
     setEpigraphAuthor('');
+    epigraphEditTargetRef.current = null;
   }
 
   function handleEpigraphSave() {
     const id = epigraphEditId;
     if (id === null) return;
-    const liveText = liveRawTextRef.current;
-    const liveChapters = detectChapters(liveText);
-    const ordered = orderedChapters();
-    const idx = ordered.findIndex((c) => c.id === id);
-    const stateChapter = idx >= 0 ? ordered[idx] : undefined;
-    if (idx < 0 || !stateChapter || idx >= liveChapters.length) {
+    const target = epigraphEditTargetRef.current;
+    if (!target) {
       closeEpigraphEditor();
       return;
     }
+    const liveText = liveRawTextRef.current;
+    const liveChapters = detectChapters(liveText);
+    // Match by heading title + occurrence on BOTH sides: a bare index would
+    // write the epigraph into the wrong chapter when the live list and the
+    // state list disagree about the chapter count (e.g. a heading typed
+    // above the target that hasn't been re-parsed yet).
+    const liveHit = findByTitleOccurrence(liveChapters, target.title, target.occurrence);
+    const stateHit = findByTitleOccurrence([...state.chapters], target.title, target.occurrence);
+    if (!liveHit || !stateHit) {
+      // The chapter changed under the editor — abort without dispatching
+      // anything, so no text is lost or misplaced.
+      closeEpigraphEditor();
+      showMarkerMsg("Couldn't save that quote — the chapter changed. Open it again to retry.");
+      return;
+    }
     const value = joinEpigraph(epigraphQuote, epigraphAuthor);
-    const liveUpdated = liveChapters.map((c, i) => (i === idx ? { ...c, epigraph: value } : c));
-    dispatch({ type: 'UPDATE_CHAPTER', payload: { id: stateChapter.id, epigraph: value } });
+    const liveUpdated = liveChapters.map((c, i) => (i === liveHit.index ? { ...c, epigraph: value } : c));
+    dispatch({ type: 'UPDATE_CHAPTER', payload: { id: stateHit.chapter.id, epigraph: value } });
     dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(liveUpdated) });
     closeEpigraphEditor();
     setEpigraphSaved(true);
@@ -172,7 +232,28 @@ const ManuscriptPanel: React.FC = () => {
   const insertChapterTitleRef = useRef('Manuscript');
   const pendingCaretRef = useRef<number | null>(null);
   const liveRawTextRef = useRef(rawText);
-  liveRawTextRef.current = rawText;
+  // Written in a layout effect so the ref only ever holds committed text —
+  // a render-time write could leave it holding a discarded render's value.
+  React.useLayoutEffect(() => {
+    liveRawTextRef.current = rawText;
+  });
+
+  // Close the epigraph editor when its chapter stops resolving in the live
+  // text (heading deleted or renamed while the editor was open). Never
+  // setState during render. The target is matched by title + occurrence,
+  // because ids are regenerated on every parse. When there are no chapters
+  // at all (manuscript cleared) there is nothing to resolve against, so the
+  // editor stays open and the typed quote isn't lost.
+  useEffect(() => {
+    if (epigraphEditId === null) return;
+    const target = epigraphEditTargetRef.current;
+    if (!target) return;
+    const live = detectChapters(rawText);
+    if (live.length > 0 && !findByTitleOccurrence(live, target.title, target.occurrence)) {
+      closeEpigraphEditor();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [epigraphEditId, rawText]);
   const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showInsert, setShowInsert] = useState(false);
   const [insertMsg, setInsertMsg] = useState('');
@@ -266,10 +347,15 @@ const ManuscriptPanel: React.FC = () => {
   const handleTextChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       const text = e.target.value;
-      setCursorPos(e.target.selectionStart ?? 0);
+      // Read the caret from THIS event before touching the node: assigning
+      // .value moves selection to the end, and cursorPos is last-render
+      // state (stale) — restoring from it drops the caret at an unrelated
+      // offset and typing looks frozen.
+      const caret = e.target.selectionStart ?? 0;
+      setCursorPos(caret);
       if (losesFenceLine(rawText, text)) {
         e.currentTarget.value = rawText;
-        const p = Math.min(cursorPos, rawText.length);
+        const p = Math.min(caret, rawText.length);
         e.currentTarget.setSelectionRange(p, p);
         setCursorPos(p);
         showMarkerMsg("Marker lines can't be deleted — edit the lines inside the block instead.");
@@ -279,7 +365,7 @@ const ManuscriptPanel: React.FC = () => {
       const chapters = detectChapters(text);
       dispatch({ type: 'SET_CHAPTERS', payload: chapters });
     },
-    [dispatch, rawText, cursorPos, showMarkerMsg]
+    [dispatch, rawText, showMarkerMsg]
   );
 
   // Companion to chapterTitleAtCursor: reuses detectChapters, returns the cursor chapter's body.
@@ -723,6 +809,22 @@ const ManuscriptPanel: React.FC = () => {
         {(() => {
           const chapter = epigraphChapterAtCursor();
           if (!chapter && epigraphEditId === null) return null;
+          // The editor must have a resolvable owner: if its chapter stopped
+          // resolving (row deleted, heading gone), hide it — the effect
+          // above clears the id. Matched by title + occurrence, like the
+          // save path, because ids are regenerated on every parse. With no
+          // chapters at all (manuscript cleared) there is nothing to resolve
+          // against, so the editor stays visible and the typed quote isn't lost.
+          if (epigraphEditId !== null) {
+            const target = epigraphEditTargetRef.current;
+            const live = detectChapters(rawText);
+            const resolves =
+              live.length === 0 ||
+              (target
+                ? findByTitleOccurrence(live, target.title, target.occurrence) !== null
+                : state.chapters.some((c) => c.id === epigraphEditId));
+            if (!resolves) return null;
+          }
           const stored = chapter && typeof chapter.epigraph === 'string' ? chapter.epigraph : '';
           return (
             <div className="flex flex-col gap-2">

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AppProvider } from '../dovepress/store';
 import { DEFAULT_THEMES } from '../dovepress/themes';
-import ChaptersPanel from '../dovepress/panels/ChaptersPanel';
+import ChaptersPanel, { ChapterRow } from '../dovepress/panels/ChaptersPanel';
+import type { Chapter } from '../dovepress/types';
 
 function seed(epigraph?: string) {
   const first: Record<string, unknown> = {
@@ -149,5 +150,63 @@ describe('chapter opening quote fix round', () => {
 
     expect(screen.getByText(/First quote/)).toBeTruthy();
     expect(screen.getByText(/Second quote/)).toBeTruthy();
+  });
+});
+
+describe('chapter opening quote fix round 2', () => {
+  it('flushes the pending quote for the old chapter before reseeding for a new one', () => {
+    vi.useFakeTimers();
+    const onEpigraph = vi.fn();
+    const noop = () => {};
+    const chapterOne: Chapter = {
+      id: 'c1',
+      title: 'Chapter One',
+      content: 'First chapter text.',
+      order: 0,
+    };
+    const chapterTwo: Chapter = {
+      id: 'c2',
+      title: 'Chapter Two',
+      content: 'Second chapter text.',
+      order: 1,
+    };
+    const baseProps = {
+      index: 0,
+      isFirst: true,
+      isLast: false,
+      onMoveUp: noop,
+      onMoveDown: noop,
+      onToggleToc: noop,
+      onRename: noop,
+      onEpigraph,
+      onDelete: noop,
+      onMergeWithNext: noop,
+      onAddBreakAfter: noop,
+      onPolishTypography: noop,
+      onSplitRequest: noop,
+      onInsertImageRequest: noop,
+      onInsertNarrativeRequest: noop,
+      onEditImageRequest: noop,
+      parts: [],
+      onAssignPart: noop,
+      effectivePart: null,
+      highlighted: false,
+    };
+    const { rerender } = render(<ChapterRow chapter={chapterOne} {...baseProps} />);
+
+    fireEvent.change(screen.getByLabelText('Opening quote'), {
+      target: { value: 'Carpe diem' },
+    });
+    // No timer advance: the 300 ms save has not fired yet.
+    expect(onEpigraph).not.toHaveBeenCalled();
+
+    // The same row instance now shows a different chapter (new chapter id).
+    rerender(<ChapterRow chapter={chapterTwo} {...baseProps} index={1} isFirst={false} isLast />);
+
+    // The pending quote was flushed to the OLD chapter before the reseed.
+    expect(onEpigraph).toHaveBeenCalledTimes(1);
+    expect(onEpigraph).toHaveBeenCalledWith('c1', expect.stringContaining('Carpe diem'));
+    // The field reseeded to the new chapter's (empty) epigraph.
+    expect((screen.getByLabelText('Opening quote') as HTMLInputElement).value).toBe('');
   });
 });

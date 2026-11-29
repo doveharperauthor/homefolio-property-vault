@@ -234,7 +234,8 @@ const ChapterImageThumbnails: React.FC<ChapterImageThumbnailsProps> = ({ tokens,
   );
 };
 
-const ChapterRow: React.FC<ChapterRowProps> = ({
+// Exported for tests: the row is the unit that owns the debounced epigraph save.
+export const ChapterRow: React.FC<ChapterRowProps> = ({
   chapter,
   index,
   isFirst,
@@ -285,6 +286,10 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   };
 
   React.useEffect(() => {
+    // Flush any pending save for the previous chapter first: switching rows
+    // within the debounce window would otherwise let the next keystroke
+    // overwrite the pending ref and lose the previous chapter's quote.
+    flushPendingEpigraph();
     const parsed = splitEpigraph(chapter.epigraph ?? '');
     setQuote(parsed.quote);
     setAttribution(parsed.attribution);
@@ -829,7 +834,11 @@ const ChaptersPanel: React.FC = () => {
 
   const chapters: Chapter[] = [...(state.chapters ?? [])].sort((a, b) => a.order - b.order);
   const chaptersRef = useRef(chapters);
-  chaptersRef.current = chapters;
+  // Written in a layout effect so the ref only ever holds committed state —
+  // a render-time write could leave it pointing at a discarded render's list.
+  React.useLayoutEffect(() => {
+    chaptersRef.current = chapters;
+  }, [chapters]);
   const parts: BookPart[] = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
   const sequence = readingSequence(state);
 
