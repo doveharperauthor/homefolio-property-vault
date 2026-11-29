@@ -98,7 +98,7 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
             opacity: 0.6,
           }}
         >
-          {theme.sceneBreakOrnament || '***'}
+          {theme.sceneBreakOrnament || block.text}
         </div>,
       );
       continue;

@@ -23,7 +23,7 @@ export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeS
       if (block.kind === 'image') return <ChapterImageFigure key={i} token={block.token} />;
       if (block.kind === 'scene-break') {
         if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) return <ChapterImageFigure key={i} token={{ imageId: theme.sceneBreakImageId, altText: 'Scene break ornament', alignment: 'center' }} sceneBreak />;
-        return <div key={i} className="text-center my-6 opacity-60">{theme.sceneBreakOrnament || '***'}</div>;
+        return <div key={i} className="text-center my-6 opacity-60">{theme.sceneBreakOrnament || block.text}</div>;
       }
       if (block.kind === 'verse') return <VerseBlock key={i} block={block} theme={theme} />;
       if (block.kind === 'letter') return <LetterBlock key={i} block={block} theme={theme} />;
