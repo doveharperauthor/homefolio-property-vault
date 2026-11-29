@@ -188,6 +188,81 @@ describe('chat blocks', () => {
 
     expect(rec.calls.text.some((c) => c.page === 2)).toBe(true);
   });
+
+  it('moves a bubble whole onto a fresh page when it fits there but not in the space left', () => {
+    const doc = makeDoc();
+    const chat = [
+      '```chat',
+      '< first one',
+      '> ' + 'word '.repeat(18).trim(),
+      '```',
+      '',
+    ].join('\n');
+    renderStyledParagraphs(doc, chat, baseOpts(200, doc));
+    const rec = recorder(doc);
+
+    // One rect per bubble: the second bubble moved whole, it was not split.
+    expect(rec.calls.rect.length).toBe(2);
+    const firstText = rec.calls.text.find((c) => /first one/.test(c.text));
+    expect(firstText?.page).toBe(1);
+    const secondTexts = rec.calls.text.filter((c) => /word/.test(c.text));
+    expect(secondTexts.length).toBeGreaterThanOrEqual(1);
+    for (const call of secondTexts) {
+      expect(call.page).toBe(2);
+    }
+  });
+
+  it('splits an over-long bubble across pages instead of clipping it', () => {
+    const doc = makeDoc();
+    const words = Array.from({ length: 60 }, (_, i) => `w${String(i + 1).padStart(2, '0')}`).join(' ');
+    const chat = ['```chat', `< ${words}`, '```', ''].join('\n');
+    renderStyledParagraphs(doc, chat, baseOpts(200, doc));
+    const rec = recorder(doc);
+
+    // The bubble spans several pages: one rect chunk per page.
+    expect(rec.calls.addPage.length).toBeGreaterThanOrEqual(2);
+    expect(rec.calls.rect.length).toBeGreaterThanOrEqual(3);
+    // Nothing is drawn past the bottom margin, box or text.
+    for (const call of rec.calls.text) {
+      expect(call.y).toBeLessThanOrEqual(200 - 72);
+    }
+    for (const rect of rec.calls.rect) {
+      expect(rect.y + rect.h).toBeLessThanOrEqual(200 - 72);
+    }
+    // Every word of the message is drawn somewhere.
+    const drawn = rec.drawn.map((d) => d.text).join(' ');
+    for (let i = 1; i <= 60; i += 1) {
+      expect(drawn).toContain(`w${String(i).padStart(2, '0')}`);
+    }
+  });
+
+  it('does not loop or crash on a message of unbroken 60-char tokens', () => {
+    const doc = makeDoc();
+    const chat = [
+      '```chat',
+      `< ${'x'.repeat(60)} ${'y'.repeat(60)} ${'z'.repeat(60)} tail words here`,
+      '```',
+      '',
+    ].join('\n');
+    const endY = renderStyledParagraphs(doc, chat, baseOpts(200, doc));
+    const rec = recorder(doc);
+
+    expect(endY).toBeGreaterThan(72);
+    expect(rec.calls.addPage.length).toBeGreaterThanOrEqual(1);
+    expect(rec.calls.addPage.length).toBeLessThan(10);
+    for (const call of rec.calls.text) {
+      expect(call.y).toBeLessThanOrEqual(200 - 72);
+    }
+  });
+
+  it('does not crash on an empty message and still draws the next one', () => {
+    const doc = makeDoc();
+    const chat = ['```chat', '< ', '> hello there', '```', ''].join('\n');
+    const endY = renderStyledParagraphs(doc, chat, baseOpts());
+
+    expect(endY).toBeGreaterThan(72);
+    expect(recorder(doc).calls.text.some((c) => /hello there/.test(c.text))).toBe(true);
+  });
 });
 
 describe('blockquote blocks', () => {
@@ -227,5 +302,27 @@ describe('mixed content', () => {
     expect(rec.drawn.map((d) => d.text).join(' ')).toContain('plain paragraph');
     expect(rec.calls.rect.length).toBeGreaterThanOrEqual(1);
     expect(endY).toBeGreaterThan(startY);
+  });
+});
+
+describe('scene-break blocks', () => {
+  const BREAK_CONTENT = ['Opening paragraph.', '', '---', '', 'Closing paragraph.'].join('\n');
+
+  it('prints the writer’s typed mark when no theme ornament is set', () => {
+    const doc = makeDoc();
+    renderStyledParagraphs(doc, BREAK_CONTENT, { ...baseOpts(), sceneBreakOrnament: '' });
+    const rec = recorder(doc);
+
+    expect(rec.calls.text.some((c) => c.text === '---')).toBe(true);
+    expect(rec.calls.text.some((c) => c.text === '***')).toBe(false);
+  });
+
+  it('prints the theme ornament instead of the typed mark when one is set', () => {
+    const doc = makeDoc();
+    renderStyledParagraphs(doc, BREAK_CONTENT, { ...baseOpts(), sceneBreakOrnament: '◆' });
+    const rec = recorder(doc);
+
+    expect(rec.calls.text.some((c) => c.text === '◆')).toBe(true);
+    expect(rec.calls.text.some((c) => c.text === '---')).toBe(false);
   });
 });

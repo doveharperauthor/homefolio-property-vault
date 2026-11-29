@@ -163,10 +163,11 @@ describe('parseContentBlocks', () => {
     expect(last.text).toBe('More text');
   });
 
-  it('parses ***, * * * and --- lines as scene breaks', () => {
-    expect(parse('***')).toEqual([{ kind: 'scene-break' }]);
-    expect(parse('* * *')).toEqual([{ kind: 'scene-break' }]);
-    expect(parse('---')).toEqual([{ kind: 'scene-break' }]);
+  it('parses ***, * * * and --- lines as scene breaks keeping the typed mark', () => {
+    expect(parse('***')).toEqual([{ kind: 'scene-break', text: '***' }]);
+    expect(parse('* * *')).toEqual([{ kind: 'scene-break', text: '* * *' }]);
+    expect(parse('---')).toEqual([{ kind: 'scene-break', text: '---' }]);
+    expect(parse('❧')).toEqual([{ kind: 'scene-break', text: '❧' }]);
   });
 });
 
@@ -203,6 +204,99 @@ describe('parseContentBlocks edge cases and round-trip', () => {
 
     expect(text).toContain('```verse');
     expect(text).toContain('a line with no closing fence');
+  });
+
+  it('an unclosed verse fence does not swallow the scene break, image and paragraph after it', () => {
+    const content = [
+      '```verse',
+      'Roses are red',
+      'Violets are blue',
+      '',
+      '***',
+      '',
+      '![Own line](image:img-1){align=center}',
+      '',
+      'Second paragraph here.',
+    ].join('\n');
+
+    const blocks = parseContentBlocks(content);
+
+    expect(blocks.map((block) => block.kind)).toEqual([
+      'paragraph',
+      'scene-break',
+      'image',
+      'paragraph',
+    ]);
+    const firstBlock = blocks[0];
+    if (!firstBlock || firstBlock.kind !== 'paragraph') {
+      throw new Error('expected a paragraph block');
+    }
+    expect(firstBlock.text).toContain('```verse');
+    expect(firstBlock.text).toContain('Roses are red');
+  });
+
+  it('an unclosed chat fence with a later unrelated labeled fence line does not swallow the text between them', () => {
+    const content = [
+      '```chat',
+      '< hi',
+      '> hey',
+      '',
+      'A paragraph in between.',
+      '',
+      '```js',
+      'const x = 1;',
+      '',
+      'A final paragraph.',
+    ].join('\n');
+
+    const blocks = parseContentBlocks(content);
+
+    expect(blocks.some((block) => block.kind === 'chat')).toBe(false);
+    expect(blocks.map((block) => block.kind)).toEqual([
+      'paragraph',
+      'paragraph',
+      'paragraph',
+      'paragraph',
+    ]);
+    const text = blocks
+      .filter((block): block is { kind: 'paragraph'; text: string } => block.kind === 'paragraph')
+      .map((block) => block.text)
+      .join('\n');
+    expect(text).toContain('A paragraph in between.');
+    expect(text).toContain('```js');
+    expect(text).toContain('A final paragraph.');
+  });
+
+  it('parses a multi-paragraph quote split by a bare ">" line as one blockquote', () => {
+    const block = first(['> One', '>', '> Two'].join('\n'));
+    expect(block.kind).toBe('blockquote');
+    if (block.kind !== 'blockquote') throw new Error('expected a blockquote block');
+    expect(block.text).toBe('One\n\nTwo');
+    expect(block.attribution).toBeUndefined();
+  });
+
+  it('keeps the attribution on a multi-paragraph quote split by a bare ">" line', () => {
+    const block = first(['> One', '>', '> Two', '> — Author'].join('\n'));
+    expect(block.kind).toBe('blockquote');
+    if (block.kind !== 'blockquote') throw new Error('expected a blockquote block');
+    expect(block.text).toBe('One\n\nTwo');
+    expect(block.attribution).toBe('Author');
+  });
+
+  it('ends a quote at a plain paragraph directly after it with no blank line', () => {
+    const blocks = parse(['> Quote', 'Plain paragraph'].join('\n'));
+    expect(blocks.map((block) => block.kind)).toEqual(['blockquote', 'paragraph']);
+    const quote = blocks[0];
+    if (!quote || quote.kind !== 'blockquote') throw new Error('expected a blockquote block');
+    expect(quote.text).toBe('Quote');
+    const para = blocks[1];
+    if (!para || para.kind !== 'paragraph') throw new Error('expected a paragraph block');
+    expect(para.text).toBe('Plain paragraph');
+  });
+
+  it('a bare ">" line on its own stays ordinary paragraph text, not a blockquote', () => {
+    expect(parse('Before\n>\nAfter').map((block) => block.kind)).toEqual(['paragraph']);
+    expect(parse('>').map((block) => block.kind)).toEqual(['paragraph']);
   });
 
   it('returns an unknown python fence as paragraph text', () => {

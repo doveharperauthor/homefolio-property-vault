@@ -63,8 +63,11 @@ interface BuiltEpub {
   zip: JSZip;
 }
 
-async function buildAndReadZip(content: string): Promise<BuiltEpub> {
-  const state = makeEpubState([{ id: 'c1', title: 'One', content, order: 0 }]);
+async function buildAndReadZip(
+  content: string,
+  themePatch: Record<string, unknown> = {},
+): Promise<BuiltEpub> {
+  const state = makeEpubState([{ id: 'c1', title: 'One', content, order: 0 }], themePatch);
   const blob = await buildEpub(state);
   expect(blob.size).toBeGreaterThan(0);
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
@@ -241,5 +244,23 @@ describe('narrative chapter EPUB export', () => {
 
     expect(state.chapters[0]!.content).toBe(content);
     expect(JSON.stringify(state.chapters)).toBe(before);
+  });
+
+  it('prints the writer’s typed scene-break mark when no theme ornament is set', async () => {
+    const content = ['Opening paragraph.', '', '---', '', 'Closing paragraph.'].join('\n');
+
+    const { xhtml } = await buildAndReadZip(content, { sceneBreakOrnament: '' });
+
+    expect(xhtml).toContain('<p class="scene-break">---</p>');
+    expect(xhtml).not.toContain('<p class="scene-break">***</p>');
+  });
+
+  it('prints the theme ornament instead of the typed mark when one is set', async () => {
+    const content = ['Opening paragraph.', '', '---', '', 'Closing paragraph.'].join('\n');
+
+    const { xhtml } = await buildAndReadZip(content, { sceneBreakOrnament: '◆' });
+
+    expect(xhtml).toContain('<p class="scene-break">◆</p>');
+    expect(xhtml).not.toContain('<p class="scene-break">---</p>');
   });
 });

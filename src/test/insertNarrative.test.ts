@@ -3,11 +3,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { InsertNarrativeModal } from '../dovepress/components/InsertNarrativeModal';
 
-function setup() {
+function setup(hasEpigraph = false) {
   const onClose = vi.fn();
   const onInsert = vi.fn();
-  render(React.createElement(InsertNarrativeModal, { chapterTitle: 'Chapter One', onClose, onInsert }));
-  return { onClose, onInsert };
+  const onInsertEpigraph = vi.fn();
+  render(
+    React.createElement(InsertNarrativeModal, {
+      chapterTitle: 'Chapter One',
+      hasEpigraph,
+      onClose,
+      onInsert,
+      onInsertEpigraph,
+    }),
+  );
+  return { onClose, onInsert, onInsertEpigraph };
 }
 
 describe('InsertNarrativeModal', () => {
@@ -46,13 +55,25 @@ describe('InsertNarrativeModal', () => {
     expect(snippet.endsWith('```\n\n')).toBe(true);
   });
 
-  it('inserts blockquote lines when [EPIGRAPH / QUOTE] is clicked', () => {
-    const { onInsert } = setup();
+  it('sets the epigraph field (not a blockquote) when [EPIGRAPH / QUOTE] is clicked', () => {
+    const { onInsert, onInsertEpigraph, onClose } = setup();
     fireEvent.click(screen.getByRole('button', { name: '[EPIGRAPH / QUOTE]' }));
-    const snippet = onInsert.mock.calls[0]?.[0] as string;
-    expect(snippet.startsWith('\n\n> ')).toBe(true);
-    expect(snippet.includes('\n> -- ')).toBe(true);
-    expect(snippet.endsWith('\n\n')).toBe(true);
+    expect(onInsert).not.toHaveBeenCalled();
+    expect(onInsertEpigraph).toHaveBeenCalledTimes(1);
+    const value = onInsertEpigraph.mock.calls[0]?.[0] as string;
+    expect(value).toContain('A quotation to open a chapter or scene.');
+    expect(value).toContain('Author, Source');
+    expect(value).not.toContain('\n');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables [EPIGRAPH / QUOTE] when an epigraph is already set', () => {
+    const { onInsert, onInsertEpigraph } = setup(true);
+    const button = screen.getByRole('button', { name: '[EPIGRAPH / QUOTE]' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(button);
+    expect(onInsert).not.toHaveBeenCalled();
+    expect(onInsertEpigraph).not.toHaveBeenCalled();
   });
 
   it('Close calls onClose and does not call onInsert', () => {

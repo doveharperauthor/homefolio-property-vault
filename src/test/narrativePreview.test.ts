@@ -124,4 +124,22 @@ describe('narrative blocks in previews', () => {
     expect(dropCaps).toHaveLength(1);
     expect(dropCaps[0]?.textContent ?? '').toContain(OPENING);
   });
+
+  it('shows the writer’s typed scene-break mark in both previews when no ornament is set', () => {
+    const chapter = makeChapter(
+      ['Opening paragraph.', '', '---', '', 'Closing paragraph.'].join('\n'),
+    );
+    const theme = makeTheme({ sceneBreakOrnament: '' });
+    const state = makeState(chapter);
+
+    const design = renderDesign(theme, chapter);
+    const panel = render(
+      createElement(Fragment, null, renderSequenceItem({ kind: 'chapter', chapter, effectivePart: null }, theme, 'scroll', state)),
+    );
+
+    expect(design.container.textContent ?? '').toContain('---');
+    expect(design.container.textContent ?? '').not.toContain('***');
+    expect(panel.container.textContent ?? '').toContain('---');
+    expect(panel.container.textContent ?? '').not.toContain('***');
+  });
 });
