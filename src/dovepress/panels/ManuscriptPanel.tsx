@@ -1,6 +1,7 @@
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import { insertAtCursor, chapterIndexAtCursor, chapterSpanAtCursor } from '../narrativeInsert';
 import { InsertNarrativeModal } from '../components/InsertNarrativeModal';
+import { UndoStrip } from './ChaptersPanel';
 import { useAppState, useAppDispatch } from '../store';
 import { detectChapters, detectChaptersWithFallback, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
@@ -13,6 +14,11 @@ import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../sample';
 import { toast } from 'sonner';
 import { cleanTypographicText } from '../typographyCleaner';
 import FindReplaceModal from '../components/FindReplaceModal';
+import { computeSplitPoint } from '../splitPoint';
+import { splitChapter } from '../chapterOps';
+import { contentToRawOffset, getChapterRawMap, rawToContentOffset } from '../splitOffset';
+import { splitPreview, type SplitMode } from '../splitMode';
+import { SplitTitleDialog } from '../SplitTitleDialog';
 
 type ChapterList = ReturnType<typeof detectChapters>;
 
@@ -95,12 +101,20 @@ function snippetKind(snippet: string): string {
   const s = snippet.trimStart();
   if (s.startsWith('```verse')) return 'Poem';
   if (s.startsWith('```letter')) return 'Letter';
-  if (s.startsWith('```chat')) return 'Text Messages';
-  if (/^>\s/m.test(s)) return 'Quotation';
+  if (s.startsWith('```chat')) return 'Chat';
+  if (/^>\s/m.test(s)) return 'Quote';
   return 'Scene break';
 }
 
-const ManuscriptPanel: React.FC = () => {
+interface ManuscriptPanelProps {
+  splitMode?: SplitMode | null;
+  onSplitModeChange?: (mode: SplitMode | null) => void;
+}
+
+const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
+  splitMode = null,
+  onSplitModeChange = () => {},
+}) => {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -323,7 +337,7 @@ const ManuscriptPanel: React.FC = () => {
   const hasFocusedRef = useRef(false);
   const insertCursorRef = useRef(0);
   const insertChapterTitleRef = useRef('Manuscript');
-  const pendingCaretRef = useRef<number | null>(null);
+  const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const liveRawTextRef = useRef(rawText);
   // Written in a layout effect so the ref only ever holds committed text —
   // a render-time write could leave it holding a discarded render's value.
@@ -376,31 +390,83 @@ const ManuscriptPanel: React.FC = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [epigraphEditId, rawText]);
-  const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showInsert, setShowInsert] = useState(false);
-  const [insertMsg, setInsertMsg] = useState('');
+  const insertSnapshotRef = useRef<{ preText: string; postText: string; label: string } | null>(null);
+  const [undoStripLabel, setUndoStripLabel] = useState<string | null>(null);
+  // Declared up here: the insert/split handlers below close over it.
+  const [cursorPos, setCursorPos] = useState(0);
+
+  // Split mode (Step 8). The lock is derived only from splitMode != null.
+  // Declared up here because the insert/split handlers below close over it.
+  const [hasCaret, setHasCaret] = useState(false);
+  const [showSplitTitle, setShowSplitTitle] = useState(false);
+  const [shakeBanner, setShakeBanner] = useState(false);
+  const [markerTop, setMarkerTop] = useState<number | null>(null);
+  const markerBaseTopRef = useRef<number | null>(null);
+  const mirrorRef = useRef<HTMLDivElement>(null);
+  const shakeTimerRef = useRef<number | null>(null);
 
   useEffect(() => () => {
-    if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+  }, []);
+
+  useEffect(() => () => {
     if (epigraphSavedTimer.current !== null) window.clearTimeout(epigraphSavedTimer.current);
   }, []);
 
-  // Apply the caret after React has committed the new textarea value.
+  // Apply the caret/selection after React has committed the new textarea value.
   useEffect(() => {
-    const pos = pendingCaretRef.current;
-    if (pos === null) return;
-    pendingCaretRef.current = null;
+    const sel = pendingSelectionRef.current;
+    if (sel === null) return;
+    pendingSelectionRef.current = null;
     const ta = textareaRef.current;
     if (!ta) return;
     // If the caret cannot be set, the text stays inserted as-is; we just don't move the caret.
     try {
       ta.focus({ preventScroll: true });
-      const p = Math.min(pos, ta.value.length);
-      ta.setSelectionRange(p, p);
+      const start = Math.min(sel.start, ta.value.length);
+      const end = Math.min(sel.end, ta.value.length);
+      ta.setSelectionRange(start, end);
     } catch {
       /* caret not settable: text remains inserted */
     }
   }, [rawText]);
+
+  const inSplitMode = splitMode !== null;
+  // Resolve the split target by id, falling back to title + occurrence:
+  // ids regenerate on every re-parse, so a re-parse (undo, backstop) must
+  // not orphan split mode. findByTitleOccurrence is the same stable-key
+  // rule the epigraph editor uses.
+  const resolveSplitTarget = useCallback(
+    (mode: SplitMode) => {
+      const byId = state.chapters.find((c) => c.id === mode.chapterId);
+      if (byId) return byId;
+      const match = findByTitleOccurrence(state.chapters, mode.title, mode.occurrence);
+      return match?.chapter;
+    },
+    [state.chapters],
+  );
+  const splitTargetChapter = inSplitMode && splitMode ? resolveSplitTarget(splitMode) : undefined;
+  const splitPreviewLines =
+    inSplitMode && splitMode.point && splitTargetChapter
+      ? splitPreview(splitTargetChapter.content, splitMode.point.offset)
+      : null;
+
+  // Clear split mode when its chapter leaves the store (deleted elsewhere).
+  useEffect(() => {
+    if (splitMode && !resolveSplitTarget(splitMode)) {
+      onSplitModeChange(null);
+    }
+  }, [splitMode, resolveSplitTarget, onSplitModeChange]);
+
+  // Entering split mode drops the Step 7 insert strip: its Undo would
+  // rewrite text the split snapshot no longer matches.
+  useEffect(() => {
+    if (splitMode) {
+      insertSnapshotRef.current = null;
+      setUndoStripLabel(null);
+    }
+  }, [splitMode]);
 
   const handleOpenInsert = useCallback(() => {
     const text = liveRawTextRef.current;
@@ -416,25 +482,186 @@ const ManuscriptPanel: React.FC = () => {
   }, []);
 
   const handleInsertSnippet = useCallback(
-    (snippet: string) => {
+    (snippet: string, selectText: string | null) => {
       const live = liveRawTextRef.current;
       const cursor = Math.max(0, Math.min(insertCursorRef.current, live.length));
       const result = insertAtCursor(live, cursor, snippet);
       setShowInsert(false);
       if (result.text !== live) {
-        pendingCaretRef.current = result.cursorAfter;
+        if (selectText !== null) {
+          const idx = snippet.indexOf(selectText);
+          if (idx >= 0) {
+            pendingSelectionRef.current = { start: cursor + idx, end: cursor + idx + selectText.length };
+          } else {
+            pendingSelectionRef.current = { start: result.cursorAfter, end: result.cursorAfter };
+          }
+        } else {
+          pendingSelectionRef.current = { start: result.cursorAfter, end: result.cursorAfter };
+        }
+        const label = snippetKind(snippet);
+        insertSnapshotRef.current = { preText: live, postText: result.text, label };
+        setUndoStripLabel(label);
         dispatch({ type: 'SET_RAW_TEXT', payload: result.text });
         dispatch({ type: 'SET_CHAPTERS', payload: detectChapters(result.text) });
       }
-      setInsertMsg(`${snippetKind(snippet)} added here`);
-      if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
-      msgTimerRef.current = setTimeout(() => {
-        setInsertMsg('');
-        msgTimerRef.current = null;
-      }, 4000);
     },
     [dispatch]
   );
+
+  const handleUndoInsert = useCallback(() => {
+    const snap = insertSnapshotRef.current;
+    if (!snap) return;
+    setUndoStripLabel(null);
+    if (liveRawTextRef.current !== snap.postText) {
+      insertSnapshotRef.current = null;
+      return;
+    }
+    dispatch({ type: 'SET_RAW_TEXT', payload: snap.preText });
+    dispatch({ type: 'SET_CHAPTERS', payload: detectChapters(snap.preText) });
+    insertSnapshotRef.current = null;
+  }, [dispatch]);
+
+  // --- Split mode (Step 8) ---
+
+  const handleBeforeInput = useCallback(
+    (e: React.FormEvent<HTMLTextAreaElement>) => {
+      if (splitMode) e.preventDefault();
+    },
+    [splitMode],
+  );
+
+  const handleSplitPasteCutDrop = useCallback(
+    (e: React.ClipboardEvent<HTMLTextAreaElement> | React.DragEvent<HTMLTextAreaElement>) => {
+      if (splitMode) e.preventDefault();
+    },
+    [splitMode],
+  );
+
+  // Toolbar entry: the caret's chapter, point preset from the caret.
+  const handleEnterSplitFromEditor = useCallback(() => {
+    if (splitMode || !hasCaret) return;
+    const live = detectChapters(rawText);
+    const idx = chapterIndexAtCursor(rawText, cursorPos);
+    const liveChapter = live[idx];
+    if (!liveChapter) return;
+    const match = findByTitleOccurrence(
+      state.chapters,
+      liveChapter.title.trim(),
+      titleOccurrence(live, idx),
+    );
+    if (!match) return;
+    const chapter = match.chapter;
+    const map = getChapterRawMap(rawText, state.chapters, chapter.id);
+    const contentOffset = map ? rawToContentOffset(map, cursorPos) : 0;
+    const title = chapter.title.trim();
+    let occurrence = 0;
+    for (let i = 0; i < match.index; i++) {
+      if ((state.chapters[i]?.title.trim() ?? '') === title) occurrence++;
+    }
+    onSplitModeChange({
+      chapterId: chapter.id,
+      title,
+      occurrence,
+      origin: 'editor',
+      snapshot: liveRawTextRef.current,
+      point: computeSplitPoint(chapter.content, contentOffset),
+    });
+  }, [splitMode, hasCaret, rawText, cursorPos, state.chapters, onSplitModeChange]);
+
+  const triggerBannerShake = useCallback(() => {
+    setShakeBanner(true);
+    if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+    shakeTimerRef.current = window.setTimeout(() => {
+      setShakeBanner(false);
+      shakeTimerRef.current = null;
+    }, 450);
+  }, []);
+
+  const handleSplitHereClick = useCallback(() => {
+    if (!splitMode) return;
+    if (!splitMode.point) {
+      triggerBannerShake();
+      return;
+    }
+    if (splitMode.point.blocked) return;
+    setShowSplitTitle(true);
+  }, [splitMode, triggerBannerShake]);
+
+  const handleConfirmSplit = useCallback(
+    (title: string) => {
+      if (!splitMode || !splitMode.point || splitMode.point.blocked) return;
+      const chapter = resolveSplitTarget(splitMode);
+      if (!chapter) return;
+      const point = splitMode.point;
+      const mode = splitMode;
+      setShowSplitTitle(false);
+      // Clear FIRST so the lock and the composition backstop cannot fight
+      // the legitimate rawText change the split dispatches.
+      onSplitModeChange(null);
+      const result = splitChapter(state, chapter.id, point.offset, title);
+      if (!result) return;
+      dispatch(result.action);
+      // Caret to the new chapter's heading.
+      const headingAt = result.rawText.indexOf(`# ${title}`);
+      if (headingAt >= 0) {
+        pendingSelectionRef.current = { start: headingAt, end: headingAt };
+      }
+      if (mode.origin === 'sheet') {
+        dispatch({ type: 'SET_ACTIVE_PANEL', payload: { panel: 'chapters' } });
+      }
+    },
+    [splitMode, state, dispatch, onSplitModeChange, resolveSplitTarget],
+  );
+
+  // Marker position: a hidden mirror div copies the textarea's text up to
+  // the snapped raw offset; a zero-width span at the end gives the line
+  // top. Recomputed on point change, scroll, and resize.
+  const measureMarker = useCallback(() => {
+    const ta = textareaRef.current;
+    const mirror = mirrorRef.current;
+    if (!ta || !mirror || !splitMode?.point) {
+      markerBaseTopRef.current = null;
+      setMarkerTop(null);
+      return;
+    }
+    const chapter = resolveSplitTarget(splitMode);
+    if (!chapter) return;
+    const map = getChapterRawMap(splitMode.snapshot, state.chapters, chapter.id);
+    if (!map) return;
+    const rawOffset = contentToRawOffset(map, splitMode.point.offset);
+    const cs = getComputedStyle(ta);
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.wordBreak = cs.wordBreak;
+    mirror.style.overflowWrap = cs.overflowWrap;
+    mirror.textContent = '';
+    mirror.append(document.createTextNode(splitMode.snapshot.slice(0, rawOffset)));
+    const marker = document.createElement('span');
+    marker.textContent = '\u200b';
+    mirror.append(marker);
+    // offsetTop is measured from the mirror's padding-box top (inside its
+    // border), so add the border back to land in overlay coordinates.
+    const border = parseInt(cs.borderTopWidth || '0', 10) || 0;
+    const baseTop = marker.offsetTop + border;
+    markerBaseTopRef.current = baseTop;
+    setMarkerTop(baseTop - ta.scrollTop);
+  }, [splitMode, state.chapters, resolveSplitTarget]);
+
+  useEffect(() => {
+    measureMarker();
+  }, [measureMarker, rawText]);
+
+  useEffect(() => {
+    if (!splitMode) return;
+    const onResize = () => measureMarker();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [splitMode, measureMarker]);
+
+  const handleTextareaScroll = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta || markerBaseTopRef.current === null) return;
+    setMarkerTop(markerBaseTopRef.current - ta.scrollTop);
+  }, []);
 
   const resetInput = useCallback(() => {
     if (fileInputRef.current) {
@@ -442,7 +669,6 @@ const ManuscriptPanel: React.FC = () => {
     }
   }, []);
 
-  const [cursorPos, setCursorPos] = useState(0);
   const [markerMsg, setMarkerMsg] = useState('');
   const markerTimerRef = useRef<number | null>(null);
   const showMarkerMsg = useCallback((message: string) => {
@@ -466,15 +692,64 @@ const ManuscriptPanel: React.FC = () => {
     return Object.keys(before).some((line) => (after[line] ?? 0) < (before[line] ?? 0));
   };
 
+  // Recompute the split point from a rawText caret offset. Taps outside
+  // the split chapter clamp to its start/end (computeSplitPoint then blocks
+  // them as 'empty').
+  const updateSplitPoint = useCallback(
+    (rawOffset: number) => {
+      if (!splitMode) return;
+      const chapter = resolveSplitTarget(splitMode);
+      if (!chapter) return;
+      const map = getChapterRawMap(liveRawTextRef.current, state.chapters, chapter.id);
+      if (!map) return;
+      const point = computeSplitPoint(chapter.content, rawToContentOffset(map, rawOffset));
+      const prev = splitMode.point;
+      if (
+        !prev ||
+        prev.offset !== point.offset ||
+        prev.wordIndex !== point.wordIndex ||
+        prev.blocked !== point.blocked
+      ) {
+        onSplitModeChange({ ...splitMode, point });
+      }
+    },
+    [splitMode, state.chapters, resolveSplitTarget, onSplitModeChange],
+  );
+
+  // One caret note for click/select/keyup: records the caret, marks it
+  // placed (enables the toolbar Split button), and moves the split point.
+  const noteCaret = useCallback(
+    (pos: number) => {
+      setCursorPos(pos);
+      setHasCaret(true);
+      if (splitMode) updateSplitPoint(pos);
+    },
+    [splitMode, updateSplitPoint],
+  );
+
   const handleTextChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       const text = e.target.value;
+      // Split-mode backstop: iOS composition events cannot be cancelled,
+      // so a change that slipped past beforeinput is undone here by
+      // restoring the entry snapshot (caret back to the last known spot).
+      // Only the text is restored: chapters are already derived from the
+      // snapshot, and re-dispatching SET_CHAPTERS would regenerate chapter
+      // ids and orphan split mode.
+      if (splitMode) {
+        if (text !== splitMode.snapshot) {
+          dispatch({ type: 'SET_RAW_TEXT', payload: splitMode.snapshot });
+          pendingSelectionRef.current = { start: cursorPos, end: cursorPos };
+        }
+        return;
+      }
       // Read the caret from THIS event before touching the node: assigning
       // .value moves selection to the end, and cursorPos is last-render
       // state (stale) — restoring from it drops the caret at an unrelated
       // offset and typing looks frozen.
       const caret = e.target.selectionStart ?? 0;
       setCursorPos(caret);
+      setUndoStripLabel(null);
       if (losesFenceLine(rawText, text)) {
         e.currentTarget.value = rawText;
         const p = Math.min(caret, rawText.length);
@@ -487,8 +762,30 @@ const ManuscriptPanel: React.FC = () => {
       const chapters = detectChapters(text);
       dispatch({ type: 'SET_CHAPTERS', payload: chapters });
     },
-    [dispatch, rawText, showMarkerMsg]
+    [dispatch, rawText, showMarkerMsg, splitMode, cursorPos],
   );
+
+  const handleEditorKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (splitMode) {
+      // Typing is off in split mode: block native undo/redo and the '/'
+      // insert shortcut. Character input is blocked by beforeinput.
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) {
+        e.preventDefault();
+      }
+      return;
+    }
+    if (e.key !== '/') return;
+    const ta = e.currentTarget;
+    const pos = ta.selectionStart ?? 0;
+    const text = ta.value;
+    const lineStart = text.lastIndexOf('\n', pos - 1) + 1;
+    const lineEnd = text.indexOf('\n', pos);
+    const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
+    if (line.trim() === '') {
+      e.preventDefault();
+      handleOpenInsert();
+    }
+  }, [handleOpenInsert, splitMode]);
 
   // Companion to chapterTitleAtCursor: reuses detectChapters, returns the cursor chapter's body.
   const chapterContentAtCursor = (text: string, at: number): string => {
@@ -912,21 +1209,6 @@ const ManuscriptPanel: React.FC = () => {
       <div className="flex flex-col gap-3 flex-1 border border-black dark:border-white bg-white dark:bg-black p-4">
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-[16px] font-bold text-black dark:text-white">Manuscript text</h3>
-          <div className="flex flex-col items-end gap-1">
-            <button
-              type="button"
-              onClick={handleOpenInsert}
-              className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
-            >
-              Insert
-            </button>
-            <span
-              role="status"
-              className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]"
-            >
-              {insertMsg}
-            </span>
-          </div>
         </div>
         {(() => {
           const chapter = epigraphChapterAtCursor();
@@ -1009,18 +1291,136 @@ const ManuscriptPanel: React.FC = () => {
             </div>
           );
         })()}
-        <textarea
-          className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          placeholder="Paste your manuscript here..."
-          value={rawText}
-          ref={textareaRef}
-          onFocus={() => { hasFocusedRef.current = true; }}
-          onChange={handleTextChange}
-          onSelect={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
-          onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
-          onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
-          spellCheck={false}
-        />
+        {inSplitMode && splitTargetChapter && (
+          <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
+            <style>{`@keyframes split-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }`}</style>
+            <p
+              className="text-[15px] font-bold text-black dark:text-white"
+              style={shakeBanner ? { animation: 'split-shake 0.45s ease-in-out' } : undefined}
+            >
+              Tap where the new chapter should start.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => onSplitModeChange(null)}
+                className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSplitHereClick}
+                aria-disabled={!splitMode.point || splitMode.point.blocked !== null}
+                className={`px-3 py-1 border border-black dark:border-white text-[13px] font-bold ${
+                  splitMode.point && splitMode.point.blocked === null
+                    ? 'bg-black dark:bg-white text-white dark:text-black'
+                    : 'bg-white dark:bg-black text-black dark:text-white opacity-60'
+                }`}
+              >
+                Split here
+              </button>
+            </div>
+            {splitMode.point ? (
+              <>
+                {splitMode.point.blocked === 'empty' && (
+                  <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                    One chapter would be empty.
+                  </p>
+                )}
+                {splitMode.point.blocked === 'inFence' && (
+                  <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                    Can&apos;t split inside a poem, letter, chat or quote.
+                  </p>
+                )}
+                {splitPreviewLines && (
+                  <>
+                    <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                      Ends with: &ldquo;{splitPreviewLines.beforeCut ? '…' : ''}
+                      {splitPreviewLines.before}&rdquo;
+                    </p>
+                    <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                      Starts with: &ldquo;{splitPreviewLines.after}
+                      {splitPreviewLines.afterCut ? '…' : ''}&rdquo;
+                    </p>
+                  </>
+                )}
+                <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                  Word {splitMode.point.wordIndex} · Character {splitMode.point.offset}
+                </p>
+              </>
+            ) : (
+              <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                No spot picked yet.
+              </p>
+            )}
+          </div>
+        )}
+        <div className="relative flex flex-col flex-1 min-h-0">
+          <textarea
+            className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            placeholder="Paste your manuscript here..."
+            value={rawText}
+            ref={textareaRef}
+            onFocus={() => { hasFocusedRef.current = true; }}
+            onChange={handleTextChange}
+            onSelect={(e) => noteCaret(e.currentTarget.selectionStart ?? 0)}
+            onClick={(e) => noteCaret(e.currentTarget.selectionStart ?? 0)}
+            onKeyUp={(e) => noteCaret(e.currentTarget.selectionStart ?? 0)}
+            onKeyDown={handleEditorKeyDown}
+            onBeforeInput={handleBeforeInput}
+            onPaste={handleSplitPasteCutDrop}
+            onCut={handleSplitPasteCutDrop}
+            onDrop={handleSplitPasteCutDrop}
+            onScroll={handleTextareaScroll}
+            spellCheck={false}
+          />
+          <div
+            ref={mirrorRef}
+            aria-hidden="true"
+            className="invisible absolute inset-0 overflow-hidden flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[15px] leading-relaxed font-mono"
+            style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+          />
+          {inSplitMode && markerTop !== null && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+              <div
+                className="absolute left-[17px] right-[17px] border-t-2 border-dashed border-black dark:border-white"
+                style={{ top: markerTop }}
+              >
+                <span className="absolute -top-2 left-0 bg-white dark:bg-black px-1 text-[11px] font-bold text-black dark:text-white">
+                  New chapter starts here.
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="flex items-start gap-2">
+          <button
+            type="button"
+            onClick={handleOpenInsert}
+            disabled={inSplitMode}
+            className="self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black disabled:opacity-60"
+          >
+            Insert…
+          </button>
+          <button
+            type="button"
+            onClick={handleEnterSplitFromEditor}
+            disabled={inSplitMode || !hasCaret}
+            className="self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black disabled:opacity-60"
+          >
+            Split chapter…
+          </button>
+        </div>
+        {!inSplitMode && !hasCaret && (
+          <p className="text-[12px] opacity-60">Put the cursor where you want the break</p>
+        )}
+        {undoStripLabel !== null && (
+          <UndoStrip
+            message={`${undoStripLabel} added — Undo`}
+            onUndo={handleUndoInsert}
+          />
+        )}
       </div>
 
       {markerMsg !== '' && (
@@ -1078,6 +1478,13 @@ const ManuscriptPanel: React.FC = () => {
           chapterTitle={insertChapterTitleRef.current}
           onClose={() => setShowInsert(false)}
           onInsert={handleInsertSnippet}
+        />
+      )}
+      {showSplitTitle && (
+        <SplitTitleDialog
+          initialTitle="New Chapter"
+          onConfirm={handleConfirmSplit}
+          onCancel={() => setShowSplitTitle(false)}
         />
       )}
     </div>

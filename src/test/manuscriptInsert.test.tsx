@@ -10,7 +10,6 @@ const RAW = '# Chapter One\n\nFirst para.\n\n# Chapter Two\n\nSecond para.\n';
 const RAW_VERSE =
   '# Chapter One\n\nFirst para.\n\n```verse\nRoses are red\nViolets are blue\n```\n\n# Chapter Two\n\nSecond para.\n';
 const RAW_OPEN_VERSE = '# Chapter One\n\n```verse\nRoses are red\n';
-const POEM = 'Roses are red\nViolets are blue';
 
 function seed(rawText: string) {
   const state = {
@@ -81,13 +80,9 @@ function insertPoemAtEndOfChapterOne() {
   fireEvent.select(ta);
   fireEvent.click(ta);
 
-  fireEvent.click(screen.getByRole('button', { name: /^insert$/i }));
-  fireEvent.click(screen.getByRole('button', { name: /^poem$/i }));
-
-  const modalBox = textboxes().find((box) => box !== ta && box.tagName === 'TEXTAREA');
-  if (!modalBox) throw new Error('poem textarea did not open');
-  fireEvent.change(modalBox, { target: { value: POEM } });
-  fireEvent.click(screen.getByRole('button', { name: /add poem/i }));
+  // Step 7 redesign: one tap inserts the example poem at the caret.
+  fireEvent.click(screen.getByRole('button', { name: 'Insert…' }));
+  fireEvent.click(screen.getByRole('button', { name: /Poem/ }));
 }
 
 beforeEach(() => {
@@ -101,7 +96,7 @@ afterEach(() => {
 describe('ManuscriptPanel insert flow', () => {
   it('renders the Insert button', () => {
     renderPanel();
-    expect(screen.getByRole('button', { name: /^insert$/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Insert…' })).toBeTruthy();
     expect(screen.getByText(/manuscript text/i)).toBeTruthy();
   });
 
@@ -115,9 +110,9 @@ describe('ManuscriptPanel insert flow', () => {
     const chapterTwo = parts[1] ?? '';
 
     expect(chapterOne).toContain('```verse');
-    expect(chapterOne).toContain('Roses are red');
-    expect(chapterTwo).not.toContain('Roses are red');
-    expect(statusText()).toContain('Poem added here');
+    expect(chapterOne).toContain('First line of your poem');
+    expect(chapterTwo).not.toContain('First line of your poem');
+    expect(screen.getByText('Poem added — Undo')).toBeTruthy();
   });
 
   it('lists the inserted poem in the chapter block list with its first line', () => {
@@ -129,7 +124,7 @@ describe('ManuscriptPanel insert flow', () => {
     const text = container.textContent ?? '';
 
     expect(text.toUpperCase()).toContain('POEM');
-    expect(text.toLowerCase()).toContain('roses are red');
+    expect(text.toLowerCase()).toContain('first line of your poem');
   });
 
   it('rejects an edit that deletes a fence marker line', () => {
@@ -385,7 +380,7 @@ describe('ManuscriptPanel Opus fix round 2', () => {
 
   it('Insert modal names the fallback chapter for a manuscript with no headings', () => {
     renderPanel('Just some prose, no headings.\n\nMore prose.\n');
-    fireEvent.click(screen.getByRole('button', { name: /^insert$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert…' }));
     const dialog = screen.getByRole('dialog', { name: 'Insert element' });
     expect(dialog.textContent).toContain('Chapter 1');
     expect(dialog.textContent).not.toContain('Manuscript');

@@ -8,9 +8,10 @@ import type { AppState, Chapter } from '../dovepress/types';
 // F-9(e)(a): component-level test for the Polish haptic wire-up (Fix 3(a)).
 // Only external boundaries are mocked: @capacitor/* as spies. Chapters are
 // seeded in localStorage and the panel runs inside the real AppProvider, so
-// the Polish button and the confirm modal exercise the real dispatch path.
+// the Tidy text button (in the chapter sheet) and the confirm modal exercise
+// the real dispatch path.
 // The haptic under test is hapticAction (Haptics.impact, Medium): the
-// "Polish" button fires it once when the modal opens, and the modal's
+// "Tidy text" button fires it once when the modal opens, and the modal's
 // "Confirm Format" button fires it once more when the polish is applied.
 const boundary = vi.hoisted(() => ({
   calls: [] as Array<{ name: string; arg: unknown }>,
@@ -113,7 +114,7 @@ describe('ChaptersPanel Polish haptics', () => {
     vi.resetModules();
   });
 
-  it('Polish fires one impact when the modal opens, and exactly one more on Confirm Format', async () => {
+  it('Tidy text fires one impact when the modal opens, and exactly one more on Confirm Format', async () => {
     await import('@capacitor/core');
     await import('@capacitor/filesystem');
     await import('@capacitor/haptics');
@@ -125,9 +126,14 @@ describe('ChaptersPanel Polish haptics', () => {
     await flushHaptics();
     expect(impactCount()).toBe(0);
 
-    const polishButton = screen.getAllByTitle('Polish chapter typography')[0];
-    if (!polishButton) throw new Error('Polish button missing');
-    fireEvent.click(polishButton);
+    // Tidy text lives in the chapter sheet now (Step 6); the haptic fires
+    // when the confirm modal opens, exactly as the old card Polish did.
+    const editButtons = screen.getAllByRole('button', { name: 'Edit chapter…' });
+    if (!editButtons[0]) throw new Error('Edit chapter… button missing');
+    fireEvent.click(editButtons[0]);
+    const tidyButton = screen.getByRole('button', { name: 'Tidy text' });
+    if (!tidyButton) throw new Error('Tidy text button missing');
+    fireEvent.click(tidyButton);
     await flushHaptics();
     expect(impactCount()).toBe(1);
     expect(screen.getByRole('button', { name: 'Confirm Format' })).toBeTruthy();

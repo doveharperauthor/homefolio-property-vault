@@ -52,6 +52,10 @@ export type AppAction =
   | { type: 'SET_CHAPTERS'; payload: Chapter[] }
   | { type: 'UPDATE_CHAPTER'; payload: Partial<Chapter> & { id: string } }
   | { type: 'ADD_CHAPTER'; payload: Chapter }
+  | {
+      type: 'SPLIT_CHAPTER';
+      payload: { chapterId: string; beforeContent: string; newChapter: Chapter; rawText: string };
+    }
   | { type: 'DELETE_CHAPTER'; payload: { id: string } }
   | { type: 'REORDER_CHAPTERS'; payload: { newOrder: string[] } }
   | { type: 'ADD_PART'; payload: { title: string; subtitle?: string } }
@@ -309,6 +313,20 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'ADD_CHAPTER':
       return { ...state, chapters: [...state.chapters, action.payload] };
+
+    case 'SPLIT_CHAPTER': {
+      const { chapterId, beforeContent, newChapter, rawText } = action.payload;
+      return {
+        ...state,
+        rawText,
+        chapters: [
+          ...state.chapters.map((ch) =>
+            ch.id === chapterId ? { ...ch, content: beforeContent } : ch,
+          ),
+          newChapter,
+        ],
+      };
+    }
 
     case 'DELETE_CHAPTER':
       return {
@@ -607,6 +625,9 @@ export function labelForAction(action: AppAction, state: AppState): string | nul
 
     case 'ADD_CHAPTER':
       return 'Added chapter';
+
+    case 'SPLIT_CHAPTER':
+      return 'Split chapter';
 
     case 'DELETE_CHAPTER':
       return 'Deleted chapter';

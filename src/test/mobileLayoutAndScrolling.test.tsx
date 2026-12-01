@@ -228,7 +228,7 @@ describe('mobile layout and scrolling', () => {
   it('keeps horizontal padding around panel content on narrow screens', async () => {
     renderWorkspace();
 
-    await openTab(/preview/i);
+    await openTab(/read/i);
     const previewRoot = await previewReady();
     await goToChapterText();
     const previewPadded = paddedAncestor(contentAnchor(previewRoot));
@@ -244,7 +244,7 @@ describe('mobile layout and scrolling', () => {
 
   it('exposes both view modes and every device in the Preview panel', async () => {
     renderWorkspace();
-    await openTab(/preview/i);
+    await openTab(/read/i);
     const root = await previewReady();
     await goToChapterText();
 
@@ -262,7 +262,7 @@ describe('mobile layout and scrolling', () => {
 
   it('lays the preview selectors out as compact grids', async () => {
     renderWorkspace();
-    await openTab(/preview/i);
+    await openTab(/read/i);
     const root = await previewReady();
 
     const deviceGrid = findDeviceGrid(root);
@@ -302,7 +302,7 @@ describe('mobile layout and scrolling', () => {
     );
 
     renderWorkspace();
-    await openTab(/preview/i);
+    await openTab(/read/i);
     const root = await previewReady();
     await goToChapterText();
 

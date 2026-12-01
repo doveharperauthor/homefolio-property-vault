@@ -1,11 +1,14 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AppProvider } from '../dovepress/store';
 import { DEFAULT_THEMES } from '../dovepress/themes';
-import ChaptersPanel, { ChapterRow } from '../dovepress/panels/ChaptersPanel';
+import ChaptersPanel, { ChapterSheet } from '../dovepress/panels/ChaptersPanel';
 import type { Chapter } from '../dovepress/types';
 
+// Ported in Step 6: the card no longer carries epigraph inputs — every test
+// below drives the quote through the chapter sheet instead. Assertions are
+// the same as the old ChapterRow versions, against the new UI.
 function seed(epigraph?: string) {
   const first: Record<string, unknown> = {
     id: 'c1',
@@ -42,10 +45,22 @@ function seed(epigraph?: string) {
   );
 }
 
-function firstOf(label: string): HTMLElement {
-  const el = screen.getAllByLabelText(label)[0];
-  if (!el) throw new Error(`no element labelled "${label}"`);
-  return el;
+function openSheet(index = 0) {
+  const buttons = screen.getAllByRole('button', { name: 'Edit chapter…' });
+  if (!buttons[index]) throw new Error('no Edit chapter… button');
+  fireEvent.click(buttons[index]);
+}
+
+function quoteField(): HTMLTextAreaElement {
+  return screen.getByPlaceholderText('Type or paste the quotation.') as HTMLTextAreaElement;
+}
+
+function authorField(): HTMLInputElement {
+  return screen.getByPlaceholderText('e.g. Hemingway') as HTMLInputElement;
+}
+
+function dialog(): HTMLElement {
+  return screen.getByRole('dialog', { name: /Chapter \d/ });
 }
 
 afterEach(() => {
@@ -55,51 +70,56 @@ afterEach(() => {
 });
 
 describe('chapter opening quote', () => {
-  it('shows the Opening quote and Author / source inputs on a chapter row', () => {
+  it('shows the Quote and Author / Source inputs in the sheet', () => {
     seed();
-    expect(screen.getAllByLabelText('Opening quote').length).toBeGreaterThan(0);
-    expect(screen.getAllByLabelText('Author / source').length).toBeGreaterThan(0);
-    expect(firstOf('Opening quote')).toBeTruthy();
+    openSheet();
+    expect(quoteField()).toBeTruthy();
+    expect(authorField()).toBeTruthy();
+    expect(screen.getByPlaceholderText('e.g. A Moveable Feast')).toBeTruthy();
   });
 
   it('saves a typed quote after the debounce and previews it', () => {
     vi.useFakeTimers();
     seed();
 
-    fireEvent.change(firstOf('Opening quote'), { target: { value: 'Carpe diem' } });
-    fireEvent.change(firstOf('Author / source'), { target: { value: 'Horace' } });
+    openSheet();
+    fireEvent.change(quoteField(), { target: { value: 'Carpe diem' } });
+    fireEvent.change(authorField(), { target: { value: 'Horace' } });
     act(() => {
       vi.advanceTimersByTime(500);
     });
 
     expect(screen.getByText(/Saved ✓/)).toBeTruthy();
-    expect(screen.getByText(/Carpe diem/)).toBeTruthy();
+    expect(within(dialog()).getByText(/"Carpe diem" — Horace/)).toBeTruthy();
   });
 
   it('clears the epigraph when the quote is cleared', () => {
     vi.useFakeTimers();
     seed();
 
-    fireEvent.change(firstOf('Opening quote'), { target: { value: 'Carpe diem' } });
+    openSheet();
+    fireEvent.change(quoteField(), { target: { value: 'Carpe diem' } });
     act(() => {
       vi.advanceTimersByTime(500);
     });
-    expect(screen.queryByText(/Carpe diem/)).toBeTruthy();
+    expect(quoteField().value).toBe('Carpe diem');
 
-    fireEvent.change(firstOf('Opening quote'), { target: { value: '' } });
+    fireEvent.change(quoteField(), { target: { value: '' } });
     act(() => {
       vi.advanceTimersByTime(500);
     });
 
     expect(screen.queryByText(/Carpe diem/)).toBeNull();
-    expect(screen.getAllByText(/No opening quote set/i)).toHaveLength(2);
+    expect(screen.getAllByText(/No opening quote/)).toHaveLength(2);
   });
 
   it('previews an epigraph seeded on the chapter at first render', () => {
     seed('"Be kind." — Plato');
 
     expect(screen.getByText(/Be kind\./)).toBeTruthy();
-    expect(screen.getAllByText(/No opening quote set/i)).toHaveLength(1);
+    expect(screen.getAllByText(/No opening quote/)).toHaveLength(1);
+    openSheet();
+    expect(within(dialog()).getByText(/"Be kind\." — Plato/)).toBeTruthy();
   });
 });
 
@@ -108,48 +128,53 @@ describe('chapter opening quote fix round', () => {
     vi.useFakeTimers();
     seed();
 
-    fireEvent.change(firstOf('Opening quote'), { target: { value: 'Carpe diem' } });
-    fireEvent.change(firstOf('Author / source'), { target: { value: 'Horace' } });
+    openSheet();
+    fireEvent.change(quoteField(), { target: { value: 'Carpe diem' } });
+    fireEvent.change(authorField(), { target: { value: 'Horace' } });
     // No timer advance: the 300 ms save has not fired yet.
-    fireEvent.blur(firstOf('Opening quote'));
+    fireEvent.blur(quoteField());
 
-    // The preview shows the stored epigraph, so the blur flushed the save.
-    expect(screen.getByText(/Carpe diem/)).toBeTruthy();
+    // Done + reopen proves the blur flushed the save to the store.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    openSheet();
+    expect(quoteField().value).toBe('Carpe diem');
   });
 
   it('does not revert characters typed after the save round-trip', () => {
     vi.useFakeTimers();
     seed();
 
-    const quote = firstOf('Opening quote') as HTMLInputElement;
-    fireEvent.change(quote, { target: { value: 'Carpe diem ' } });
+    openSheet();
+    fireEvent.change(quoteField(), { target: { value: 'Carpe diem ' } });
     act(() => {
       vi.advanceTimersByTime(500);
     });
 
     // The save normalises the stored value, but the field keeps what was typed.
-    expect((firstOf('Opening quote') as HTMLInputElement).value).toBe('Carpe diem ');
+    expect(quoteField().value).toBe('Carpe diem ');
   });
 
   it('keeps both chapters epigraphs when their debounced saves overlap', () => {
     vi.useFakeTimers();
     seed();
 
-    const quotes = screen.getAllByLabelText('Opening quote') as HTMLInputElement[];
-    const authors = screen.getAllByLabelText('Author / source') as HTMLInputElement[];
-    if (!quotes[0] || !quotes[1] || !authors[0] || !authors[1]) {
-      throw new Error('expected two chapter rows');
-    }
-    fireEvent.change(quotes[0], { target: { value: 'First quote' } });
-    fireEvent.change(authors[0], { target: { value: 'First author' } });
-    fireEvent.change(quotes[1], { target: { value: 'Second quote' } });
-    fireEvent.change(authors[1], { target: { value: 'Second author' } });
+    openSheet(0);
+    fireEvent.change(quoteField(), { target: { value: 'First quote' } });
+    fireEvent.change(authorField(), { target: { value: 'First author' } });
+    // Done flushes chapter one's pending save before the sheet closes.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    openSheet(1);
+    fireEvent.change(quoteField(), { target: { value: 'Second quote' } });
+    fireEvent.change(authorField(), { target: { value: 'Second author' } });
     act(() => {
       vi.advanceTimersByTime(500);
     });
 
-    expect(screen.getByText(/First quote/)).toBeTruthy();
-    expect(screen.getByText(/Second quote/)).toBeTruthy();
+    // First quote lives on chapter one's card only; Second quote is on
+    // chapter two's card AND in the open sheet (field + preview).
+    expect(screen.getAllByText(/First quote/)).toHaveLength(1);
+    expect(screen.getAllByText(/Second quote/)).toHaveLength(3);
   });
 });
 
@@ -171,42 +196,49 @@ describe('chapter opening quote fix round 2', () => {
       order: 1,
     };
     const baseProps = {
-      index: 0,
-      isFirst: true,
-      isLast: false,
-      onMoveUp: noop,
-      onMoveDown: noop,
-      onToggleToc: noop,
+      parts: [],
+      onClose: noop,
       onRename: noop,
+      onAssignPart: noop,
+      onAddPart: noop,
+      onToggleToc: noop,
       onEpigraph,
-      onDelete: noop,
-      onMergeWithNext: noop,
-      onAddBreakAfter: noop,
       onPolishTypography: noop,
       onSplitRequest: noop,
-      onInsertImageRequest: noop,
-      onInsertNarrativeRequest: noop,
-      onEditImageRequest: noop,
-      parts: [],
-      onAssignPart: noop,
-      effectivePart: null,
-      highlighted: false,
+      onMergeWithNext: noop,
+      onMoveUp: noop,
+      onMoveDown: noop,
+      isFirst: true,
+      isLast: false,
+      onDelete: noop,
     };
-    const { rerender } = render(<ChapterRow chapter={chapterOne} {...baseProps} />);
+    const { rerender } = render(
+      <ChapterSheet chapterId="c1" chapters={[chapterOne, chapterTwo]} {...baseProps} />,
+    );
 
-    fireEvent.change(screen.getByLabelText('Opening quote'), {
+    fireEvent.change(screen.getByPlaceholderText('Type or paste the quotation.'), {
       target: { value: 'Carpe diem' },
     });
     // No timer advance: the 300 ms save has not fired yet.
     expect(onEpigraph).not.toHaveBeenCalled();
 
-    // The same row instance now shows a different chapter (new chapter id).
-    rerender(<ChapterRow chapter={chapterTwo} {...baseProps} index={1} isFirst={false} isLast />);
+    // The same sheet instance now shows a different chapter (new chapter id).
+    rerender(
+      <ChapterSheet
+        chapterId="c2"
+        chapters={[chapterOne, chapterTwo]}
+        {...baseProps}
+        isFirst={false}
+        isLast
+      />,
+    );
 
     // The pending quote was flushed to the OLD chapter before the reseed.
     expect(onEpigraph).toHaveBeenCalledTimes(1);
     expect(onEpigraph).toHaveBeenCalledWith('c1', expect.stringContaining('Carpe diem'));
     // The field reseeded to the new chapter's (empty) epigraph.
-    expect((screen.getByLabelText('Opening quote') as HTMLInputElement).value).toBe('');
+    expect(
+      (screen.getByPlaceholderText('Type or paste the quotation.') as HTMLTextAreaElement).value,
+    ).toBe('');
   });
 });

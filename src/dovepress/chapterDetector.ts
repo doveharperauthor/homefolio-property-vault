@@ -42,12 +42,12 @@ function makeId(): string {
 const MD_HEADING_RE = /^#{1,2}\s+\S/;
 
 // Strip only the leading heading markers; inline Markdown stays intact.
-function stripHeadingMarkers(line: string): string {
+export function stripHeadingMarkers(line: string): string {
   return line.replace(/^#{1,2}\s+/, '');
 }
 
 // Decision 18A: epigraph (`> `) / short italic subtitle just below the title.
-function extractFrontMatter(lines: string[]): {
+export function extractFrontMatter(lines: string[]): {
   epigraph?: string;
   subtitle?: string;
   rest: string[];

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   buildChatSnippet,
   buildLetterSnippet,
@@ -7,43 +7,56 @@ import {
   buildVerseSnippet,
 } from '../narrativeInsert';
 
-type Kind = 'poem' | 'letter' | 'chat' | 'quote' | 'scene';
-type Side = 'left' | 'right';
-interface ChatRow {
-  side: Side;
-  text: string;
+interface Row {
+  label: string;
+  blurb: string;
+  selectText: string | null;
+  build: () => string;
 }
 
-const KINDS: ReadonlyArray<{ kind: Kind; label: string }> = [
-  { kind: 'poem', label: 'Poem' },
-  { kind: 'letter', label: 'Letter' },
-  { kind: 'chat', label: 'Text Messages' },
-  { kind: 'quote', label: 'Quotation' },
-  { kind: 'scene', label: 'Scene break' },
+const ROWS: ReadonlyArray<Row> = [
+  {
+    label: 'Poem',
+    blurb: 'Line breaks stay where you put them.',
+    selectText: 'First line of your poem',
+    build: () => buildVerseSnippet(['First line of your poem', 'Second line of your poem']),
+  },
+  {
+    label: 'Letter',
+    blurb: 'Date, greeting, closing, set apart.',
+    selectText: 'Dear Reader,',
+    build: () => buildLetterSnippet('Dear Reader,', 'Write your letter here.', 'Yours sincerely'),
+  },
+  {
+    label: 'Chat',
+    blurb: 'Back and forth, aligned by speaker.',
+    selectText: 'Name',
+    build: () => buildChatSnippet([{ speaker: 'left', text: 'Name' }, { speaker: 'right', text: 'Message' }]),
+  },
+  {
+    label: 'Quote',
+    blurb: 'Indented and centered, set off from your text.',
+    selectText: 'Your quotation here.',
+    build: () => buildQuoteSnippet('Your quotation here.', 'Author'),
+  },
+  {
+    label: 'Scene break',
+    blurb: 'Three stars on their own line.',
+    selectText: null,
+    build: () => buildSceneBreakSnippet(),
+  },
 ];
 
-const BTN =
-  'border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[12px] font-bold font-mono uppercase px-4 py-4 hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white disabled:opacity-40 disabled:cursor-not-allowed';
-const FIELD =
-  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] p-2';
-const LABEL = 'flex flex-col gap-1 text-[12px] font-mono text-black dark:text-white';
+const ROW_BTN =
+  'w-full text-left border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white px-3 py-3 hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white flex flex-col gap-0.5';
 
 export interface InsertNarrativeModalProps {
   chapterTitle: string;
   onClose: () => void;
-  onInsert: (snippet: string) => void;
+  onInsert: (snippet: string, selectText: string | null) => void;
 }
 
 export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: InsertNarrativeModalProps) {
-  const [kind, setKind] = useState<Kind | null>(null);
-  const [poem, setPoem] = useState('');
-  const [greeting, setGreeting] = useState('');
-  const [body, setBody] = useState('');
-  const [signoff, setSignoff] = useState('');
-  const [rows, setRows] = useState<ChatRow[]>([{ side: 'left', text: '' }]);
-  const [quote, setQuote] = useState('');
-  const [author, setAuthor] = useState('');
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -52,19 +65,10 @@ export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: Insert
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const add = (snippet: string) => {
-    onInsert(snippet);
+  const add = (row: Row) => {
+    onInsert(row.build(), row.selectText);
     onClose();
   };
-
-  const setRow = (i: number, patch: Partial<ChatRow>) =>
-    setRows((r) => r.map((row, idx) => (idx === i ? { ...row, ...patch } : row)));
-
-  const addButton = (label: string, disabled: boolean, snippet: () => string) => (
-    <button type="button" className={BTN} disabled={disabled} onClick={() => add(snippet())}>
-      {label}
-    </button>
-  );
 
   return (
     <div
@@ -91,116 +95,15 @@ export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: Insert
           </button>
         </div>
 
-        <div className="p-4 flex flex-col gap-3">
-          {kind === null ? (
-            <div className="grid grid-cols-2 gap-2">
-              {KINDS.map((k) => (
-                <button key={k.kind} type="button" className={BTN} onClick={() => setKind(k.kind)}>
-                  {k.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setKind(null)}
-                className="self-start text-[12px] font-mono underline text-black dark:text-white"
-              >
-                ← Back
-              </button>
-
-              {kind === 'poem' && (
-                <>
-                  <label className={LABEL}>
-                    Type or paste your poem. Each line stays its own line.
-                    <textarea className={FIELD} rows={6} value={poem} onChange={(e) => setPoem(e.target.value)} />
-                  </label>
-                  {addButton('Add poem', !poem.trim(), () => buildVerseSnippet(poem.split(/\r?\n/)))}
-                </>
-              )}
-
-              {kind === 'letter' && (
-                <>
-                  <label className={LABEL}>
-                    Greeting (optional)
-                    <input className={FIELD} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
-                  </label>
-                  <label className={LABEL}>
-                    Letter
-                    <textarea className={FIELD} rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
-                  </label>
-                  <label className={LABEL}>
-                    Sign-off (optional)
-                    <input className={FIELD} value={signoff} onChange={(e) => setSignoff(e.target.value)} />
-                  </label>
-                  {addButton('Add letter', !body.trim(), () =>
-                    buildLetterSnippet(greeting, body, signoff),
-                  )}
-                </>
-              )}
-
-              {kind === 'chat' && (
-                <>
-                  {rows.map((row, i) => (
-                    <div key={i} className="flex gap-2">
-                      <select
-                        aria-label="Who's speaking"
-                        className={FIELD + ' !w-auto'}
-                        value={row.side}
-                        onChange={(e) => setRow(i, { side: e.target.value as Side })}
-                      >
-                        <option value="left">Left</option>
-                        <option value="right">Right</option>
-                      </select>
-                      <input
-                        aria-label="Message"
-                        className={FIELD}
-                        value={row.text}
-                        onChange={(e) => setRow(i, { text: e.target.value })}
-                      />
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setRows((r) => [...r, { side: 'left', text: '' }])}
-                    className="self-start text-[12px] font-mono underline text-black dark:text-white"
-                  >
-                    [+ another message]
-                  </button>
-                  {addButton(
-                    'Add text messages',
-                    rows.every((r) => !r.text.trim()),
-                    () => buildChatSnippet(rows.map((r) => ({ speaker: r.side, text: r.text }))),
-                  )}
-                </>
-              )}
-
-              {kind === 'quote' && (
-                <>
-                  <label className={LABEL}>
-                    Quote
-                    <textarea className={FIELD} rows={4} value={quote} onChange={(e) => setQuote(e.target.value)} />
-                  </label>
-                  <label className={LABEL}>
-                    Who said it (optional)
-                    <input className={FIELD} value={author} onChange={(e) => setAuthor(e.target.value)} />
-                  </label>
-                  {addButton('Add quotation', !quote.trim(), () => buildQuoteSnippet(quote, author))}
-                </>
-              )}
-
-              {kind === 'scene' && (
-                <>
-                  <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-                    A shaded divider reading “— scene break —” will appear where your cursor is. Its printed
-                    look is chosen in Themes → Scene-break ornament.
-                  </p>
-                  {addButton('Add scene break', false, () => buildSceneBreakSnippet())}
-                </>
-              )}
-            </>
-          )}
+        <div className="p-4 flex flex-col gap-2">
+          {ROWS.map((row) => (
+            <button key={row.label} type="button" className={ROW_BTN} onClick={() => add(row)}>
+              <span className="text-[15px] font-bold">{row.label}</span>
+              <span className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                {row.blurb}
+              </span>
+            </button>
+          ))}
         </div>
       </div>
     </div>

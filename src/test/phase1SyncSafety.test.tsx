@@ -344,8 +344,8 @@ it('shows readable word counts and reading minutes', () => {
   );
   renderApp(<ChaptersPanel />);
 
-  expect(screen.getByText('500 words · 2 min')).toBeTruthy();
-  expect(screen.getByText('1,234 words · 5 min')).toBeTruthy();
+  expect(screen.getByText('500 words · 3 min read')).toBeTruthy();
+  expect(screen.getByText('1,234 words · 7 min read')).toBeTruthy();
 });
 
 // ─── 5. polish confirmation ──────────────────────────────────────────────────
@@ -364,15 +364,17 @@ describe('Polish confirmation dialog', () => {
   it('opens with the exact copy and Cancel changes nothing', async () => {
     const user = userEvent.setup();
     renderApp(<ChaptersPanel />);
-    await user.click(screen.getByRole('button', { name: 'Polish' }));
+    // Tidy text lives in the chapter sheet now (Step 6).
+    await user.click(screen.getAllByRole('button', { name: 'Edit chapter…' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'Tidy text' }));
 
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('dialog', { name: 'Format Smart Typography' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(within(dialog).getByText('Format Smart Typography')).toBeTruthy();
     expect(within(dialog).getByText(POLISH_BODY)).toBeTruthy();
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Format Smart Typography' })).toBeNull();
     expect(contents()).toContain(body);
     expect(screen.queryByText(/Polished "/)).toBeNull();
   });
@@ -380,10 +382,11 @@ describe('Polish confirmation dialog', () => {
   it('Confirm Format polishes the chapter and reports it', async () => {
     const user = userEvent.setup();
     renderApp(<ChaptersPanel />);
-    await user.click(screen.getByRole('button', { name: 'Polish' }));
+    await user.click(screen.getAllByRole('button', { name: 'Edit chapter…' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'Tidy text' }));
     await user.click(screen.getByRole('button', { name: 'Confirm Format' }));
 
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Format Smart Typography' })).toBeNull();
     const after = contents();
     expect(after).not.toBe(body);
     expect(after).not.toContain('"hello"');
@@ -414,8 +417,9 @@ describe('chapter action undo', () => {
     const user = userEvent.setup();
     renderApp(<ChaptersPanel />);
 
-    const deletes = screen.getAllByRole('button', { name: 'Delete' });
-    await user.click(deletes[1]!);
+    // Delete lives in the chapter sheet now (Step 6).
+    await user.click(screen.getAllByRole('button', { name: 'Edit chapter…' })[1]!);
+    await user.click(screen.getByRole('button', { name: 'Delete chapter' }));
     expect(order()).toBe('Chapter One');
     expect(screen.getByRole('button', { name: 'Undo: Deleted "Chapter Two"' })).toBeTruthy();
 
@@ -438,7 +442,9 @@ describe('chapter action undo', () => {
     const user = userEvent.setup();
     renderApp(<ChaptersPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Move Chapter Two up' }));
+    // Move controls live in the chapter sheet now (Step 6).
+    await user.click(screen.getAllByRole('button', { name: 'Edit chapter…' })[1]!);
+    await user.click(screen.getByRole('button', { name: 'Move up' }));
     expect(order()).toBe('Chapter Two > Chapter One');
 
     await user.click(screen.getByRole('button', { name: 'Undo: Moved "Chapter Two" up' }));
@@ -467,7 +473,8 @@ it('flashes the moved row for 150ms and then reverts', () => {
   expect(row.classList.contains('border-2')).toBe(false);
   expect(row.classList.contains('bg-black')).toBe(false);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Move Chapter Two up' }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit chapter…' })[1]!);
+  fireEvent.click(screen.getByRole('button', { name: 'Move up' }));
   expect(row.classList.contains('border-2')).toBe(true);
   expect(row.classList.contains('bg-black')).toBe(true);
   expect(row.classList.contains('text-white')).toBe(true);

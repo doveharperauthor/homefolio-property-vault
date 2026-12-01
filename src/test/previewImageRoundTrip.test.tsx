@@ -148,7 +148,7 @@ describe('PreviewPanel renders an appended chapter image token (r18 item 1)', ()
     const content = appendImageTokenToChapter('The harbor bells rang at dawn.', token);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(makeState(content)));
     render(<App />);
-    await openTab(/\bpreview\b/);
+    await openTab(/\bread\b/);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(screen.getByRole('img')).toBeTruthy());
@@ -179,12 +179,12 @@ describe('PreviewPanel renders an appended chapter image token (r18 item 1)', ()
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Chapters' })).toBeTruthy());
     await waitFor(() => expect(screen.getByRole('img')).toBeTruthy());
     // Text Editor tab: the token string is present verbatim in the raw markdown textarea.
-    await openTab(/text editor/);
+    await openTab(/\bwrite\b/);
     await waitFor(() => expect(document.querySelector('textarea')).toBeTruthy());
     expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toContain(token);
     // Preview tab: the figure renders (jump to the chapter page first —
     // Preview opens on the title page).
-    await openTab(/\bpreview\b/);
+    await openTab(/\bread\b/);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(screen.getByRole('img')).toBeTruthy());
@@ -213,7 +213,7 @@ describe('PreviewPanel image edit (r18 item 2)', () => {
     const content = appendImageTokenToChapter('The harbor bells rang at dawn.', token);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(makeState(content)));
     render(<App />);
-    await openTab(/\bpreview\b/);
+    await openTab(/\bread\b/);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit image: A lighthouse' })).toBeTruthy());
@@ -228,7 +228,7 @@ describe('PreviewPanel image edit (r18 item 2)', () => {
 
     // The edited token is in the serialized manuscript: switch to Text Editor
     // and check the raw markdown textarea carries the new caption.
-    await openTab(/text editor/);
+    await openTab(/\bwrite\b/);
     await waitFor(() => expect(document.querySelector('textarea')).toBeTruthy());
     expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toContain('The new light');
     expect((document.querySelector('textarea') as HTMLTextAreaElement).value).not.toContain('\"The light\"');
@@ -290,7 +290,7 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     // 'Loading...' first; tab clicks before that are swallowed).
     await waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
     // Themes tab: the custom builder is collapsed on mount — expand it.
-    await openTab(/\bthemes\b/);
+    await openTab(/\bdesign\b/);
     await waitFor(() => expect(screen.getByRole('button', { name: /Customise this theme/ })).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: /Customise this theme/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Image' })).toBeTruthy(), { timeout: 5000 });
@@ -314,13 +314,13 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     // Wait for the workspace to finish mounting (the App shows
     // 'Loading...' first; tab clicks before that are swallowed).
     await waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
-    await openTab(/\bpreview\b/);
+    await openTab(/\bread\b/);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(document.querySelector('figure img')).toBeTruthy());
     expect(await getImageRecord(sceneId)).not.toBeNull();
     // Switch back to text, then reload again.
-    await openTab(/\bthemes\b/);
+    await openTab(/\bdesign\b/);
     await waitFor(() => expect(screen.getByRole('button', { name: /Customise this theme/ })).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: /Customise this theme/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Text' })).toBeTruthy(), { timeout: 5000 });
@@ -339,7 +339,7 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     // Wait for the workspace to finish mounting (the App shows
     // 'Loading...' first; tab clicks before that are swallowed).
     await waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
-    await openTab(/\bpreview\b/);
+    await openTab(/\bread\b/);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(document.body.textContent ?? '').toContain('* * *'));

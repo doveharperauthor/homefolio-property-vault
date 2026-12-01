@@ -167,8 +167,13 @@ describe('ChaptersPanel — word counts', () => {
   ];
 
   cases.forEach(({ content, count }) => {
-    const chip = `${count.toLocaleString()} words · ${Math.max(1, Math.ceil(count / 250))} min`;
-    it(`shows chip ${chip}`, () => {
+    // New meta line (Step 6): `N words` + ` · M min read` at 200 wpm,
+    // read time omitted when the chapter is empty.
+    const chip =
+      count === 0
+        ? '0 words'
+        : `${count.toLocaleString()} words · ${Math.ceil(count / 200)} min read`;
+    it(`shows meta ${chip}`, () => {
       seed([{ id: 'c1', title: 'Chapter One', content, order: 0 }]);
       renderPanel();
       expect(screen.getByText(chip)).toBeTruthy();
@@ -178,41 +183,57 @@ describe('ChaptersPanel — word counts', () => {
 
 describe('ChaptersPanel — reading time', () => {
   const cases = [
-    { count: 0, minutes: 1 },
     { count: 1, minutes: 1 },
-    { count: 250, minutes: 1 },
+    { count: 250, minutes: 2 },
     { count: 251, minutes: 2 },
-    { count: 500, minutes: 2 },
+    { count: 500, minutes: 3 },
     { count: 501, minutes: 3 },
   ];
 
+  it('shows no read time for 0 words', () => {
+    seed([{ id: 'c1', title: 'Chapter One', content: '', order: 0 }]);
+    renderPanel();
+    expect(screen.getByText('0 words')).toBeTruthy();
+    expect(screen.queryByText(/min read/)).toBeNull();
+  });
+
   cases.forEach(({ count, minutes }) => {
-    it(`shows "${minutes}m" read time in the chip for ${count} words`, () => {
+    it(`shows "${minutes} min read" in the meta line for ${count} words`, () => {
       seed([
         {
           id: 'c1',
           title: 'Chapter One',
-          content: count === 0 ? '' : words(count),
+          content: words(count),
           order: 0,
         },
       ]);
       renderPanel();
-      expect(screen.getByText(`${count.toLocaleString()} words · ${minutes} min`)).toBeTruthy();
+      expect(screen.getByText(`${count.toLocaleString()} words · ${minutes} min read`)).toBeTruthy();
     });
   });
 });
 
+function openSheetFor(index: number) {
+  const buttons = screen.getAllByRole('button', { name: 'Edit chapter…' });
+  if (!buttons[index]) throw new Error('no Edit chapter… button');
+  fireEvent.click(buttons[index]);
+}
+
+function closeSheet() {
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+}
+
 describe('ChaptersPanel — move controls', () => {
   it('disables move-up on the first row and move-down on the last row', () => {
     renderPanel();
-    expect((screen.getByLabelText('Move Chapter One up') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText('Move Chapter One down') as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText('Move Chapter Four down') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText('Move Chapter Four up') as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText('Move Chapter Two up') as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText('Move Chapter Two down') as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText('Move Chapter Three up') as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText('Move Chapter Three down') as HTMLButtonElement).disabled).toBe(false);
+    openSheetFor(0);
+    expect((screen.getByRole('button', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(false);
+    closeSheet();
+
+    openSheetFor(3);
+    expect((screen.getByRole('button', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('moves a chapter up, swapping rendered order', () => {
@@ -223,7 +244,8 @@ describe('ChaptersPanel — move controls', () => {
       'Chapter Three',
       'Chapter Four',
     ]);
-    fireEvent.click(screen.getByLabelText('Move Chapter Three up'));
+    openSheetFor(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Move up' }));
     expect(renderedTitles()).toEqual([
       'Chapter One',
       'Chapter Three',
@@ -234,7 +256,8 @@ describe('ChaptersPanel — move controls', () => {
 
   it('moves a chapter down, swapping rendered order', () => {
     renderPanel();
-    fireEvent.click(screen.getByLabelText('Move Chapter Two down'));
+    openSheetFor(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Move down' }));
     expect(renderedTitles()).toEqual([
       'Chapter One',
       'Chapter Three',
@@ -245,27 +268,21 @@ describe('ChaptersPanel — move controls', () => {
 });
 
 describe('ChaptersPanel — include in table of contents', () => {
-  it('reflects includeInToc (false = unchecked, absent = checked) and toggles both ways', () => {
+  it('reflects includeInToc (false = Not in contents, absent = In contents) and toggles both ways', () => {
     seed([
       { id: 'c1', title: 'Chapter One', content: 'one', order: 0, includeInToc: false },
       { id: 'c2', title: 'Chapter Two', content: 'two', order: 1 },
     ]);
     renderPanel();
 
-    const boxes = screen.getAllByLabelText('Include in table of contents') as HTMLInputElement[];
-    expect(boxes).toHaveLength(2);
-    expect(boxes[0]?.checked).toBe(false);
-    expect(boxes[1]?.checked).toBe(true);
+    expect(screen.getAllByRole('button', { name: 'Not in contents' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'In contents ✓' })).toHaveLength(1);
 
-    fireEvent.click(boxes[0]!);
-    expect(
-      (screen.getAllByLabelText('Include in table of contents')[0] as HTMLInputElement).checked
-    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Not in contents' }));
+    expect(screen.getAllByRole('button', { name: 'In contents ✓' })).toHaveLength(2);
 
-    fireEvent.click(screen.getAllByLabelText('Include in table of contents')[1]!);
-    expect(
-      (screen.getAllByLabelText('Include in table of contents')[1] as HTMLInputElement).checked
-    ).toBe(false);
+    fireEvent.click(screen.getAllByRole('button', { name: 'In contents ✓' })[1]!);
+    expect(screen.getAllByRole('button', { name: 'Not in contents' })).toHaveLength(1);
   });
 });
 
@@ -275,7 +292,8 @@ describe('ChaptersPanel — delete', () => {
     renderPanel();
     expect(screen.getByRole('button', { name: 'Chapter Two' })).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]!);
+    openSheetFor(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chapter' }));
 
     expect(screen.queryByRole('button', { name: 'Chapter Two' })).toBeNull();
     expect(renderedTitles()).toEqual(['Chapter One', 'Chapter Three', 'Chapter Four']);
