@@ -566,9 +566,14 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case 'HISTORY_RESTORE':
-      // Plain state replacement. Never RESTORE_BACKUP: undo must not force
-      // setupDone or rewrite lastSaved.
-      return { ...action.payload };
+      // Plain state replacement. Never RESTORE_BACKUP: undo must not rewrite
+      // lastSaved. But if we are already in the workspace, undo/redo must
+      // never eject the user back to setup, so force setupDone true in that
+      // case only. When current state is still in setup, restore as-is.
+      return {
+        ...action.payload,
+        setupDone: state.setupDone ? true : (action.payload.setupDone ?? false),
+      };
 
     default:
       return state;
@@ -600,6 +605,8 @@ function labelFamily(label: string): string {
 
 /** Human-readable description of an action. `null` means "do not record". */
 export function labelForAction(action: AppAction, state: AppState): string | null {
+  // Setup-screen edits never record into the in-book undo stack.
+  if (!state.setupDone) return null;
   switch (action.type) {
     case 'SET_RAW_TEXT':
       return 'Edited manuscript';
@@ -791,6 +798,16 @@ export function AppProvider({ children }: AppProviderProps) {
     (action: AppAction) => {
       // Whole-library swaps start a fresh history.
       if (action.type === 'LOAD_SAMPLE' || action.type === 'RESTORE_BACKUP') {
+        clearTextTimer();
+        pendingTextRef.current = null;
+        commitHistory(() => ({ past: [], future: [] }));
+        rawDispatch(action);
+        return;
+      }
+
+      // Entering the workspace starts a fresh history too: nothing from
+      // setup should be undoable once inside the book.
+      if (action.type === 'SET_SETUP_DONE' && action.payload === true) {
         clearTextTimer();
         pendingTextRef.current = null;
         commitHistory(() => ({ past: [], future: [] }));

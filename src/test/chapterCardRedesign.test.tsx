@@ -96,15 +96,42 @@ describe('slim chapter card (Step 6)', () => {
     });
   });
 
-  it('tap on + Add opens the sheet with the Quote field focused', () => {
-    seed();
-    const addButtons = screen.getAllByRole('button', { name: '+ Add' });
-    if (!addButtons[0]) throw new Error('no + Add button');
-    fireEvent.click(addButtons[0]);
-    expect(screen.getByRole('dialog', { name: /Chapter 1/ })).toBeTruthy();
-    expect(document.activeElement).toBe(
-      screen.getByPlaceholderText('Type or paste the quotation.'),
+  it('chapter card shows quote preview with no shortcut buttons', () => {
+    const noop = () => {};
+    const chapter: Chapter = {
+      id: 'c1',
+      title: 'Chapter One',
+      content: 'First chapter text.',
+      order: 0,
+      epigraph: 'Already set',
+    };
+    render(
+      <ChapterRow
+        chapter={chapter}
+        index={0}
+        isFirst
+        isLast={false}
+        onToggleToc={noop}
+        onRename={noop}
+        onEpigraph={noop}
+        onDelete={noop}
+        onMergeWithNext={noop}
+        onAddBreakAfter={noop}
+        onPolishTypography={noop}
+        onInsertImageRequest={noop}
+        onInsertNarrativeRequest={noop}
+        onEditImageRequest={noop}
+        onEditChapter={noop}
+        onOpenEditor={noop}
+        parts={[]}
+        onAssignPart={noop}
+        effectivePart={null}
+        highlighted={false}
+      />,
     );
+    expect(screen.getByText('Already set')).toBeInTheDocument();
+    expect(screen.queryAllByText('+ Add')).toHaveLength(0);
+    expect(screen.queryByText('✎')).not.toBeInTheDocument();
   });
 
   it('title edit commits once on Return', () => {
@@ -133,7 +160,6 @@ describe('slim chapter card (Step 6)', () => {
         onInsertNarrativeRequest={noop}
         onEditImageRequest={noop}
         onEditChapter={noop}
-        onOpenQuote={noop}
         onOpenEditor={noop}
         parts={[]}
         onAssignPart={noop}
@@ -175,7 +201,6 @@ describe('slim chapter card (Step 6)', () => {
         onInsertNarrativeRequest={noop}
         onEditImageRequest={noop}
         onEditChapter={noop}
-        onOpenQuote={noop}
         onOpenEditor={noop}
         parts={[]}
         onAssignPart={noop}

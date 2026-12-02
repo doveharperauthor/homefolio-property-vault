@@ -49,8 +49,8 @@ const DISCLAIMER_FIELDS: { key: 'fiction' | 'moralRights' | 'aiTrainingProhibite
 const ISBN_ERROR = 'Enter a valid ISBN-10 or ISBN-13, or leave this field blank.';
 
 const INPUT_CLASS =
-  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white dark:placeholder:text-[rgba(255,255,255,0.6)]';
-const BTN_CLASS = 'border border-black dark:border-white rounded-none px-4 py-2 text-[15px]';
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white dark:placeholder:text-[rgba(255,255,255,0.6)]';
+const BTN_CLASS = 'min-h-[44px] min-w-[44px] border border-black dark:border-white rounded-none px-4 py-2 text-[15px]';
 
 function toConfig(form: Form): CopyrightConfig {
   return {
@@ -162,7 +162,7 @@ export default function CopyrightWizardModal({ onClose }: { onClose: () => void 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]">
-      <div className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white rounded-none font-sans text-[15px]">
+      <div className="w-full max-w-[480px] max-h-[80dvh] flex flex-col overscroll-contain pb-[env(safe-area-inset-bottom)] bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white rounded-none font-sans text-[15px]">
         <div className="flex items-center justify-between border-b border-black dark:border-white p-4">
           <h2 className="text-[15px] font-bold text-black dark:text-white">Copyright page</h2>
           <button

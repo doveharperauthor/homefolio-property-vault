@@ -19,7 +19,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Loading() {
-  return <div className="flex min-h-screen items-center justify-center text-sm text-gray-400">Loading DovePress…</div>;
+  return <div className="flex min-h-[100dvh] items-center justify-center text-sm text-gray-400">Loading DovePress…</div>;
 }
 
 function Index() {

@@ -155,7 +155,7 @@ export function AppContent(): React.ReactElement {
             {/* Logo */}
             <button
               onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: false })}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white"
+              className="flex min-w-0 flex-1 min-h-[44px] items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
               title="Series, standalone & front matter"
             >
               <span className="min-w-0 flex-1 text-[15px] leading-tight break-words">
@@ -178,7 +178,7 @@ export function AppContent(): React.ReactElement {
                 disabled={!undoTop}
                 aria-label={undoText}
                 title={undoText}
-                className="min-w-0 flex-1 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+                className="min-w-0 flex-1 min-h-[44px] rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
               >
                 <span className="block truncate">
                   {undoTop ? `↶ ${undoText}` : '↶ Nothing to undo yet'}
@@ -190,7 +190,7 @@ export function AppContent(): React.ReactElement {
                 disabled={!redoTop}
                 aria-label={redoText}
                 title={redoText}
-                className="min-w-0 flex-1 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+                className="min-w-0 flex-1 min-h-[44px] rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
               >
                 <span className="block truncate">
                   {redoTop ? `↷ ${redoText}` : '↷ Nothing to redo yet'}
@@ -200,7 +200,7 @@ export function AppContent(): React.ReactElement {
           )}
 
           {/* Nav tabs */}
-          <nav className="flex flex-wrap border-t border-black dark:border-white">
+          <nav className="grid grid-cols-5 border-t border-black dark:border-white">
             {NAV_TABS.map(({ label, panel }) => {
               const isActive = panel === 'themes' ? isDesignPanel : activePanel === panel
               return (
@@ -208,10 +208,10 @@ export function AppContent(): React.ReactElement {
                   key={panel}
                   onClick={() => { void hapticTap(); setPanel(panel); }}
                   className={[
-                    'grow whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
+                    'min-h-[44px] min-w-0 truncate rounded-none px-1 py-3 text-center text-[13px] sm:text-[14px] font-bold transition-transform active:scale-[0.99]',
                     isActive
-                      ? 'bg-black text-white dark:bg-white dark:text-black'
-                      : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
+                      ? 'bg-black text-white active:bg-neutral-800 dark:bg-white dark:text-black dark:active:bg-neutral-200'
+                      : 'bg-white text-black hover:opacity-60 active:bg-neutral-200 dark:bg-black dark:text-white dark:active:bg-neutral-800',
                   ].join(' ')}
                   aria-current={isActive ? 'page' : undefined}
                 >
@@ -222,10 +222,10 @@ export function AppContent(): React.ReactElement {
             <button
               onClick={() => { void hapticTap(); setPanel('export'); }}
               className={[
-                'shrink-0 whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
+                'min-h-[44px] min-w-0 truncate rounded-none px-1 py-3 text-center text-[13px] sm:text-[14px] font-bold transition-transform active:scale-[0.99]',
                 activePanel === 'export'
-                  ? 'bg-black text-white dark:bg-white dark:text-black'
-                  : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
+                  ? 'bg-black text-white active:bg-neutral-800 dark:bg-white dark:text-black dark:active:bg-neutral-200'
+                  : 'bg-white text-black hover:opacity-60 active:bg-neutral-200 dark:bg-black dark:text-white dark:active:bg-neutral-800',
               ].join(' ')}
               aria-current={activePanel === 'export' ? 'page' : undefined}
             >

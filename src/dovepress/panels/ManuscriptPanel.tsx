@@ -1114,13 +1114,13 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
             <div className="flex gap-2">
               <button
                 onClick={handleReplace}
-                className="flex-1 border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="min-h-[44px] flex-1 border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
               >
                 Replace
               </button>
               <button
                 onClick={handleKeepCurrent}
-                className="flex-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="min-h-[44px] flex-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
               >
                 Keep current
               </button>
@@ -1153,7 +1153,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
                 id="manuscript-encoding"
                 value={encoding}
                 onChange={(e) => setEncoding(e.target.value)}
-                className="flex-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="flex-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 {ENCODINGS.map((enc) => (
                   <option key={enc} value={enc}>
@@ -1164,7 +1164,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
               <button
                 onClick={handleRedecode}
                 disabled={!!loading}
-                className="border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="min-h-[44px] border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
               >
                 Re-decode
               </button>
@@ -1175,7 +1175,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         {canUndo && (
           <button
             onClick={handleUndo}
-            className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="min-h-[44px] w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
           >
             Undo import
           </button>
@@ -1184,7 +1184,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         {previousManuscriptState && (
           <button
             onClick={restoreTypography}
-            className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="min-h-[44px] w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
           >
             Undo typography
           </button>
@@ -1257,7 +1257,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
                       value={epigraphQuote}
                       onChange={(e) => setEpigraphQuote(e.target.value)}
                       placeholder="Quote text"
-                      className="w-full px-2 py-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[14px]"
+                      className="w-full min-h-[44px] px-3 py-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px]"
                     />
                   </label>
                   <label className="flex flex-col gap-1">
@@ -1267,21 +1267,21 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
                       value={epigraphAuthor}
                       onChange={(e) => setEpigraphAuthor(e.target.value)}
                       placeholder="Optional"
-                      className="w-full px-2 py-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[14px]"
+                      className="w-full min-h-[44px] px-3 py-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px]"
                     />
                   </label>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleEpigraphSave}
-                      className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+                      className="min-h-[44px] px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60"
                     >
                       Save
                     </button>
                     <button
                       type="button"
                       onClick={closeEpigraphEditor}
-                      className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+                      className="min-h-[44px] px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60"
                     >
                       Cancel
                     </button>
@@ -1304,7 +1304,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onSplitModeChange(null)}
-                className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+                className="min-h-[44px] px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60"
               >
                 Cancel
               </button>
@@ -1358,7 +1358,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         )}
         <div className="relative flex flex-col flex-1 min-h-0">
           <textarea
-            className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[16px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             placeholder="Paste your manuscript here..."
             value={rawText}
             ref={textareaRef}
@@ -1399,7 +1399,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
             type="button"
             onClick={handleOpenInsert}
             disabled={inSplitMode}
-            className="self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black disabled:opacity-60"
+            className="min-h-[44px] self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60 disabled:opacity-60"
           >
             Insert…
           </button>
@@ -1407,7 +1407,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
             type="button"
             onClick={handleEnterSplitFromEditor}
             disabled={inSplitMode || !hasCaret}
-            className="self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black disabled:opacity-60"
+            className="min-h-[44px] self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60 disabled:opacity-60"
           >
             Split chapter…
           </button>

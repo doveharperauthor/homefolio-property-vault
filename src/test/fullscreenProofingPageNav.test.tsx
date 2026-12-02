@@ -5,7 +5,7 @@ import { AppProvider } from '../dovepress/store';
 import { AppContent } from '../dovepress/App';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 
-function seed(viewMode: 'spread' | 'scroll') {
+function seed(viewMode: 'spread' | 'scroll', deviceMode: 'print' | 'tablet' | 'phone' = 'print') {
   const chapters = Array.from({ length: 6 }, (_, i) => ({
     id: `ch-${i + 1}`,
     title: `Chapter ${i + 1}`,
@@ -28,7 +28,7 @@ function seed(viewMode: 'spread' | 'scroll') {
       books: [{ id: 'book-1', title: 'Test Book', rawText }],
       activeBookId: 'book-1',
       viewMode,
-      deviceMode: 'print',
+      deviceMode,
       activePanel: 'preview',
       rawText,
       isSaving: false,
@@ -65,19 +65,20 @@ describe('fullscreen proofing page nav — Bug B', () => {
     localStorage.clear();
   });
 
-  it('spread mode: Next advances by 2, Previous returns by 2', async () => {
-    seed('spread');
+  it('spread mode: [— | 1] → Next → [2 | 3] → Previous → [— | 1]', async () => {
+    seed('spread', 'tablet');
     const overlay = await openFullscreen();
     const scope = within(overlay as HTMLElement);
-    expect(scope.getByText(/ITEM 1 OF/)).toBeInTheDocument();
+    expect(scope.getByText(/Page 1 of/)).toBeInTheDocument();
     fireEvent.click(scope.getByText('Next ›'));
-    expect(scope.getByText(/ITEM 3 OF/)).toBeInTheDocument();
+    // Verso left: the second spread opens on page 2 (verso) | 3 (recto).
+    expect(scope.getByText(/Page 2 of/)).toBeInTheDocument();
     fireEvent.click(scope.getByText('‹ Previous'));
-    expect(scope.getByText(/ITEM 1 OF/)).toBeInTheDocument();
+    expect(scope.getByText(/Page 1 of/)).toBeInTheDocument();
   });
 
   it('spread mode: Next disables at the last pair', async () => {
-    seed('spread');
+    seed('spread', 'tablet');
     const overlay = await openFullscreen();
     const scope = within(overlay as HTMLElement);
     const next = scope.getByText('Next ›') as HTMLButtonElement;
@@ -88,7 +89,7 @@ describe('fullscreen proofing page nav — Bug B', () => {
   });
 
   it('exposes fullscreen-page-nav with bordered buttons', async () => {
-    seed('spread');
+    seed('spread', 'tablet');
     const overlay = await openFullscreen();
     const scope = within(overlay as HTMLElement);
     expect(scope.getByTestId('fullscreen-page-nav')).toBeInTheDocument();
@@ -100,8 +101,83 @@ describe('fullscreen proofing page nav — Bug B', () => {
     seed('scroll');
     const overlay = await openFullscreen();
     const scope = within(overlay as HTMLElement);
-    expect(scope.getByText(/ITEM 1 OF/)).toBeInTheDocument();
+    expect(scope.getByText(/Page 1 of/)).toBeInTheDocument();
     fireEvent.click(scope.getByText('Next ›'));
-    expect(scope.getByText(/ITEM 2 OF/)).toBeInTheDocument();
+    expect(scope.getByText(/Page 2 of/)).toBeInTheDocument();
+  });
+
+  it('long chapter on phone paginates into multiple pages, Next advances by 1 page', async () => {
+    const longContent = Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} ` + 'x'.repeat(60)).join('\n\n');
+    const chapters = [{ id: 'ch-long', title: 'Chapter 1', content: longContent, order: 0 }];
+    localStorage.setItem(
+      'dovepress-state',
+      JSON.stringify({
+        frontMatter: { title: 'Test Book', author: 'Test Author' },
+        chapters,
+        cover: null,
+        series: [],
+        themes: DEFAULT_THEMES.map((t) =>
+          t.id === 'modern-minimal' ? { ...t, rectoChapterStarts: false } : t,
+        ),
+        activeThemeId: 'modern-minimal',
+        books: [{ id: 'book-1', title: 'Test Book', rawText: '' }],
+        activeBookId: 'book-1',
+        viewMode: 'scroll',
+        deviceMode: 'phone',
+        activePanel: 'preview',
+        rawText: '',
+        isSaving: false,
+        lastSaved: 0,
+        setupDone: true,
+      }),
+    );
+    const overlay = await openFullscreen();
+    const scope = within(overlay as HTMLElement);
+    const first = scope.getByText(/Page 1 of (\d+)/);
+    const total = Number(/of (\d+)/.exec(first.textContent ?? '')?.[1]);
+    expect(total).toBeGreaterThan(1);
+    fireEvent.click(scope.getByText('Next ›'));
+    expect(scope.getByText(/Page 2 of/)).toBeInTheDocument();
+  });
+
+  it('chapter heading renders only on the first proof page, not page 2', async () => {
+    const longContent = Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} ` + 'x'.repeat(60)).join('\n\n');
+    const chapters = [{ id: 'ch-long', title: 'Chapter 1', content: longContent, order: 0 }];
+    localStorage.setItem(
+      'dovepress-state',
+      JSON.stringify({
+        frontMatter: { title: 'Test Book', author: 'Test Author' },
+        chapters,
+        cover: null,
+        series: [],
+        themes: DEFAULT_THEMES.map((t) =>
+          t.id === 'modern-minimal' ? { ...t, rectoChapterStarts: false } : t,
+        ),
+        activeThemeId: 'modern-minimal',
+        books: [{ id: 'book-1', title: 'Test Book', rawText: '' }],
+        activeBookId: 'book-1',
+        viewMode: 'scroll',
+        deviceMode: 'phone',
+        activePanel: 'preview',
+        rawText: '',
+        isSaving: false,
+        lastSaved: 0,
+        setupDone: true,
+      }),
+    );
+    const overlay = await openFullscreen();
+    const scope = within(overlay as HTMLElement);
+    // Page 1 is a front-matter page: step forward until the footer shows the
+    // chapter, i.e. we are on the chapter's first proof page.
+    for (let i = 0; i < 10; i++) {
+      const footer = scope.getByText(/Page \d+ of \d+ · /);
+      if ((footer.textContent ?? '').includes('Chapter 1')) break;
+      fireEvent.click(scope.getByText('Next ›'));
+    }
+    expect(scope.getByRole('heading', { name: 'Chapter One' })).toBeInTheDocument();
+    fireEvent.click(scope.getByText('Next ›'));
+    expect(scope.queryByRole('heading', { name: 'Chapter One' })).not.toBeInTheDocument();
+    // Still inside Chapter 1: page 1 → page 2 of the same chapter.
+    expect(scope.getByText(/Page \d+ of \d+ · Chapter 1 · /)).toBeInTheDocument();
   });
 });

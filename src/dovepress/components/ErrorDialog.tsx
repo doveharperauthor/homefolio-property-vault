@@ -18,7 +18,7 @@ export interface ErrorAlertProps {
 const PRIMARY_BUTTON =
   'rounded-none border border-black bg-black px-3 py-2 text-[15px] font-bold text-white hover:opacity-60 dark:border-white dark:bg-white dark:text-black'
 const SECONDARY_BUTTON =
-  'rounded-none border border-black bg-white px-3 py-2 text-[15px] font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white'
+  'min-h-[44px] rounded-none border border-black bg-white px-3 py-2 text-[15px] font-bold text-black hover:opacity-60 active:opacity-60 dark:border-white dark:bg-black dark:text-white'
 
 function severityLabel(error: AppError): string {
   return String(error.severity ?? 'recoverable').toUpperCase()

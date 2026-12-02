@@ -185,7 +185,7 @@ export function FontManager() {
       <button
         type="button"
         onClick={() => fileInputRef.current?.click()}
-        className="mt-3 rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] font-bold text-white dark:text-black transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2"
+        className="min-h-[44px] mt-3 rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] font-bold text-white dark:text-black transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 active:opacity-60"
       >
         Choose font files
       </button>
@@ -245,7 +245,7 @@ export function FontManager() {
                     onClick={() => {
                       void handleDelete(family);
                     }}
-                    className="ml-auto rounded-none border border-black dark:border-white bg-white dark:bg-black px-3 py-1 text-[15px] text-black dark:text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2"
+                    className="min-h-[44px] ml-auto rounded-none border border-black dark:border-white bg-white dark:bg-black px-3 py-1 text-[15px] text-black dark:text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 active:opacity-60"
                   >
                     Delete
                   </button>
@@ -257,7 +257,7 @@ export function FontManager() {
                     const next = e.target.value;
                     setSamples((prev) => ({ ...prev, [family]: next }));
                   }}
-                  className="mt-3 w-full min-w-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-3 py-2 text-[15px] text-black dark:text-white outline-none transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                  className="mt-3 w-full min-w-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-3 py-2 text-[16px] text-black dark:text-white outline-none transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
                 />
                 <p
                   className="mt-3 text-[18px] text-black dark:text-white"

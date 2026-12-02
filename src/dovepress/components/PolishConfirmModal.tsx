@@ -13,7 +13,7 @@ const SOLID_BUTTON_CLASS =
   'border border-black dark:border-white rounded-none bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const OUTLINE_BUTTON_CLASS =
-  'border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+  'min-h-[44px] border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 // `chapterTitle` is part of the public prop contract (callers pass the target chapter);
 // the dialog copy itself is fixed, so it is intentionally not rendered.
@@ -24,7 +24,7 @@ const PolishConfirmModal = ({ onConfirm, onCancel }: PolishConfirmModalProps) =>
         role="dialog"
         aria-modal="true"
         aria-label="Format Smart Typography"
-        className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white rounded-none text-black dark:text-white font-sans text-[15px]"
+        className="w-full max-w-[480px] max-h-[80dvh] flex flex-col overscroll-contain pb-[env(safe-area-inset-bottom)] bg-white dark:bg-black border border-black dark:border-white rounded-none text-black dark:text-white font-sans text-[15px]"
       >
         <div className="flex items-center justify-between gap-2 border-b border-black dark:border-white p-4">
           <h2 className="text-[16px] font-bold text-black dark:text-white">

@@ -49,6 +49,7 @@ function makeState(): AppState {
     rawText: '',
     isSaving: false,
     lastSaved: 0,
+    setupDone: true,
   } as AppState;
 }
 
@@ -502,19 +503,19 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     const { screen, fireEvent } = await mountPreviewPanel(state);
     const status = () => document.body.textContent ?? '';
     expect(status()).not.toContain('NaN');
-    expect(status()).toMatch(/ITEM 1 OF \d+ · 0% PROOFED/);
+    expect(status()).toMatch(/Page 1 of \d+ · .* · 0% PROOFED/);
     for (let i = 0; i < n; i++) {
-      const m = /ITEM (\d+) OF (\d+)/.exec(status());
+      const m = /Page (\d+) of (\d+)/.exec(status());
       if (!m) throw new Error(`proof status line not found: ${status()}`);
       if (Number(m[1]) >= n) break;
       fireEvent.click(screen.getByRole('button', { name: 'Next' }));
       expect(status()).not.toContain('NaN');
     }
-    expect(status()).toMatch(new RegExp(`ITEM ${n} OF ${n} · 100% PROOFED`));
+    expect(status()).toMatch(new RegExp(`Page ${n} of ${n} · .* · 100% PROOFED`));
     expect(status()).not.toContain('NaN');
   });
 
-  it('preview shows ITEM 1 OF 1 · 100% PROOFED for a single-item book', async () => {
+  it('preview shows Page 1 of 1 · 100% PROOFED for a single-item book', async () => {
     const state: ReturnType<typeof makeState> = {
       ...makeState(),
       frontMatter: {
@@ -532,7 +533,7 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     const { readingSequence } = await import('../dovepress/frontMatter');
     expect(readingSequence(state).length).toBe(1);
     await mountPreviewPanel(state);
-    expect(document.body.textContent ?? '').toMatch(/ITEM 1 OF 1 · 100% PROOFED/);
+    expect(document.body.textContent ?? '').toMatch(/Page 1 of 1 · .* · 100% PROOFED/);
   });
 
   it('proofed percentage stays within 0-100 and never decreases across items', async () => {
@@ -553,7 +554,7 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     let lastItem = 0;
     for (let i = 0; i < n; i++) {
       const text = document.body.textContent ?? '';
-      const itemMatch = /ITEM (\d+) OF (\d+)/.exec(text);
+      const itemMatch = /Page (\d+) of (\d+)/.exec(text);
       const pctMatch = /· (\d+)% PROOFED/.exec(text);
       if (!itemMatch || !pctMatch) throw new Error(`proof status line not found: ${text}`);
       const itemNo = Number(itemMatch[1]);

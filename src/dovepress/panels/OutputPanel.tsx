@@ -514,7 +514,7 @@ export default function OutputPanel() {
                   ),
                 })
               }
-              className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+              className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
             />
           </label>
           <label className="flex items-center gap-2 text-[15px]">
@@ -597,7 +597,7 @@ export default function OutputPanel() {
               role="dialog"
               aria-modal="true"
               aria-label="Preflight Check Not Run"
-              className="w-full max-w-[480px] max-h-[80vh] overflow-y-auto flex flex-col gap-3 bg-white dark:bg-black border border-black dark:border-white rounded-none text-black dark:text-white font-sans text-[15px] p-4"
+              className="w-full max-w-[480px] max-h-[80dvh] overflow-y-auto overscroll-contain flex flex-col gap-3 bg-white dark:bg-black border border-black dark:border-white rounded-none text-black dark:text-white font-sans text-[15px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
             >
               <h2 className="text-[16px] font-bold text-black dark:text-white">
                 Preflight Check Not Run
@@ -609,14 +609,14 @@ export default function OutputPanel() {
                 <button
                   type="button"
                   onClick={handleRunPreflightFromDialog}
-                  className="border border-black dark:border-white rounded-none bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                  className="min-h-[44px] border border-black dark:border-white rounded-none bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
                 >
                   Run Preflight Now
                 </button>
                 <button
                   type="button"
                   onClick={handleExportAnyway}
-                  className="border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                  className="min-h-[44px] border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
                 >
                   Export Anyway
                 </button>

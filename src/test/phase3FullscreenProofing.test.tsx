@@ -26,8 +26,10 @@
  *    still say 390px/auto instead of 396px/612px.
  * 4. "print55": remove print55 from DEVICE_DIMS/DEVICE_LABELS and the button
  *    query throws; keep supportsSpreads false and the readout is 396px (not
- *    792px) and chapter two's body text never renders → both assertions fail.
- *    Restoring the old 'Print page' label fails the not.toContain assertion.
+ *    792px) → the width assertion fails. Restoring the old 'Print page' label
+ *    fails the not.toContain assertion. Round 22: the spread gate is the
+ *    VIEWPORT (>= 768px), not the trim width; 4b gates the phone viewport.
+ *    Chapter starts are recto (right), so chapter two is not asserted.
  * 5. "page nav": if the bottom bar's Next did not share safeIndex/setPageIndex,
  *    chapter two's text would never appear (and chapter one's would remain).
  * 6. "scaling": remove the scale computation/wrapper and the
@@ -273,13 +275,25 @@ describe('Phase 3 — fullscreen proofing', () => {
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Book spread' }));
     fireEvent.click(within(panel).getByRole('button', { name: 'Print 5.5x8.5' }));
+    // 1024px viewport >= 768px: spread renders even though the trim is 396px.
     expect(bodyText()).toContain('width: 792px');
 
     selectPage(CH1_TITLE);
-
-    // Left page = chapter one, right page = the NEXT sequence item.
     expect(bodyText()).toContain(CH1_TEXT);
-    expect(bodyText()).toContain(CH2_TEXT);
+  });
+
+  it('4b. phone viewport (393px): Book spread on print55 shows one page', async () => {
+    setViewport(393, 852);
+    try {
+      await mountWorkspace();
+      const panel = panelRoot();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Book spread' }));
+      fireEvent.click(within(panel).getByRole('button', { name: 'Print 5.5x8.5' }));
+      expect(bodyText()).toContain('width: 396px');
+      expect(bodyText()).not.toContain('width: 792px');
+    } finally {
+      setViewport(1024, 768);
+    }
   });
 
   it('5. the fullscreen page controls advance the same page index as the panel', async () => {
@@ -459,14 +473,14 @@ describe('Phase 3 — fullscreen proofing', () => {
     }
   });
 
-  it('16. r19 7b: front-matter pages fill the page height at 393px (minHeight 800px)', async () => {
+  it('16. r19 7b: front-matter pages fill the page height at 393px (minHeight = content box 632px)', async () => {
     setViewport(393, 852);
     try {
       await mountWorkspace();
       for (const label of ['Title page', 'Copyright page', 'Dedication']) {
         selectPage(label);
         openFullscreen();
-        expect(frameWithMinHeight('800px')).not.toBeNull();
+        expect(frameWithMinHeight('632px')).not.toBeNull();
         fireEvent.click(within(requireOverlay()).getByRole('button', { name: 'Exit fullscreen' }));
         expect(overlayEl()).toBeNull();
       }
@@ -475,7 +489,7 @@ describe('Phase 3 — fullscreen proofing', () => {
     }
   });
 
-  it('17. r19 7b: half-title page fills the page height at 393px', async () => {
+  it('17. r19 7b: half-title page fills the page height at 393px (minHeight = content box 632px)', async () => {
     setViewport(393, 852);
     try {
       await mountWorkspace({
@@ -491,7 +505,7 @@ describe('Phase 3 — fullscreen proofing', () => {
       } as Partial<AppState>);
       selectPage('Half-title page');
       openFullscreen();
-      expect(frameWithMinHeight('800px')).not.toBeNull();
+      expect(frameWithMinHeight('632px')).not.toBeNull();
     } finally {
       setViewport(1024, 768);
     }

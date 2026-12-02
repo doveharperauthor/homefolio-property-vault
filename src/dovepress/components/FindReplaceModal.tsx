@@ -17,7 +17,7 @@ interface MatchRow {
 }
 
 const FIELD_CLASS =
-  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white dark:placeholder:text-[rgba(255,255,255,0.6)]';
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white dark:placeholder:text-[rgba(255,255,255,0.6)]';
 
 const SOLID_BUTTON_CLASS =
   'border border-black dark:border-white rounded-none bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
@@ -123,7 +123,7 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
         role="dialog"
         aria-modal="true"
         aria-label="Find & Replace"
-        className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white rounded-none text-black dark:text-white font-sans text-[15px]"
+        className="w-full max-w-[480px] max-h-[80dvh] flex flex-col overscroll-contain pb-[env(safe-area-inset-bottom)] bg-white dark:bg-black border border-black dark:border-white rounded-none text-black dark:text-white font-sans text-[15px]"
       >
         <div className="flex items-center justify-between gap-2 border-b border-black dark:border-white p-4">
           <h2 className="text-[16px] font-bold text-black dark:text-white">Find &amp; Replace</h2>
@@ -131,7 +131,7 @@ const FindReplaceModal = ({ onClose }: FindReplaceModalProps) => {
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-2 py-1 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-2 py-1 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white transition-transform active:scale-[0.99] active:bg-neutral-200 dark:active:bg-neutral-800"
           >
             ×
           </button>

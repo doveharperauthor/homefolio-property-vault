@@ -89,7 +89,7 @@ export function InsertNarrativeModal({ chapterTitle, onClose, onInsert }: Insert
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="h-7 px-2 text-[15px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center px-2 text-[15px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           >
             ×
           </button>

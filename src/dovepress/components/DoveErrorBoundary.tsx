@@ -84,7 +84,7 @@ export class DoveErrorBoundary extends React.Component<Props, State> {
     if (!this.state.hasError) return this.props.children
 
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white dark:bg-black p-4 text-black dark:text-white">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-white dark:bg-black p-4 text-black dark:text-white">
         <div className="flex w-full max-w-[480px] flex-col gap-3 rounded-none border border-black dark:border-white bg-white dark:bg-black p-4">
           <h2 className="text-[18px] font-bold text-black dark:text-white">
             DovePress encountered a display error

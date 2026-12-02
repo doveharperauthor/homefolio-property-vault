@@ -8,7 +8,7 @@ function uid() {
 }
 
 const input =
-  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const focus =
   'focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
