@@ -114,6 +114,14 @@ export function normalizeImportedText(text: string): string {
   return s.replace(/\t/g, ' ');
 }
 
+export function parseSubheadLine(line: string): { level: 2 | 3; text: string } | null {
+  const m = /^(#{2,3}) (.+)$/.exec(line.trim());
+  if (!m) return null;
+  const text = (m[2] ?? '').trim();
+  if (!text) return null;
+  return { level: m[1] === '##' ? 2 : 3, text };
+}
+
 // ─── Inline image tokens ─────────────────────────────────────────────────────
 //
 // Canonical token shape: ![alt](image:id "caption"){align=x}

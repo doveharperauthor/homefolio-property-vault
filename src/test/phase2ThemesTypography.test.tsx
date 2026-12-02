@@ -42,16 +42,21 @@
  *     FontManager import UI were removed, getByText(/Import \.ttf/) throws.
  */
 import 'fake-indexeddb/auto';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, within, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AppProvider } from '../dovepress/store';
 import ThemesPanel from '../dovepress/panels/ThemesPanel';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 
+// 26 preset cards make this panel slow in jsdom (~8s per test alone, more
+// under parallel load). Assertions unchanged; this only raises the harness
+// wall-clock limit for this file, same as layoutHierarchy.
+vi.setConfig({ testTimeout: 30_000 });
+
 const STORAGE_KEY = 'dovepress-state';
 const LOCK_MESSAGE =
-  "Select 'Custom Theme' to customize fonts, line spacing, margins, and ornaments.";
+  "Select 'Custom Theme' to customize fonts, line spacing, margins, ornaments, and heading images.";
 
 // --- missing browser APIs only (external boundaries) -----------------------
 class ResizeObserverStub {
@@ -119,10 +124,10 @@ describe('Phase 2.1 — preset lock vs custom theme', () => {
     expect(screen.queryByText('Customise this theme')).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Body font' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Serif Modern/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Classical Folio/ }));
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: /Serif Modern/ }).getAttribute('aria-pressed'),
+        screen.getByRole('button', { name: /Classical Folio/ }).getAttribute('aria-pressed'),
       ).toBe('true');
     });
 
@@ -144,10 +149,10 @@ describe('Phase 2.1 — preset lock vs custom theme', () => {
       preset.bodyFont,
     );
     expect(screen.getByText(`Line spacing — ${preset.lineSpacing.toFixed(2)}`)).toBeTruthy();
-    expect(screen.getAllByText('A custom typographic theme.').length).toBe(1);
+    expect(screen.getAllByRole('button', { name: /Custom Modern Minimal/ }).length).toBe(1);
 
     await user.click(customCard());
-    expect(screen.getAllByText('A custom typographic theme.').length).toBe(1);
+    expect(screen.getAllByRole('button', { name: /Custom Modern Minimal/ }).length).toBe(1);
   });
 
   it('allows editing once a custom theme is active', async () => {
@@ -223,7 +228,7 @@ describe('Phase 2.2 — granular line spacing', () => {
 
   it('steps by exactly 0.1 without float drift', async () => {
     renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: /Serif Modern/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Classical Folio/ }));
     await enterCustomMode();
     await screen.findByText('Line spacing — 1.60');
 
@@ -265,7 +270,7 @@ describe('Phase 2.3 — typography micro-previews', () => {
     renderPanel();
     await enterCustomMode();
     fireEvent.click(
-      screen.getByRole('button', { name: /Advanced Print & Geometry Settings/i }),
+      screen.getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i }),
     );
 
     for (const label of [

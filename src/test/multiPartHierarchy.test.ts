@@ -39,7 +39,7 @@ function makeState(): AppState {
     parts: [],
     cover: null,
     themes: [...DEFAULT_THEMES],
-    activeThemeId: DEFAULT_THEMES[0]!.id,
+    activeThemeId: 'modern-minimal',
     series: [],
     books: [],
     activeBookId: 'default-book',

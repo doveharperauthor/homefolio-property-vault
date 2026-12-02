@@ -22,7 +22,7 @@ import {
   DeviceMode,
   ThemeId,
 } from './types';
-import { DEFAULT_THEMES } from './themes';
+import { DEFAULT_THEMES, migrateThemeState, normalizeChapterHeadingFields } from './themes';
 import { logger } from './logger';
 import { loadNativeState, saveNativeState } from './nativeStorage';
 import {
@@ -52,6 +52,10 @@ export type AppAction =
   | { type: 'SET_CHAPTERS'; payload: Chapter[] }
   | { type: 'UPDATE_CHAPTER'; payload: Partial<Chapter> & { id: string } }
   | { type: 'ADD_CHAPTER'; payload: Chapter }
+  | {
+      type: 'SPLIT_CHAPTER';
+      payload: { chapterId: string; beforeContent: string; newChapter: Chapter; rawText: string };
+    }
   | { type: 'DELETE_CHAPTER'; payload: { id: string } }
   | { type: 'REORDER_CHAPTERS'; payload: { newOrder: string[] } }
   | { type: 'ADD_PART'; payload: { title: string; subtitle?: string } }
@@ -187,10 +191,6 @@ function loadFromStorage(): AppState {
       const repairNulledOrphans = (parsed.chapters ?? []).some(
         (ch) => ch.partId != null && !normalizedParts.some((p) => p.id === ch.partId),
       );
-      // Ensure DEFAULT_THEMES are always present (merge in any missing built-ins)
-      const builtInIds = new Set(DEFAULT_THEMES.map((t) => t.id));
-      const storedIds = new Set(parsedThemes.map((t) => t.id));
-      const missingBuiltIns = DEFAULT_THEMES.filter((t) => !storedIds.has(t.id));
       // A repair happened (a raw part was dropped, or a chapter's partId was
       // nulled as orphan): keep the exact raw blob under a timestamped key
       // BEFORE returning the repaired state, mirroring the parse-throw path.
@@ -202,10 +202,20 @@ function loadFromStorage(): AppState {
           // Backup write failed (quota / unavailable) — ignore, keep original blob
         }
       }
-      return {
+      // Theme migration (built-in replacement, legacy id remap, orphan drop) is
+      // NOT repair — it never sets the repair flags above.
+      const migrated = migrateThemeState({
         ...DEFAULT_STATE,
         ...parsed,
         activeThemeId: migrateThemeId(parsed.activeThemeId ?? DEFAULT_STATE.activeThemeId),
+        themes: parsedThemes.map((t) => ({
+          ...t,
+          tocIncludeParts: t.tocIncludeParts ?? true,
+          tocIncludeChapters: t.tocIncludeChapters ?? true,
+          tocIncludeFrontMatter: t.tocIncludeFrontMatter ?? true,
+          tocIncludeBackMatter: t.tocIncludeBackMatter ?? true,
+          tocIncludeSubheadings: t.tocIncludeSubheadings ?? false,
+        })),
         series: (parsed.series ?? []).map((s) => ({ ...s, theme: migrateThemeId(s.theme) })),
         books: (parsed.books ?? []).map((b) => ({
           ...b,
@@ -214,32 +224,24 @@ function loadFromStorage(): AppState {
               ? null
               : migrateThemeId(b.themeOverride),
         })),
+      });
+      return {
+        ...migrated,
         parts: normalizedParts,
         // Orphan partIds (no matching part) normalize to null at load; absent/null = standalone.
-        chapters: (parsed.chapters ?? []).map((ch) =>
-          ch.partId != null && !normalizedParts.some((p) => p.id === ch.partId)
-            ? { ...ch, partId: null }
-            : ch,
-        ),
+        chapters: (parsed.chapters ?? [])
+          .map((ch) =>
+            ch.partId != null && !normalizedParts.some((p) => p.id === ch.partId)
+              ? { ...ch, partId: null }
+              : ch,
+          )
+          .map(normalizeChapterHeadingFields),
         // Deep-merge nested frontMatter defaults; includeHalfTitle defaults to false.
         frontMatter: {
           ...DEFAULT_STATE.frontMatter,
           ...(parsed.frontMatter ?? {}),
           includeHalfTitle: parsed.frontMatter?.includeHalfTitle ?? false,
         },
-        themes: [
-          ...missingBuiltIns,
-          ...parsedThemes
-            .filter((t) => !builtInIds.has(t.id) || storedIds.has(t.id))
-            .map((t) => ({
-              ...t,
-              tocIncludeParts: t.tocIncludeParts ?? true,
-              tocIncludeChapters: t.tocIncludeChapters ?? true,
-              tocIncludeFrontMatter: t.tocIncludeFrontMatter ?? true,
-              tocIncludeBackMatter: t.tocIncludeBackMatter ?? true,
-              tocIncludeSubheadings: t.tocIncludeSubheadings ?? false,
-            })),
-        ],
         // Older saves have no darkMode field — normalize to light mode, never undefined.
         darkMode: parsed.darkMode ?? false,
       };
@@ -309,6 +311,20 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'ADD_CHAPTER':
       return { ...state, chapters: [...state.chapters, action.payload] };
+
+    case 'SPLIT_CHAPTER': {
+      const { chapterId, beforeContent, newChapter, rawText } = action.payload;
+      return {
+        ...state,
+        rawText,
+        chapters: [
+          ...state.chapters.map((ch) =>
+            ch.id === chapterId ? { ...ch, content: beforeContent } : ch,
+          ),
+          newChapter,
+        ],
+      };
+    }
 
     case 'DELETE_CHAPTER':
       return {
@@ -527,18 +543,21 @@ export function appReducer(state: AppState, action: AppAction): AppState {
             typeof (p as { title?: unknown }).title === 'string',
         )
         .map((p, idx) => ({ ...p, number: idx + 1, order: idx }));
+      const migratedPayload = migrateThemeState(action.payload);
       return {
-        ...action.payload,
+        ...migratedPayload,
         ...(hasParts
           ? {
               parts: normalizedParts,
-              chapters: (action.payload.chapters ?? []).map((ch) =>
-                ch.partId != null && !normalizedParts.some((p) => p.id === ch.partId)
-                  ? { ...ch, partId: null }
-                  : ch,
-              ),
+              chapters: (migratedPayload.chapters ?? [])
+                .map((ch) =>
+                  ch.partId != null && !normalizedParts.some((p) => p.id === ch.partId)
+                    ? { ...ch, partId: null }
+                    : ch,
+                )
+                .map(normalizeChapterHeadingFields),
             }
-          : {}),
+          : { chapters: (migratedPayload.chapters ?? []).map(normalizeChapterHeadingFields) }),
         setupDone: true,
         lastSaved: Date.now(),
         // Legacy backups predate dark mode — restore them in light mode.
@@ -607,6 +626,9 @@ export function labelForAction(action: AppAction, state: AppState): string | nul
 
     case 'ADD_CHAPTER':
       return 'Added chapter';
+
+    case 'SPLIT_CHAPTER':
+      return 'Split chapter';
 
     case 'DELETE_CHAPTER':
       return 'Deleted chapter';

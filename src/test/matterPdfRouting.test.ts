@@ -50,7 +50,7 @@ function makeRecord(overrides: Partial<StoredImageRecord> = {}): StoredImageReco
 }
 
 function makeState(): AppState {
-  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance')!;
+  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance-regency')!;
   return {
     frontMatter: SAMPLE_FRONT_MATTER,
     chapters: detectChapters(SAMPLE_MANUSCRIPT),
@@ -171,7 +171,7 @@ describe('Matter-page PDF routing (fix round 2, item 2)', () => {
     const sceneContent = 'First para.\n\n***\n\nSecond para.';
     const withImage = makeState();
     withImage.chapters = [{ id: 'c1', title: 'One', content: sceneContent, order: 0, includeInToc: true }];
-    withImage.themes = [{ ...DEFAULT_THEMES[0]!, sceneBreakType: 'image', sceneBreakImageId: 'img_scene_pdf' }];
+    withImage.themes = [{ ...DEFAULT_THEMES.find((t) => t.id === 'modern-minimal')!, sceneBreakType: 'image', sceneBreakImageId: 'img_scene_pdf' }];
     withImage.activeThemeId = withImage.themes[0]!.id;
     const resultImage = await buildPdf(withImage, '6x9');
     expect(resultImage.warnings).toHaveLength(0);
@@ -183,12 +183,70 @@ describe('Matter-page PDF routing (fix round 2, item 2)', () => {
     resetRecordingDocs();
     const withText = makeState();
     withText.chapters = [{ id: 'c1', title: 'One', content: sceneContent, order: 0, includeInToc: true }];
-    withText.themes = [{ ...DEFAULT_THEMES[0]!, sceneBreakType: 'text' }];
+    withText.themes = [{ ...DEFAULT_THEMES.find((t) => t.id === 'modern-minimal')!, sceneBreakType: 'text' }];
     withText.activeThemeId = withText.themes[0]!.id;
     const resultText = await buildPdf(withText, '6x9');
     expect(resultText.warnings).toHaveLength(0);
     const docText = renderDoc();
     expect(docText.calls.addImage).toHaveLength(0);
     expect(docText.drawn.map((t) => t.text)).toContain('* * *');
+  });
+
+  it('PDF: a custom matter page without an image prints the writer’s typed scene-break mark', async () => {
+    const state = makeState();
+    state.chapters = [
+      { id: 'c1', title: 'One', content: 'Plain body text.', order: 0, includeInToc: true },
+    ];
+    state.themes = state.themes.map((t) =>
+      t.id === 'verify-theme' ? { ...t, sceneBreakOrnament: '' } : t,
+    );
+    state.frontMatter = {
+      ...SAMPLE_FRONT_MATTER,
+      customFields: [
+        {
+          id: 'cf-break-lines',
+          label: 'Break lines',
+          value: 'Opening line\n\n---\n\nClosing line',
+          placement: 'front',
+        },
+      ],
+    };
+    const result = await buildPdf(state, '6x9');
+    expect(result.warnings).toHaveLength(0);
+    const doc = renderDoc();
+    const texts = doc.drawn.map((t) => t.text);
+    expect(texts).toContain('---');
+    expect(texts).not.toContain('***');
+  });
+
+  it('PDF: a custom matter page with an image prints the writer’s typed scene-break mark', async () => {
+    await saveImageRecord(
+      makeRecord({ id: 'img_matter_break', mimeType: 'image/png', fileName: 'matter.png', width: 400, height: 200 }),
+    );
+    const state = makeState();
+    state.chapters = [
+      { id: 'c1', title: 'One', content: 'Plain body text.', order: 0, includeInToc: true },
+    ];
+    state.themes = state.themes.map((t) =>
+      t.id === 'verify-theme' ? { ...t, sceneBreakOrnament: '' } : t,
+    );
+    state.frontMatter = {
+      ...SAMPLE_FRONT_MATTER,
+      customFields: [
+        {
+          id: 'cf-break-mixed',
+          label: 'Break mixed',
+          value: 'A short intro line\n\n---\n\n![Matter pic](image:img_matter_break){align=center}\n\nA closing line',
+          placement: 'front',
+        },
+      ],
+    };
+    const result = await buildPdf(state, '6x9');
+    expect(result.warnings).toHaveLength(0);
+    const doc = renderDoc();
+    expect(doc.calls.addImage).toHaveLength(1);
+    const texts = doc.drawn.map((t) => t.text);
+    expect(texts).toContain('---');
+    expect(texts).not.toContain('***');
   });
 });

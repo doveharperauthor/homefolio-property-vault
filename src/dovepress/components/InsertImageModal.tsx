@@ -272,7 +272,7 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
           <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
             {isEditMode
               ? 'Editing this image — choose a new file below to replace it, or just change the text.'
-              : 'The image is added at the end of the chapter — move it in the Text Editor tab if you need it elsewhere.'}
+              : 'The image is added at the end of the chapter — move it in the Write tab if you need it elsewhere.'}
           </p>
           {isEditMode && existingUrl !== null ? (
             <img

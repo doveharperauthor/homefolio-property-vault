@@ -28,7 +28,7 @@
  *    query throws; keep supportsSpreads false and the readout is 396px (not
  *    792px) and chapter two's body text never renders → both assertions fail.
  *    Restoring the old 'Print page' label fails the not.toContain assertion.
- * 5. "page nav": if the top bar's Next did not share safeIndex/setPageIndex,
+ * 5. "page nav": if the bottom bar's Next did not share safeIndex/setPageIndex,
  *    chapter two's text would never appear (and chapter one's would remain).
  * 6. "scaling": remove the scale computation/wrapper and the
  *    [data-testid="fullscreen-frame-scale"] query throws; hard-code scale 1 and
@@ -240,8 +240,8 @@ describe('Phase 3 — fullscreen proofing', () => {
       expect(within(overlay).queryByRole('button', { name: label })).toBeNull();
     }
     expect(within(overlay).getByRole('button', { name: 'Proofing options' })).toBeTruthy();
-    expect(within(overlay).getByRole('button', { name: 'Previous' })).toBeTruthy();
-    expect(within(overlay).getByRole('button', { name: 'Next' })).toBeTruthy();
+    expect(within(overlay).getByRole('button', { name: '‹ Previous' })).toBeTruthy();
+    expect(within(overlay).getByRole('button', { name: 'Next ›' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
 
     fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
@@ -290,7 +290,7 @@ describe('Phase 3 — fullscreen proofing', () => {
     expect(bodyText()).not.toContain(CH2_TEXT);
 
     const overlay = openFullscreen();
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Next' }));
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Next ›' }));
 
     expect(bodyText()).toContain(CH2_TEXT);
     expect(bodyText()).not.toContain(CH1_TEXT);

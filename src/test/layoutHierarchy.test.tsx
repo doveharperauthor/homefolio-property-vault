@@ -7,7 +7,8 @@
  * (not ProjectSetup) mounts with known, valid values.
  *
  * Every assertion below targets the NEW presentation: compact chapter rows
- * with a single `Nw · Nm` chip, the header status rail, segmented matrices
+ * with a number chip and one `N words · M min read` meta line, live totals in
+ * the Chapters header (no status rail), segmented matrices
  * (paragraph style / heading alignment / trim), the advanced geometry drawer,
  * the manuscript action grid and the Tier 1 panel titles.
  */
@@ -19,7 +20,7 @@ import { render, cleanup, fireEvent, waitFor, screen, within } from '@testing-li
 // Vitest's 5s default per-test wall clock (the panel-readiness waits alone
 // carry a 10s budget, same as mobileLayout's goToChapterText). Assertions
 // are unchanged; this only raises the harness wall-clock limit for this file.
-vi.setConfig({ testTimeout: 15_000 });
+vi.setConfig({ testTimeout: 60_000 });
 import App from '../dovepress/App';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 import type { AppState } from '../dovepress/types';
@@ -145,18 +146,6 @@ async function openTab(label: RegExp): Promise<void> {
   fireEvent.click(tab);
 }
 
-async function statusRail(): Promise<HTMLElement> {
-  return waitFor(
-    () => {
-      const rails = Array.from(document.querySelectorAll<HTMLElement>('[role="status"]'));
-      const rail = rails.find((el) => /CHAPTERS/.test(textOf(el)));
-      if (!rail) throw new Error('header status rail with chapter counts was not rendered');
-      return rail;
-    },
-    { timeout: 10000, interval: 50 },
-  );
-}
-
 function gridAncestor(start: HTMLElement, cols: number): HTMLElement {
   const wanted = `grid-cols-${cols}`;
   let node: HTMLElement | null = start.parentElement;
@@ -167,7 +156,7 @@ function gridAncestor(start: HTMLElement, cols: number): HTMLElement {
   throw new Error(`no ${wanted} grid ancestor found`);
 }
 
-/** The bordered chapter row: the closest bordered ancestor holding the move controls. */
+/** The bordered chapter row: the closest bordered ancestor of the title button. */
 function chapterRow(title: string): HTMLElement {
   const titleButton = screen.getByRole('button', { name: title });
   let node: HTMLElement | null = titleButton.parentElement;
@@ -175,8 +164,7 @@ function chapterRow(title: string): HTMLElement {
     const bordered = classOf(node)
       .split(/\s+/)
       .some((token) => token === 'border' || token.startsWith('border-'));
-    const holdsMoves = node.querySelector(`[aria-label="Move ${title} up"]`) !== null;
-    if (bordered && holdsMoves) return node;
+    if (bordered) return node;
     node = node.parentElement;
   }
   throw new Error(`bordered chapter row not found for "${title}"`);
@@ -211,7 +199,7 @@ function pdfExportButton(): HTMLButtonElement {
  * already mounted.
  */
 async function themesControl(name: string | RegExp): Promise<HTMLElement> {
-  await openTab(/theme/i);
+  await openTab(/design/i);
   await waitFor(
     () => {
       if (screen.queryByRole('button', { name })) return;
@@ -262,27 +250,29 @@ describe('layout hierarchy', () => {
     localStorage.clear();
   });
 
-  it('shows a header status rail with chapter/word totals, theme name and health dot', async () => {
+  it('shows live chapter/word totals in the Chapters header and no status rail', async () => {
     render(<App />);
 
-    const rail = await statusRail();
-    expect(textOf(rail)).toMatch(/2 CHAPTERS · .* WORDS/);
-    expect(textOf(rail)).toMatch(/Modern Minimal/i);
-    expect(within(rail).getByLabelText('Ready')).toBeTruthy();
-    expect(within(rail).queryByLabelText('No chapters yet')).toBeNull();
+    // The header status rail is gone (Steps 3-4 redesign): the totals live
+    // in the Chapters header, and the theme name is not in the header.
+    await openTab(/chapters/i);
+    await waitFor(() => screen.getByRole('button', { name: 'Chapter One' }), {
+      timeout: 10000,
+    });
+    expect(screen.getByText(/2 chapters · 512 words/)).toBeTruthy();
+    expect(document.querySelector('[role="status"]')).toBeNull();
 
     cleanup();
     localStorage.clear();
     seed([]);
     render(<App />);
 
-    const emptyRail = await statusRail();
-    expect(textOf(emptyRail)).toMatch(/0 CHAPTERS/);
-    expect(within(emptyRail).getByLabelText('No chapters yet')).toBeTruthy();
-    expect(within(emptyRail).queryByLabelText('Ready')).toBeNull();
+    await openTab(/chapters/i);
+    await waitFor(() => screen.getByText(/0 chapters · 0 words/), { timeout: 10000 });
+    expect(screen.getByText(/No chapters yet\. Paste or upload your manuscript in the Write tab\./)).toBeTruthy();
   });
 
-  it('compacts chapter rows to p-3 with an index, one stats chip and working move arrows', async () => {
+  it('compacts chapter rows to p-3 with a number chip, one meta line and move controls in the sheet', async () => {
     render(<App />);
     await openTab(/chapters/i);
     await waitFor(() => screen.getByRole('button', { name: 'Chapter One' }));
@@ -295,16 +285,15 @@ describe('layout hierarchy', () => {
       expect(hasClass(row, 'p-4')).toBe(false);
     }
 
-    expect(within(rowOne).getByText('#1')).toBeTruthy();
-    expect(within(rowTwo).getByText('#2')).toBeTruthy();
-    expect(within(rowOne).getByText('500 words · 2 min')).toBeTruthy();
-    expect(within(rowTwo).getByText('12 words · 1 min')).toBeTruthy();
-
-    expect(within(rowOne).getByLabelText('Move Chapter One up')).toBeTruthy();
-    expect(within(rowOne).getByLabelText('Move Chapter One down')).toBeTruthy();
+    expect(within(rowOne).getByText('01')).toBeTruthy();
+    expect(within(rowTwo).getByText('02')).toBeTruthy();
+    expect(within(rowOne).getByText('500 words · 3 min read')).toBeTruthy();
+    expect(within(rowTwo).getByText('12 words · 1 min read')).toBeTruthy();
 
     expect(renderedChapterTitles()).toEqual(['Chapter One', 'Chapter Two']);
-    fireEvent.click(screen.getByLabelText('Move Chapter Two up'));
+    const editButtons = screen.getAllByRole('button', { name: 'Edit chapter…' });
+    fireEvent.click(editButtons[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Move up' }));
     expect(renderedChapterTitles()).toEqual(['Chapter Two', 'Chapter One']);
   });
 
@@ -316,8 +305,21 @@ describe('layout hierarchy', () => {
     const grid = gridAncestor(indent, 2);
     expect(grid.contains(block)).toBe(true);
 
-    expect(indent.getAttribute('aria-pressed')).toBe('false');
-    expect(block.getAttribute('aria-pressed')).toBe('true');
+    // Default theme (modern-minimal) uses first-line indents per the Push 4
+    // spec — block spacing is only for executive/swiss/accessible presets.
+    expect(indent.getAttribute('aria-pressed')).toBe('true');
+    expect(block.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(block);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Block Paragraphs' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+    });
+    expect(
+      screen.getByRole('button', { name: 'First-line Indent' }).getAttribute('aria-pressed'),
+    ).toBe('false');
 
     fireEvent.click(indent);
 
@@ -382,7 +384,7 @@ describe('layout hierarchy', () => {
 
   it('hides geometry controls behind the advanced drawer toggle', async () => {
     render(<App />);
-    await openTab(/theme/i);
+    await openTab(/design/i);
 
     // Phase 2: presets are locked — enter custom mode to expose the controls.
     // Entering custom mode auto-expands the section; only click the header
@@ -398,7 +400,7 @@ describe('layout hierarchy', () => {
     }
 
     const drawer = await waitFor(() =>
-      screen.getByRole('button', { name: /Advanced Print & Geometry Settings/i }),
+      screen.getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i }),
     );
     expect(drawer.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText(/gutter margin/i)).toBeNull();
@@ -407,19 +409,19 @@ describe('layout hierarchy', () => {
     await waitFor(() => {
       expect(
         screen
-          .getByRole('button', { name: /Advanced Print & Geometry Settings/i })
+          .getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i })
           .getAttribute('aria-expanded'),
       ).toBe('true');
     });
     expect(screen.getByText(/gutter margin/i)).toBeTruthy();
 
     fireEvent.click(
-      screen.getByRole('button', { name: /Advanced Print & Geometry Settings/i }),
+      screen.getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i }),
     );
     await waitFor(() => {
       expect(
         screen
-          .getByRole('button', { name: /Advanced Print & Geometry Settings/i })
+          .getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i })
           .getAttribute('aria-expanded'),
       ).toBe('false');
     });
@@ -452,7 +454,7 @@ describe('layout hierarchy', () => {
     await openTab(/chapters/i);
 
     const chaptersTitle = await waitFor(() => h2ByTitle('Chapters'));
-    expect(hasClass(chaptersTitle, 'text-[22px]')).toBe(true);
-    expect(hasClass(chaptersTitle, 'font-black')).toBe(true);
+    expect(hasClass(chaptersTitle, 'text-[18px]')).toBe(true);
+    expect(hasClass(chaptersTitle, 'font-bold')).toBe(true);
   });
 });

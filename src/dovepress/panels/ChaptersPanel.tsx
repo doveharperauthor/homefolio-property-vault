@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { hapticAction, hapticTap } from '../haptics';
+import { hapticAction } from '../haptics';
 import { useAppState, useAppDispatch } from '../store';
 import type { Chapter, BookPart, InlineImageToken } from '../types';
 import { toast } from 'sonner';
@@ -11,7 +11,428 @@ import { getImageUrl } from '../imageStorage';
 import { logger } from '../logger';
 import PolishConfirmModal from '../components/PolishConfirmModal';
 import InsertImageModal from '../components/InsertImageModal';
+import { InsertNarrativeModal } from '../components/InsertNarrativeModal';
 import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
+import { useEpigraphEditor } from './useEpigraphEditor';
+import { joinEpigraph } from '../narrativeInsert';
+
+// ─── UndoStrip ───────────────────────────────────────────────────────────────
+
+interface UndoStripProps {
+  message: string;
+  onUndo: () => void;
+}
+
+export const UndoStrip: React.FC<UndoStripProps> = ({ message, onUndo }) => {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setVisible(false), 5000);
+    return () => clearTimeout(t);
+  }, []);
+  if (!visible) return null;
+  return (
+    <div
+      role="status"
+      className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-between gap-3 border-t border-black dark:border-white bg-white dark:bg-black text-black dark:text-white px-4 py-3"
+    >
+      <span className="text-[14px]">{message}</span>
+      <button
+        type="button"
+        onClick={() => {
+          setVisible(false);
+          onUndo();
+        }}
+        className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+      >
+        Undo
+      </button>
+    </div>
+  );
+};
+
+// ─── ChapterSheet ────────────────────────────────────────────────────────────
+
+function splitAttribution(value: string): { author: string; source: string } {
+  const idx = value.indexOf(', ');
+  if (idx === -1) return { author: value, source: '' };
+  return { author: value.slice(0, idx), source: value.slice(idx + 2) };
+}
+
+function joinAttribution(author: string, source: string): string {
+  return [author.trim(), source.trim()].filter((p) => p.length > 0).join(', ');
+}
+
+interface ChapterSheetProps {
+  chapterId: string;
+  focusGroup?: 'quote' | undefined;
+  onClose: () => void;
+  chapters: Chapter[];
+  parts: BookPart[];
+  onRename: (id: string, title: string) => void;
+  onAssignPart: (chapterId: string, partId: string | null) => void;
+  onAddPart: () => void;
+  onToggleToc: (id: string, include: boolean) => void;
+  onEpigraph: (id: string, value: string) => void;
+  onPolishTypography: (id: string) => void;
+  onSplitRequest: (chapter: Chapter) => void;
+  onMergeWithNext: (id: string) => void;
+  onMoveUp: (id: string) => void;
+  onMoveDown: (id: string) => void;
+  isFirst: boolean;
+  isLast: boolean;
+  onDelete: (id: string) => void;
+}
+
+export const ChapterSheet: React.FC<ChapterSheetProps> = ({
+  chapterId,
+  focusGroup,
+  onClose,
+  chapters,
+  parts,
+  onRename,
+  onAssignPart,
+  onAddPart,
+  onToggleToc,
+  onEpigraph,
+  onPolishTypography,
+  onSplitRequest,
+  onMergeWithNext,
+  onMoveUp,
+  onMoveDown,
+  isFirst,
+  isLast,
+  onDelete,
+}) => {
+  const index = chapters.findIndex((c) => c.id === chapterId);
+  const chapter = chapters[index];
+  const next = index >= 0 ? chapters[index + 1] : undefined;
+
+  const {
+    quote,
+    setQuote,
+    attribution,
+    setAttribution,
+    saveState,
+    flush: flushPendingEpigraph,
+    cancel: cancelPendingEpigraph,
+  } = useEpigraphEditor(chapterId, chapter?.epigraph ?? '', onEpigraph);
+
+  const split = splitAttribution(attribution);
+  const [author, setAuthor] = useState(split.author);
+  const [source, setSource] = useState(split.source);
+  const lastAttributionRef = useRef(attribution);
+  if (lastAttributionRef.current !== attribution) {
+    lastAttributionRef.current = attribution;
+    const s = splitAttribution(attribution);
+    setAuthor(s.author);
+    setSource(s.source);
+  }
+
+  const commitAttribution = (nextAuthor: string, nextSource: string) => {
+    setAttribution(joinAttribution(nextAuthor, nextSource));
+  };
+
+  const [removedUndo, setRemovedUndo] = useState<{ prior: string } | null>(null);
+
+  const quoteRef = useRef<HTMLTextAreaElement | null>(null);
+  const quoteGroupRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (focusGroup === 'quote') {
+      quoteGroupRef.current?.scrollIntoView?.({ block: 'start' });
+      quoteRef.current?.focus({ preventScroll: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const closeIfGone = useRef(onClose);
+  closeIfGone.current = onClose;
+  const flushRef = useRef(flushPendingEpigraph);
+  flushRef.current = flushPendingEpigraph;
+  useEffect(() => {
+    if (!chapter) {
+      flushRef.current();
+      closeIfGone.current();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapter]);
+
+  useEffect(() => {
+    return () => {
+      flushRef.current();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        flushPendingEpigraph();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [flushPendingEpigraph, onClose]);
+
+  if (!chapter) return null;
+
+  const handleDone = () => {
+    flushPendingEpigraph();
+    onClose();
+  };
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target === e.currentTarget) {
+      flushPendingEpigraph();
+      onClose();
+    }
+  };
+
+  const handleRemoveQuote = () => {
+    // Prior value is the hook's CURRENT text (typed-but-unsaved included),
+    // not the last saved chapter.epigraph — otherwise Undo would lose text
+    // typed inside the debounce window.
+    const prior = joinEpigraph(quote, attribution);
+    // Cancel the pending debounced save instead of flushing it: flushing
+    // would save the typed text first and the clear second (two history
+    // entries), and leaving the timer armed would re-save the typed text
+    // after the clear. The hook reseeds the fields to '' from the prop.
+    cancelPendingEpigraph();
+    onEpigraph(chapterId, '');
+    setRemovedUndo({ prior });
+  };
+
+  const handleUndoRemove = () => {
+    if (!removedUndo) return;
+    const live = chapters.find((c) => c.id === chapterId);
+    if (live && (live.epigraph ?? '') === '') {
+      onEpigraph(chapterId, removedUndo.prior);
+    }
+    setRemovedUndo(null);
+  };
+
+  const handleSplit = () => {
+    flushPendingEpigraph();
+    onSplitRequest(chapter);
+  };
+
+  const handleMerge = () => {
+    flushPendingEpigraph();
+    onMergeWithNext(chapterId);
+  };
+
+  const handleDeleteClick = () => {
+    if (window.confirm(`Delete chapter "${chapter.title}"? This cannot be undone.`)) {
+      flushPendingEpigraph();
+      onDelete(chapterId);
+    }
+  };
+
+  const quoteText = quote.trim();
+  const authorTyped = author.trim().length > 0 || source.trim().length > 0;
+
+  return (
+    <>
+      <div
+        role="presentation"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]"
+        onClick={handleBackdropClick}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Chapter ${index + 1}`}
+          className="w-full max-w-[560px] max-h-[85vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white overflow-y-auto"
+        >
+          <div className="p-4 border-b border-black dark:border-white flex items-center justify-between gap-2 sticky top-0 bg-white dark:bg-black">
+            <h2 className="text-[16px] font-bold">
+              {focusGroup === 'quote' ? `Opening quote — ${chapter.title}` : `Chapter ${index + 1} — ${chapter.title}`}
+            </h2>
+            <button type="button" onClick={handleDone} className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white">
+              Done
+            </button>
+          </div>
+
+          <div className="p-4 flex flex-col gap-3 border-b border-black dark:border-white">
+            <h3 className="text-[14px] font-bold">This chapter</h3>
+            <label className="flex flex-col gap-1 text-[13px]">
+              Title
+              <input
+                type="text"
+                value={chapter.title}
+                onChange={(e) => onRename(chapterId, e.target.value)}
+                className="h-9 px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-[13px]">
+              Part:
+              <select
+                value={chapter.partId ?? ''}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '__new__') {
+                    onAddPart();
+                    return;
+                  }
+                  onAssignPart(chapterId, v === '' ? null : v);
+                }}
+                className="h-8 px-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white"
+              >
+                <option value="">[No Part]</option>
+                {parts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Part {p.number}: {p.title.trim() || 'Untitled'}
+                  </option>
+                ))}
+                <option value="__new__">+ New part…</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-[13px]">
+              <input
+                type="checkbox"
+                checked={chapter.includeInToc !== false}
+                onChange={(e) => onToggleToc(chapterId, e.target.checked)}
+                className="h-4 w-4 border border-black dark:border-white"
+              />
+              Show in table of contents
+            </label>
+          </div>
+
+          <div ref={quoteGroupRef} className="p-4 flex flex-col gap-2 border-b border-black dark:border-white">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[14px] font-bold">Opening quote</h3>
+              {saveState === 'saving' && <span className="text-[12px] opacity-60">Saving…</span>}
+              {saveState === 'saved' && <span className="text-[12px] text-green-600" role="status">Saved ✓</span>}
+            </div>
+            <p className="text-[12px] opacity-60">
+              Optional. Prints at the top of the chapter, above the first line.
+            </p>
+            <textarea
+              ref={quoteRef}
+              value={quote}
+              onChange={(e) => setQuote(e.target.value)}
+              onBlur={() => flushPendingEpigraph()}
+              placeholder="Type or paste the quotation."
+              className="min-h-[72px] w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white p-2 text-[14px] resize-y"
+            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={author}
+                onChange={(e) => {
+                  setAuthor(e.target.value);
+                  commitAttribution(e.target.value, source);
+                }}
+                onBlur={() => flushPendingEpigraph()}
+                placeholder="e.g. Hemingway"
+                className="w-1/2 h-9 px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white"
+              />
+              <input
+                type="text"
+                value={source}
+                onChange={(e) => {
+                  setSource(e.target.value);
+                  commitAttribution(author, e.target.value);
+                }}
+                onBlur={() => flushPendingEpigraph()}
+                placeholder="e.g. A Moveable Feast"
+                className="w-1/2 h-9 px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white"
+              />
+            </div>
+            <div className="border border-dashed border-black dark:border-white p-2 flex flex-col gap-1">
+              <span className="text-[12px] font-bold">Preview — this is what prints</span>
+              {quoteText ? (
+                <p className="text-[14px] italic">{joinEpigraph(quote, attribution)}</p>
+              ) : (
+                <p className="text-[13px] opacity-60">
+                  {authorTyped
+                    ? 'Nothing to quote yet. Add text, or remove the quote below.'
+                    : ''}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleRemoveQuote}
+              className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            >
+              Remove quote
+            </button>
+          </div>
+
+          <div className="p-4 flex flex-col gap-3 border-b border-black dark:border-white">
+            <h3 className="text-[14px] font-bold">Text tools</h3>
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  void hapticAction();
+                  onPolishTypography(chapterId);
+                }}
+                className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              >
+                Tidy text
+              </button>
+              <p className="text-[12px] opacity-60">
+                Fixes straight quotes, dashes, and double spaces in this chapter.
+              </p>
+            </div>
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={handleSplit}
+                className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              >
+                Split chapter…
+              </button>
+              <p className="text-[12px] opacity-60">Opens the chapter so you can pick the spot.</p>
+            </div>
+          </div>
+
+          <div className="p-4 flex flex-col gap-2">
+            <h3 className="text-[14px] font-bold">Order and removal</h3>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={isFirst}
+                onClick={() => onMoveUp(chapterId)}
+                className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              >
+                Move up
+              </button>
+              <button
+                type="button"
+                disabled={isLast}
+                onClick={() => onMoveDown(chapterId)}
+                className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              >
+                Move down
+              </button>
+            </div>
+            {next && (
+              <button
+                type="button"
+                onClick={handleMerge}
+                className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              >
+                Merge into next chapter ({next.title})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleDeleteClick}
+              className="self-start h-8 px-3 text-[13px] font-bold border border-red-600 text-red-600 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            >
+              Delete chapter
+            </button>
+          </div>
+        </div>
+      </div>
+      {removedUndo && (
+        <UndoStrip message="Opening quote removed — Undo" onUndo={handleUndoRemove} />
+      )}
+    </>
+  );
+};
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
@@ -34,123 +455,25 @@ function swapChapters(chapters: Chapter[], i: number, j: number): Chapter[] {
 
 // ─── Split Modal ─────────────────────────────────────────────────────────────
 
-interface SplitModalProps {
-  chapter: Chapter;
-  onClose: () => void;
-  onSplit: (chapterId: string, offset: number, newTitle: string) => void;
-}
-
-const SplitModal: React.FC<SplitModalProps> = ({ chapter, onClose, onSplit }) => {
-  const [offset, setOffset] = useState<number>(0);
-  const [newTitle, setNewTitle] = useState('');
-
-  const handleTextClick = useCallback(
-    (e: React.MouseEvent<HTMLTextAreaElement>) => {
-      const target = e.target as HTMLTextAreaElement;
-      setOffset(target.selectionStart ?? 0);
-    },
-    []
-  );
-
-  const wordsBefore = wordCount(chapter.content.slice(0, offset));
-
-  const handleConfirm = () => {
-    if (offset <= 0 || offset >= chapter.content.length) {
-      alert('Please click inside the text to choose a split point.');
-      return;
-    }
-    void hapticAction();
-    onSplit(chapter.id, offset, newTitle.trim() || 'New Chapter');
-    onClose();
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]">
-      <div className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white">
-        <div className="p-4 border-b border-black dark:border-white flex flex-col gap-3">
-          <div className="flex items-start justify-between gap-3">
-            <h3 className="text-[16px] font-bold text-black dark:text-white">Split chapter</h3>
-            <button
-              onClick={onClose}
-              className="shrink-0 w-10 h-10 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[18px] font-bold leading-none hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-              aria-label="Close"
-            >
-              &times;
-            </button>
-          </div>
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Title: {chapter.title}</p>
-        </div>
-
-        <div className="p-4 flex flex-col gap-3 overflow-hidden flex-1">
-          <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-            Click in the text below to choose where to split. The split will occur at the selected
-            position.
-          </p>
-          <textarea
-            className="flex-1 w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[15px] font-mono resize-none overflow-y-auto focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-            value={chapter.content}
-            readOnly
-            onClick={handleTextClick}
-            style={{ minHeight: '200px' }}
-          />
-          <div className="flex flex-col gap-1">
-            <p className="text-[15px] text-black dark:text-white">
-              Split word: <span className="font-bold">{wordsBefore.toLocaleString()}</span>
-            </p>
-            <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Character: {offset}</p>
-          </div>
-          <div className="flex flex-col gap-2">
-            <label className="text-[15px] font-bold text-black dark:text-white" htmlFor="split-title">
-              Title for new chapter
-            </label>
-            <input
-              id="split-title"
-              type="text"
-              className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[15px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-              placeholder="New Chapter"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="p-4 border-t border-black dark:border-white flex flex-col gap-2">
-          <button
-            onClick={handleConfirm}
-            className="w-full border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-3 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            Split at word {wordsBefore.toLocaleString()}
-          </button>
-          <button
-            onClick={onClose}
-            className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// ─── Chapter Row ─────────────────────────────────────────────────────────────
 
 interface ChapterRowProps {
   chapter: Chapter;
   index: number;
   isFirst: boolean;
   isLast: boolean;
-  onMoveUp: (id: string) => void;
-  onMoveDown: (id: string) => void;
   onToggleToc: (id: string, include: boolean) => void;
   onRename: (id: string, title: string) => void;
+  onEpigraph: (id: string, value: string) => void;
   onDelete: (id: string) => void;
   onMergeWithNext: (id: string) => void;
   onAddBreakAfter: (id: string) => void;
   onPolishTypography: (id: string) => void;
-  onSplitRequest: (chapter: Chapter) => void;
   onInsertImageRequest: (chapter: Chapter) => void;
+  onInsertNarrativeRequest: (chapter: Chapter) => void;
   onEditImageRequest: (chapter: Chapter, index: number, token: InlineImageToken) => void;
+  onEditChapter: (chapter: Chapter) => void;
+  onOpenQuote: (chapter: Chapter) => void;
+  onOpenEditor: (chapter: Chapter) => void;
   parts: BookPart[];
   onAssignPart: (chapterId: string, partId: string | null) => void;
   effectivePart: BookPart | null;
@@ -198,7 +521,10 @@ const ChapterImageThumbnails: React.FC<ChapterImageThumbnailsProps> = ({ tokens,
               type="button"
               key={token.imageId}
               aria-label={`Edit image: ${token.altText}`}
-              onClick={() => onEditImage?.(i, token)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditImage?.(i, token);
+              }}
               className="p-0 bg-transparent border-0 cursor-pointer"
             >
               <img
@@ -214,7 +540,10 @@ const ChapterImageThumbnails: React.FC<ChapterImageThumbnailsProps> = ({ tokens,
             type="button"
             key={token.imageId}
             aria-label={`Edit image: ${token.altText}`}
-            onClick={() => onEditImage?.(i, token)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditImage?.(i, token);
+            }}
             className="p-0 bg-transparent border-0 cursor-pointer"
           >
             <div
@@ -230,21 +559,23 @@ const ChapterImageThumbnails: React.FC<ChapterImageThumbnailsProps> = ({ tokens,
   );
 };
 
-const ChapterRow: React.FC<ChapterRowProps> = ({
+// Exported for tests: the row is the unit that owns the debounced epigraph save.
+export const ChapterRow: React.FC<ChapterRowProps> = ({
   chapter,
   index,
   isFirst,
   isLast,
-  onMoveUp,
-  onMoveDown,
   onToggleToc,
   onRename,
+  onEpigraph,
   onDelete,
   onMergeWithNext,
   onAddBreakAfter,
   onPolishTypography,
-  onSplitRequest,
-  onInsertImageRequest, onEditImageRequest,
+  onInsertImageRequest, onInsertNarrativeRequest, onEditImageRequest,
+  onEditChapter,
+  onOpenQuote,
+  onOpenEditor,
   parts,
   onAssignPart,
   effectivePart,
@@ -253,6 +584,13 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
   const imageTokens = extractInlineImageTokens(chapter.content);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(chapter.title);
+
+  // ── Opening quote (epigraph) ───────────────────────────────────────────────
+  // Debounce + reseed live in useEpigraphEditor; rendered output identical.
+  const { quote, setQuote, attribution, setAttribution, saveState, flush: flushPendingEpigraph } =
+    useEpigraphEditor(chapter.id, chapter.epigraph, onEpigraph);
+  const epigraphSaved = saveState === 'saved';
+  const savedEpigraphText = (chapter.epigraph ?? '').trim();
 
   const commitRename = () => {
     const trimmed = editTitle.trim();
@@ -272,162 +610,85 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
     }
   };
 
-  const handleDeleteClick = () => {
-    if (window.confirm(`Delete chapter "${chapter.title}"? This cannot be undone.`)) {
-      onDelete(chapter.id);
-    }
-  };
-
   const wc = wordCount(chapter.content);
-  const readingMinutes = Math.max(1, Math.ceil(wc / 250));
+  const readingMinutes = Math.ceil(wc / 200);
+  const chapterNumber = String(index + 1).padStart(2, '0');
 
   return (
     <div
       data-testid={`chapter-row-${chapter.id}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => {
+        if (!editing) onOpenEditor(chapter);
+      }}
+      onKeyDown={(e) => {
+        if (!editing && (e.key === 'Enter' || e.key === ' ')) onOpenEditor(chapter);
+      }}
       className={
         'border border-black dark:border-white bg-white dark:bg-black p-3 flex flex-col gap-2 text-black dark:text-white transition-none' +
         (highlighted ? ' border-2 bg-black text-white dark:bg-white dark:text-black' : '') +
         (effectivePart ? ' ml-4' : '')
       }
     >
-      {/* Header row: index · title / inline edit · reorder */}
+      {/* Header row: number chip · title */}
       <div className="flex items-center gap-2 min-w-0">
-        <span className="text-[12px] font-mono font-bold text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-          #{index + 1}
+        <span
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenEditor(chapter);
+          }}
+          className="shrink-0 font-mono font-bold text-[13px] px-2 py-1 border border-black dark:border-white cursor-pointer"
+        >
+          {chapterNumber}
         </span>
         {editing ? (
           <input
             autoFocus
             type="text"
+            aria-label="Chapter title"
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
             onBlur={commitRename}
             onKeyDown={handleKeyDown}
-            className="truncate text-[15px] font-bold text-left flex-1 min-w-0 h-8 px-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            onClick={(e) => e.stopPropagation()}
+            className="text-[15px] font-bold text-left flex-1 min-w-0 h-8 px-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           />
         ) : (
           <button
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               setEditTitle(chapter.title);
               setEditing(true);
             }}
-            className="truncate text-[15px] font-bold text-left flex-1 min-w-0 text-black dark:text-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="whitespace-normal break-words text-[15px] font-bold text-left flex-1 min-w-0 text-black dark:text-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             title="Click to rename"
           >
             {chapter.title}
           </button>
         )}
-        <div className="flex items-center border border-black dark:border-white shrink-0">
-          <button
-            disabled={isFirst}
-            onClick={() => { void hapticTap(); onMoveUp(chapter.id); }}
-            className="w-8 h-8 flex items-center justify-center font-bold border-r border-black dark:border-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-            title="Move up"
-            aria-label={`Move ${chapter.title} up`}
-          >
-            ↑
-          </button>
-          <button
-            disabled={isLast}
-            onClick={() => { void hapticTap(); onMoveDown(chapter.id); }}
-            className="w-8 h-8 flex items-center justify-center font-bold hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-            title="Move down"
-            aria-label={`Move ${chapter.title} down`}
-          >
-            ↓
-          </button>
-        </div>
       </div>
 
-      {/* Metadata & action strip */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {/* Meta line */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-[12px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] font-mono">
-          {wc.toLocaleString()} words · {readingMinutes} min
+          {wc.toLocaleString()} words{wc > 0 ? ` · ${readingMinutes} min read` : ''}
         </span>
-
-        <label className="flex items-center gap-1.5 text-[12px] text-black dark:text-white">
-          <input
-            type="checkbox"
-            checked={chapter.includeInToc !== false}
-            onChange={(e) => onToggleToc(chapter.id, e.target.checked)}
-            className="h-4 w-4 rounded-none border border-black dark:border-white accent-black dark:accent-white"
-          />
-          <span>Include in table of contents</span>
-        </label>
-        <label className="flex items-center gap-1.5 text-[12px] text-black dark:text-white">
-          <span className="font-mono">Part:</span>
-          <select
-            value={chapter.partId ?? ''}
-            onChange={(e) => onAssignPart(chapter.id, e.target.value === '' ? null : e.target.value)}
-            aria-label={`Part for ${chapter.title}`}
-            className="h-7 px-1 text-[12px] font-bold border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            <option value="">[No Part]</option>
-            {parts.map((p) => (
-              <option key={p.id} value={p.id}>
-                Part {p.number}: {p.title.trim() || 'Untitled'}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="flex flex-wrap items-center gap-1">
-          {effectivePart && (
-            <div className="text-[12px] font-bold text-black dark:text-white px-2 py-1 border border-black dark:border-white bg-[rgba(0,0,0,0.05)] dark:bg-[rgba(255,255,255,0.05)]">
-              Part {effectivePart.number}
-            </div>
-          )}
-          <button
-            onClick={() => { void hapticAction(); onPolishTypography(chapter.id); }}
-            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-            title="Polish chapter typography"
-          >
-            Polish
-          </button>
-          <button
-            onClick={() => onSplitRequest(chapter)}
-            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            Split
-          </button>
-          <button
-            onClick={() => onInsertImageRequest(chapter)}
-            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            [+ IMAGE]
-          </button>
-          <button
-            onClick={handleDeleteClick}
-            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            Delete
-          </button>
-          <button
-            onClick={() => {
-              setEditTitle(chapter.title);
-              setEditing(true);
-            }}
-            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            Rename
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <button
-            disabled={isLast}
-            onClick={() => onMergeWithNext(chapter.id)}
-            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-            title="Merge with next chapter"
-          >
-            Merge next
-          </button>
-          <button
-            onClick={() => onAddBreakAfter(chapter.id)}
-            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-            title="Add break after"
-          >
-            Add break
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleToc(chapter.id, chapter.includeInToc === false);
+          }}
+          className="text-[12px] font-bold px-2 py-0.5 border border-black dark:border-white"
+        >
+          {chapter.includeInToc !== false ? 'In contents ✓' : 'Not in contents'}
+        </button>
+        {effectivePart && (
+          <span className="text-[12px] font-bold text-black dark:text-white px-2 py-0.5 border border-black dark:border-white bg-[rgba(0,0,0,0.05)] dark:bg-[rgba(255,255,255,0.05)]">
+            Part {effectivePart.number}
+          </span>
+        )}
         {imageTokens.length > 0 && (
           <ChapterImageThumbnails
             tokens={imageTokens}
@@ -435,6 +696,53 @@ const ChapterRow: React.FC<ChapterRowProps> = ({
           />
         )}
       </div>
+
+      {/* Quote line */}
+      <div className="flex items-start gap-2">
+        {savedEpigraphText ? (
+          <div className="flex-1 min-w-0">
+            <p className="text-[13px] italic">{quote}</p>
+            {attribution.trim() && <p className="text-[12px] opacity-60">— {attribution}</p>}
+          </div>
+        ) : (
+          <span className="flex-1 text-[13px] opacity-60">No opening quote</span>
+        )}
+        {savedEpigraphText ? (
+          <button
+            type="button"
+            aria-label="Edit opening quote"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenQuote(chapter);
+            }}
+            className="shrink-0 text-[13px] hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            ✎
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenQuote(chapter);
+            }}
+            className="shrink-0 text-[13px] font-bold hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            + Add
+          </button>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onEditChapter(chapter);
+        }}
+        className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+      >
+        Edit chapter…
+      </button>
     </div>
   );
 };
@@ -691,14 +999,19 @@ const DeletePartModal: React.FC<DeletePartModalProps> = ({
 
 // ─── ChaptersPanel ───────────────────────────────────────────────────────────
 
-const ChaptersPanel: React.FC = () => {
+const ChaptersPanel: React.FC<{ onEnterSplitMode?: (chapterId: string) => void }> = ({
+  onEnterSplitMode,
+}) => {
   const state = useAppState();
   const dispatch = useAppDispatch();
-  const [splitTarget, setSplitTarget] = useState<Chapter | null>(null);
   const [polishTarget, setPolishTarget] = useState<Chapter | null>(null);
   const [imageTarget, setImageTarget] = useState<Chapter | null>(null);
+  const [narrativeTarget, setNarrativeTarget] = useState<Chapter | null>(null);
   const [editTarget, setEditTarget] = useState<{ chapter: Chapter; index: number; token: InlineImageToken } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BookPart | null>(null);
+  const [sheetChapterId, setSheetChapterId] = useState<string | null>(null);
+  const [sheetFocusGroup, setSheetFocusGroup] = useState<'quote' | undefined>(undefined);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [lastAction, setLastAction] = useState<{
     description: string;
     snapshot: Chapter[];
@@ -714,6 +1027,12 @@ const ChaptersPanel: React.FC = () => {
   }, []);
 
   const chapters: Chapter[] = [...(state.chapters ?? [])].sort((a, b) => a.order - b.order);
+  const chaptersRef = useRef(chapters);
+  // Written in a layout effect so the ref only ever holds committed state —
+  // a render-time write could leave it pointing at a discarded render's list.
+  React.useLayoutEffect(() => {
+    chaptersRef.current = chapters;
+  }, [chapters]);
   const parts: BookPart[] = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
   const sequence = readingSequence(state);
 
@@ -875,6 +1194,35 @@ const ChaptersPanel: React.FC = () => {
     [chapters, dispatch]
   );
 
+  const handleInsertNarrative = useCallback(
+    (chapter: Chapter, snippet: string) => {
+      const live = chapters.find((c) => c.id === chapter.id);
+      if (!live) {
+        setNarrativeTarget(null);
+        return;
+      }
+      const newContent = live.content.replace(/\s+$/, '') + snippet;
+      const updated = chapters.map((c) => (c.id === live.id ? { ...c, content: newContent } : c));
+      dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, content: newContent } });
+      dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
+      setNarrativeTarget(null);
+    },
+    [chapters, dispatch]
+  );
+
+  const handleEpigraph = useCallback(
+    (id: string, value: string) => {
+      const current = chaptersRef.current;
+      const live = current.find((c) => c.id === id);
+      if (!live) return;
+      if ((live.epigraph ?? '') === value) return;
+      const updated = current.map((c) => (c.id === live.id ? { ...c, epigraph: value } : c));
+      dispatch({ type: 'UPDATE_CHAPTER', payload: { id: live.id, epigraph: value } });
+      dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
+    },
+    [dispatch]
+  );
+
   const handleEditImage = useCallback(
     (chapter: Chapter, index: number, token: InlineImageToken) => {
       setEditTarget({ chapter, index, token });
@@ -986,41 +1334,68 @@ const ChaptersPanel: React.FC = () => {
     setPolishTarget(null);
   }, [polishTarget, dispatch]);
 
-  const handleSplit = useCallback(
-    (chapterId: string, offset: number, newTitle: string) => {
-      const chapter = chapters.find((c) => c.id === chapterId);
-      if (!chapter) return;
-      captureAction(`Split "${chapter.title}"`);
-      const beforeContent = chapter.content.slice(0, offset).trimEnd();
-      const afterContent = chapter.content.slice(offset).trimStart();
+  const handleOpenEditor = useCallback(() => {
+    dispatch({ type: 'SET_ACTIVE_PANEL', payload: { panel: 'manuscript' } });
+  }, [dispatch]);
 
-      dispatch({
-        type: 'UPDATE_CHAPTER',
-        payload: { id: chapter.id, content: beforeContent },
-      });
+  const handleOpenQuote = useCallback((chapter: Chapter) => {
+    setSheetFocusGroup('quote');
+    setSheetChapterId(chapter.id);
+  }, []);
 
+  const handleOpenSheet = useCallback((chapter: Chapter) => {
+    setSheetFocusGroup(undefined);
+    setSheetChapterId(chapter.id);
+  }, []);
+
+  const totalWords = chapters.reduce((sum, c) => sum + wordCount(c.content), 0);
+
+  const handleNewChapterAtBottom = useCallback(() => {
+    if (chapters.length === 0) {
       const newChapter: Chapter = {
         id: crypto.randomUUID(),
-        title: newTitle,
-        content: afterContent,
-        order: chapter.order + 0.5,
+        title: 'New Chapter',
+        content: '',
+        order: 0,
       };
       dispatch({ type: 'ADD_CHAPTER', payload: newChapter });
-    },
-    [chapters, dispatch, captureAction]
-  );
+      return;
+    }
+    const last = chapters[chapters.length - 1];
+    if (!last) return;
+    handleAddBreakAfter(last.id);
+  }, [chapters, dispatch, handleAddBreakAfter]);
 
   return (
     <div className="flex flex-col h-full w-full max-w-[480px] mx-auto p-4 gap-4 bg-white dark:bg-black text-black dark:text-white">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[22px] font-black tracking-tight leading-none uppercase text-black dark:text-white">Chapters</h2>
-          <button
-            onClick={handleAddPart}
-            className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            [+ ADD PART]
-          </button>
+          <h2 className="text-[18px] font-bold text-black dark:text-white">Chapters</h2>
+          <div className="flex items-center gap-2 relative">
+            <span className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+              {chapters.length} chapter{chapters.length === 1 ? '' : 's'} · {totalWords.toLocaleString()} words
+            </span>
+            <button
+              type="button"
+              aria-label="Chapters help"
+              onClick={() => setHelpOpen((v) => !v)}
+              className="h-6 w-6 flex items-center justify-center text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            >
+              ?
+            </button>
+            {helpOpen && (
+              <div
+                role="dialog"
+                aria-label="Chapters help"
+                className="absolute right-0 top-full mt-1 z-40 w-[260px] border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white p-3 text-[13px]"
+              >
+                <p>
+                  Chapters are auto-detected from your manuscript. Rename, reorder, merge, split, or delete
+                  any of them.
+                </p>
+              </div>
+            )}
+          </div>
           {lastAction !== null && (
             <button
               onClick={handleUndoAction}
@@ -1030,16 +1405,11 @@ const ChaptersPanel: React.FC = () => {
             </button>
           )}
         </div>
-        <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-          Chapters are auto-detected from your manuscript. Rename, reorder, merge, split, or delete
-          any of them.
-        </p>
-        <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Chapters: {chapters.length}</p>
       </div>
 
       {chapters.length === 0 && parts.length === 0 ? (
         <div className="flex-1 flex items-center justify-center border border-black dark:border-white bg-white dark:bg-black p-4 text-[14px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] text-center">
-          No chapters yet. Paste or upload your manuscript in the Text Editor tab.
+          No chapters yet. Paste or upload your manuscript in the Write tab.
         </div>
       ) : (
         <div className="flex flex-col gap-2 overflow-y-auto flex-1">
@@ -1068,17 +1438,19 @@ const ChaptersPanel: React.FC = () => {
                   isLast={chapters.findIndex((c) => c.id === item.chapter.id) === chapters.length - 1}
                   parts={parts}
                   onAssignPart={handleAssignPart}
-                  onMoveUp={handleMoveUp}
-                  onMoveDown={handleMoveDown}
                   onToggleToc={handleToggleToc}
                   onRename={handleRename}
+                  onEpigraph={handleEpigraph}
                   onDelete={handleDelete}
                   onMergeWithNext={handleMergeWithNext}
                   onAddBreakAfter={handleAddBreakAfter}
                   onPolishTypography={handlePolishTypography}
-                  onSplitRequest={setSplitTarget}
                   onInsertImageRequest={setImageTarget}
+                  onInsertNarrativeRequest={setNarrativeTarget}
                   onEditImageRequest={handleEditImage}
+                  onEditChapter={handleOpenSheet}
+                  onOpenQuote={handleOpenQuote}
+                  onOpenEditor={handleOpenEditor}
                   effectivePart={item.effectivePart ?? null}
                   highlighted={item.chapter.id === highlightedId}
                 />
@@ -1087,11 +1459,41 @@ const ChaptersPanel: React.FC = () => {
         </div>
       )}
 
-      {splitTarget !== null && (
-        <SplitModal
-          chapter={splitTarget}
-          onClose={() => setSplitTarget(null)}
-          onSplit={handleSplit}
+      <button
+        type="button"
+        onClick={handleNewChapterAtBottom}
+        className="h-9 px-3 text-[13px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+      >
+        + New chapter
+      </button>
+
+      {sheetChapterId !== null && (
+        <ChapterSheet
+          chapterId={sheetChapterId}
+          focusGroup={sheetFocusGroup}
+          chapters={chapters}
+          parts={parts}
+          onClose={() => {
+            setSheetChapterId(null);
+            setSheetFocusGroup(undefined);
+          }}
+          onRename={handleRename}
+          onAssignPart={handleAssignPart}
+          onAddPart={handleAddPart}
+          onToggleToc={handleToggleToc}
+          onEpigraph={handleEpigraph}
+          onPolishTypography={handlePolishTypography}
+          onSplitRequest={(chapter) => {
+            // Step 8/9: the sheet's Split chapter… enters split mode in the
+            // editor (App owns splitMode state).
+            if (onEnterSplitMode) onEnterSplitMode(chapter.id);
+          }}
+          onMergeWithNext={handleMergeWithNext}
+          onMoveUp={handleMoveUp}
+          onMoveDown={handleMoveDown}
+          isFirst={chapters.findIndex((c) => c.id === sheetChapterId) === 0}
+          isLast={chapters.findIndex((c) => c.id === sheetChapterId) === chapters.length - 1}
+          onDelete={handleDelete}
         />
       )}
 
@@ -1100,6 +1502,13 @@ const ChaptersPanel: React.FC = () => {
           chapterTitle={imageTarget.title}
           onClose={() => setImageTarget(null)}
           onInsert={(token) => handleInsertImage(imageTarget, token)}
+        />
+      )}
+      {narrativeTarget !== null && (
+        <InsertNarrativeModal
+          chapterTitle={narrativeTarget.title}
+          onClose={() => setNarrativeTarget(null)}
+          onInsert={(snippet) => handleInsertNarrative(narrativeTarget, snippet)}
         />
       )}
       {editTarget !== null && (

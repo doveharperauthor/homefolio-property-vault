@@ -9,7 +9,12 @@ import type { AppState, ThemeSettings } from '../dovepress/types';
 
 const STORAGE_KEY = 'dovepress-state';
 const LOCK_MESSAGE =
-  "Select 'Custom Theme' to customize fonts, line spacing, margins, and ornaments.";
+  "Select 'Custom Theme' to customize fonts, line spacing, margins, ornaments, and heading images.";
+
+// 26 preset cards make this panel slow in jsdom (3–4s per test alone, more
+// under parallel load). Assertions unchanged; this only raises the harness
+// wall-clock limit for this file, same as layoutHierarchy.
+vi.setConfig({ testTimeout: 30_000 });
 
 class ResizeObserverStub {
   observe() {}
@@ -129,8 +134,8 @@ describe('ThemesPanel scene-break image (r18 item 3)', () => {
     await enterCustomMode();
     const ornamentInput = screen.getByDisplayValue(/^(❦|⁂|★★★|◆◆◆|—|\* \* \*)$/) as HTMLInputElement;
     const ornamentBefore = ornamentInput.value;
-    fireEvent.click(screen.getByRole('button', { name: 'Image' }));
-    expect(screen.getByRole('button', { name: 'Image' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'CUSTOM IMAGE' }));
+    expect(screen.getByRole('button', { name: 'CUSTOM IMAGE' }).getAttribute('aria-pressed')).toBe('true');
     pickSceneBreakFile('sb.png');
     await waitFor(() => expect(document.querySelector('figure img')).toBeTruthy());
     const all = await listAllImageMetadata();
@@ -145,7 +150,7 @@ describe('ThemesPanel scene-break image (r18 item 3)', () => {
       expect(theme.sceneBreakOrnament).toBe(ornamentBefore);
     });
     // Ornament untouched: switch back to Text and the input shows the same glyph.
-    fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'TEXT GLYPH' }));
     await waitFor(() => expect(screen.getByDisplayValue(ornamentBefore)).toBeTruthy());
   });
 
@@ -155,8 +160,8 @@ describe('ThemesPanel scene-break image (r18 item 3)', () => {
     // Capture the persisted theme first: the toggle is picker UI state only,
     // so the stored theme must be identical after clicking it with no file.
     const before = await waitFor(() => savedActiveTheme());
-    fireEvent.click(screen.getByRole('button', { name: 'Image' }));
-    expect(screen.getByRole('button', { name: 'Image' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'CUSTOM IMAGE' }));
+    expect(screen.getByRole('button', { name: 'CUSTOM IMAGE' }).getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelector('figure img')).toBeNull();
     expect(await listAllImageMetadata()).toHaveLength(0);
     const after = await savedActiveTheme();
@@ -168,14 +173,14 @@ describe('ThemesPanel scene-break image (r18 item 3)', () => {
   it('preset theme: image controls are not rendered, lock message shown', async () => {
     renderPanel();
     await screen.findByText(LOCK_MESSAGE);
-    expect(screen.queryByRole('button', { name: 'Image' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'CUSTOM IMAGE' })).toBeNull();
     expect(screen.queryByLabelText('Scene-break image file')).toBeNull();
   });
 
   it('replace deletes old record when unreferenced', async () => {
     renderPanel();
     await enterCustomMode();
-    fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+    fireEvent.click(screen.getByRole('button', { name: 'CUSTOM IMAGE' }));
     pickSceneBreakFile('sb-a.png');
     await waitFor(() => expect(document.querySelector('figure img')).toBeTruthy());
     const first = await listAllImageMetadata();
@@ -193,14 +198,39 @@ describe('ThemesPanel scene-break image (r18 item 3)', () => {
   it('switch to text clears id and deletes record', async () => {
     renderPanel();
     await enterCustomMode();
-    fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+    fireEvent.click(screen.getByRole('button', { name: 'CUSTOM IMAGE' }));
     pickSceneBreakFile('sb.png');
     await waitFor(() => expect(document.querySelector('figure img')).toBeTruthy());
     expect(await listAllImageMetadata()).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'TEXT GLYPH' }));
     await waitFor(async () => {
       expect(await listAllImageMetadata()).toHaveLength(0);
     });
     expect(document.querySelector('figure img')).toBeNull();
+  });
+});
+describe('ThemesPanel preset lock on drawer controls (Opus 12)', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.clear();
+  });
+
+  it('does not render the custom-only drawer (subheads, heading image) when a preset is active', () => {
+    renderPanel();
+    expect(screen.queryByText('// 03 · SUBHEADS')).toBeNull();
+    expect(screen.queryByText('// 04 · HEADING IMAGE')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'CHOOSE HEADING IMAGE (BANNER / SPOT ART)' })).toBeNull();
+  });
+
+  it('shows the custom-only drawer controls and the justify switch when a custom theme is active', async () => {
+    renderPanel();
+    await enterCustomMode();
+    fireEvent.click(screen.getByRole('button', { name: /Advanced Print & Geometry · Heading Image/ }));
+    await waitFor(() => {
+      expect(screen.queryByText('// 03 · SUBHEADS')).not.toBeNull();
+    });
+    expect(screen.queryByText('// 04 · HEADING IMAGE')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'CHOOSE HEADING IMAGE (BANNER / SPOT ART)' })).not.toBeNull();
+    expect(screen.queryByText('JUSTIFY TEXT')).not.toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { Toaster } from 'sonner'
 import { AppProvider, useAppState, useAppDispatch } from './store'
 import { formatRelativeTime, useHistory } from './historyStore'
 import type { ActivePanel } from './types'
+import type { SplitMode } from './splitMode'
 import { activeSeries } from './frontMatter'
 import DoveErrorBoundary from './components/DoveErrorBoundary'
 import { logger } from './logger'
@@ -20,12 +21,10 @@ const PreviewPanel = React.lazy(() => import('./panels/PreviewPanel'))
 const OutputPanel = React.lazy(() => import('./panels/OutputPanel'))
 
 const NAV_TABS: { label: string; panel: ActivePanel }[] = [
-  { label: 'Text Editor', panel: 'manuscript' },
+  { label: 'Write', panel: 'manuscript' },
   { label: 'Chapters', panel: 'chapters' },
-  { label: 'Themes', panel: 'themes' },
-  { label: 'Cover', panel: 'cover' },
-  { label: 'Preview', panel: 'preview' },
-  { label: 'Export', panel: 'export' },
+  { label: 'Design', panel: 'themes' },
+  { label: 'Read', panel: 'preview' },
 ]
 
 function PanelFallback(): React.ReactElement {
@@ -49,8 +48,8 @@ function SaveIndicator(): React.ReactElement {
       minute: '2-digit',
     })
     return (
-      <span className="shrink-0 text-xs text-[rgba(255,255,255,0.6)] dark:text-[rgba(255,255,255,0.6)] text-[rgba(0,0,0,0.6)]">
-        Saved {time}
+      <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+        Saved ✓ {time}
       </span>
     )
   }
@@ -67,10 +66,10 @@ export function AppContent(): React.ReactElement {
   const redoTop = future[future.length - 1]
   const undoText = undoTop
     ? `Undo: ${undoTop.label} · ${formatRelativeTime(undoTop.timestamp)}`
-    : 'Undo'
+    : 'Undo — Nothing to undo yet'
   const redoText = redoTop
     ? `Redo: ${redoTop.label} · ${formatRelativeTime(redoTop.timestamp)}`
-    : 'Redo'
+    : 'Redo — Nothing to redo yet'
 
   // Global undo/redo shortcuts. Inside fields the browser's native text undo
   // owns the keystroke — global undo must not double-fire there.
@@ -101,26 +100,42 @@ export function AppContent(): React.ReactElement {
     [dispatch],
   )
 
-  const [previewPosition, setPreviewPosition] = useState<{ title: string; percent: number } | null>(null)
-
-  const handlePreviewPosition = useCallback((title: string, percent: number) => {
-    setPreviewPosition((prev) =>
-      prev && prev.title === title && prev.percent === percent ? prev : { title, percent },
-    )
-  }, [])
-
   const activePanel = state.activePanel
   const series = activeSeries(state)
-  const book = state.books.find((b) => b.id === state.activeBookId)
 
-  // Persistent status rail figures (same word-count rule as the panels)
-  const chapterCount = state.chapters.length
-  const totalWords = state.chapters.reduce((sum, chapter) => {
-    const text = chapter.content.trim()
-    return sum + (text ? text.split(/\s+/).length : 0)
-  }, 0)
-  const activeThemeName =
-    state.themes.find((t) => t.id === state.activeThemeId)?.name ?? 'Unknown'
+  // Split mode (Step 8): App component state, never in the store, never in
+  // history. The lock is derived only from splitMode != null. Leaving Write
+  // clears it; entering from the sheet sets it in the same tick as the
+  // panel switch, so only a move AWAY from Write clears.
+  const [splitMode, setSplitMode] = useState<SplitMode | null>(null)
+  useEffect(() => {
+    if (activePanel !== 'manuscript') setSplitMode(null)
+  }, [activePanel])
+
+  const handleEnterSplitMode = useCallback(
+    (chapterId: string) => {
+      const chapter = state.chapters.find((c) => c.id === chapterId);
+      if (!chapter) return;
+      const title = chapter.title.trim();
+      let occurrence = 0;
+      for (const c of state.chapters) {
+        if (c.id === chapterId) break;
+        if ((c.title.trim() ?? '') === title) occurrence++;
+      }
+      setSplitMode({
+        chapterId,
+        title,
+        occurrence,
+        origin: 'sheet',
+        snapshot: state.rawText,
+        point: null,
+      });
+      dispatch({ type: 'SET_ACTIVE_PANEL', payload: { panel: 'manuscript' } })
+    },
+    [state.chapters, state.rawText, dispatch],
+  )
+  const book = state.books.find((b) => b.id === state.activeBookId)
+  const isDesignPanel = activePanel === 'themes' || activePanel === 'cover'
 
   if (!state.setupDone) {
     return (
@@ -140,10 +155,10 @@ export function AppContent(): React.ReactElement {
             {/* Logo */}
             <button
               onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: false })}
-              className="flex min-w-0 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white"
               title="Series, standalone & front matter"
             >
-              <span className="min-w-0 truncate text-[15px]">
+              <span className="min-w-0 flex-1 text-[15px] leading-tight break-words">
                 <span className="font-normal text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">{series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'} › </span>
                 <span className="font-bold text-black dark:text-white">{state.frontMatter.title || 'Untitled'}</span>
               </span>
@@ -152,91 +167,111 @@ export function AppContent(): React.ReactElement {
 
             {/* Save indicator */}
             <SaveIndicator />
-
-            {/* Global undo / redo */}
-            <button
-              type="button"
-              onClick={() => { void hapticTap(); undo(); }}
-              disabled={!undoTop}
-              aria-label={undoText}
-              title={undoText}
-              className="shrink-0 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
-            >
-              <span className="block max-w-[140px] truncate">
-                {undoTop ? `↶ ${undoText}` : '↶ Undo'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { void hapticTap(); redo(); }}
-              disabled={!redoTop}
-              aria-label={redoText}
-              title={redoText}
-              className="shrink-0 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
-            >
-              <span className="block max-w-[140px] truncate">
-                {redoTop ? `↷ ${redoText}` : '↷ Redo'}
-              </span>
-            </button>
           </div>
+
+          {/* Global undo / redo — Write panel only */}
+          {activePanel === 'manuscript' && (
+            <div className="flex gap-2 px-4 pb-3">
+              <button
+                type="button"
+                onClick={() => { void hapticTap(); undo(); }}
+                disabled={!undoTop}
+                aria-label={undoText}
+                title={undoText}
+                className="min-w-0 flex-1 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+              >
+                <span className="block truncate">
+                  {undoTop ? `↶ ${undoText}` : '↶ Nothing to undo yet'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { void hapticTap(); redo(); }}
+                disabled={!redoTop}
+                aria-label={redoText}
+                title={redoText}
+                className="min-w-0 flex-1 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+              >
+                <span className="block truncate">
+                  {redoTop ? `↷ ${redoText}` : '↷ Nothing to redo yet'}
+                </span>
+              </button>
+            </div>
+          )}
 
           {/* Nav tabs */}
           <nav className="flex flex-wrap border-t border-black dark:border-white">
-            {NAV_TABS.map(({ label, panel }) => (
-              <button
-                key={panel}
-                onClick={() => { void hapticTap(); setPanel(panel); }}
-                className={[
-                  'grow whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
-                  activePanel === panel
-                    ? 'bg-black text-white dark:bg-white dark:text-black'
-                    : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
-                ].join(' ')}
-                aria-current={activePanel === panel ? 'page' : undefined}
-              >
-                {label}
-              </button>
-            ))}
+            {NAV_TABS.map(({ label, panel }) => {
+              const isActive = panel === 'themes' ? isDesignPanel : activePanel === panel
+              return (
+                <button
+                  key={panel}
+                  onClick={() => { void hapticTap(); setPanel(panel); }}
+                  className={[
+                    'grow whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
+                    isActive
+                      ? 'bg-black text-white dark:bg-white dark:text-black'
+                      : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
+                  ].join(' ')}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  {label}
+                </button>
+              )
+            })}
+            <button
+              onClick={() => { void hapticTap(); setPanel('export'); }}
+              className={[
+                'shrink-0 whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
+                activePanel === 'export'
+                  ? 'bg-black text-white dark:bg-white dark:text-black'
+                  : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
+              ].join(' ')}
+              aria-current={activePanel === 'export' ? 'page' : undefined}
+            >
+              Export
+            </button>
           </nav>
-
-          {/* Persistent panel status rail */}
-          <div
-            role="status"
-            aria-live="off"
-            className="border-b border-black dark:border-white bg-[#F4F4F4] dark:bg-[#111111] px-4 py-1.5 flex items-center justify-between text-[12px] font-mono leading-none"
-          >
-            <span className="min-w-0 truncate">
-              {activePanel === 'preview' && previewPosition
-                ? `${previewPosition.title} · ${previewPosition.percent}%`
-                : `${chapterCount} CHAPTERS · ${totalWords.toLocaleString()} WORDS`}
-            </span>
-            <span className="flex shrink-0 items-center gap-2">
-              <span className="max-w-[140px] truncate">{activeThemeName}</span>
-              {chapterCount > 0 ? (
-                <span
-                  className="inline-block h-2.5 w-2.5 shrink-0 bg-[#008000]"
-                  aria-label="Ready"
-                  title="Ready"
-                />
-              ) : (
-                <span
-                  className="inline-block h-2.5 w-2.5 shrink-0 bg-amber-600"
-                  aria-label="No chapters yet"
-                  title="No chapters yet"
-                />
-              )}
-            </span>
-          </div>
         </header>
 
         {/* Main content */}
         <main className="flex-1 min-h-0 overflow-y-auto bg-white overscroll-contain dark:bg-black safe-bottom">
+          {isDesignPanel && (
+            <div className="flex border-b border-black dark:border-white">
+              <button
+                onClick={() => { void hapticTap(); setPanel('themes'); }}
+                className={[
+                  'grow whitespace-nowrap rounded-none px-4 py-2 text-[13px] font-bold',
+                  activePanel === 'themes'
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
+                ].join(' ')}
+                aria-current={activePanel === 'themes' ? 'page' : undefined}
+              >
+                Theme
+              </button>
+              <button
+                onClick={() => { void hapticTap(); setPanel('cover'); }}
+                className={[
+                  'grow whitespace-nowrap rounded-none px-4 py-2 text-[13px] font-bold',
+                  activePanel === 'cover'
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
+                ].join(' ')}
+                aria-current={activePanel === 'cover' ? 'page' : undefined}
+              >
+                Cover
+              </button>
+            </div>
+          )}
           <Suspense fallback={<PanelFallback />}>
-            {activePanel === 'manuscript' && <ManuscriptPanel />}
-            {activePanel === 'chapters' && <ChaptersPanel />}
+            {activePanel === 'manuscript' && (
+              <ManuscriptPanel splitMode={splitMode} onSplitModeChange={setSplitMode} />
+            )}
+            {activePanel === 'chapters' && <ChaptersPanel onEnterSplitMode={handleEnterSplitMode} />}
             {activePanel === 'themes' && <ThemesPanel />}
             {activePanel === 'cover' && <CoverPanel />}
-            {activePanel === 'preview' && <PreviewPanel onPositionChange={handlePreviewPosition} />}
+            {activePanel === 'preview' && <PreviewPanel />}
             {activePanel === 'export' && <OutputPanel />}
           </Suspense>
         </main>

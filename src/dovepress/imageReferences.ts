@@ -11,12 +11,14 @@ export function collectReferencedImageIds(state: AppState): Set<string> {
     for (const token of extractInlineImageTokens(chapter.content)) {
       ids.add(token.imageId);
     }
+    if (chapter.headingImageId) ids.add(chapter.headingImageId);
   }
   if (state.cover?.imageId) ids.add(state.cover.imageId);
   for (const theme of state.themes ?? []) {
     if (theme.sceneBreakImageId) {
       ids.add(theme.sceneBreakImageId);
     }
+    if (theme.chapterHeadingImageId) ids.add(theme.chapterHeadingImageId);
   }
   // Series shared front matter (SeriesSettings.frontMatter) is merged into
   // the book's front matter at export time by withEffectiveFrontMatter —

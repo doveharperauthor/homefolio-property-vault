@@ -21,6 +21,13 @@ export function isSceneBreakLine(line: string): boolean {
   return SCENE_BREAK_LINE_RE.test(line.trim());
 }
 
+// Mirrors detectChapters' own heading test (see MD_HEADING_RE below).
+export function isChapterHeadingLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (isSceneBreakLine(trimmed)) return false;
+  return (HEADING_RE.test(trimmed) && !trimmed.endsWith(':')) || MD_HEADING_RE.test(trimmed);
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -35,12 +42,12 @@ function makeId(): string {
 const MD_HEADING_RE = /^#{1,2}\s+\S/;
 
 // Strip only the leading heading markers; inline Markdown stays intact.
-function stripHeadingMarkers(line: string): string {
+export function stripHeadingMarkers(line: string): string {
   return line.replace(/^#{1,2}\s+/, '');
 }
 
 // Decision 18A: epigraph (`> `) / short italic subtitle just below the title.
-function extractFrontMatter(lines: string[]): {
+export function extractFrontMatter(lines: string[]): {
   epigraph?: string;
   subtitle?: string;
   rest: string[];

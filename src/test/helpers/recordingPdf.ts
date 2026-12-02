@@ -75,6 +75,9 @@ export interface RecordingCalls {
   setFont: { family: string; style: string }[];
   setFontSize: number[];
   setTextColor: unknown[][];
+  setFillColor: unknown[][];
+  setDrawColor: unknown[][];
+  line: { x1: number; y1: number; x2: number; y2: number; page: number }[];
   text: TextCall[];
   textWithLink: TextCall[];
   splitTextToSize: { text: string; maxWidth: number; lines: string[] }[];
@@ -124,6 +127,9 @@ export class RecordingJsPDF {
     setFont: [],
     setFontSize: [],
     setTextColor: [],
+    setFillColor: [],
+    setDrawColor: [],
+    line: [],
     text: [],
     textWithLink: [],
     splitTextToSize: [],
@@ -207,6 +213,22 @@ export class RecordingJsPDF {
 
   setTextColor(...args: unknown[]): this {
     this.calls.setTextColor.push(args);
+    return this;
+  }
+
+  setFillColor(...args: unknown[]): this {
+    this.calls.setFillColor.push(args);
+    return this;
+  }
+
+  setDrawColor(...args: unknown[]): this {
+    this.calls.setDrawColor.push(args);
+    return this;
+  }
+
+  // Accent bars for letter / blockquote narrative blocks (renderStyledParagraphs).
+  line(x1: number, y1: number, x2: number, y2: number): this {
+    this.calls.line.push({ x1, y1, x2, y2, page: this.pageCount });
     return this;
   }
 

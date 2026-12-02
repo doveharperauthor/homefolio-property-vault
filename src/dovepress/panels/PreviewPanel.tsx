@@ -1,15 +1,18 @@
 import React, { useState, useRef } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
-import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter } from '../types';
+import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter, HeadingImagePlacement } from '../types';
 import InsertImageModal from '../components/InsertImageModal';
 import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
 import { readingSequence, effectiveFrontMatter } from '../frontMatter';
 import type { ReadingItem } from '../frontMatter';
 import { plainTitle } from '../chapterFormat';
 import { InlineText } from '../components/InlineMarkdown';
-import { isSceneBreakLine } from '../chapterDetector';
-import { parseInlineImageToken, splitContentBlocks } from '../markdownInline';
+import { parseContentBlocks } from '../narrativeBlocks';
+import { VerseBlock, LetterBlock, ChatBlock, BlockquoteBlock } from '../components/NarrativeElements';
+import { SubheadBlock, FlourishSceneBreak } from '../components/ThemeBlocks';
+import { getFlourishSvg } from '../flourishes';
+import { resolveHeadingImage } from '../themes';
 import { ChapterImageFigure } from '../components/ChapterImageFigure';
 
 // ── Device dimensions ─────────────────────────────────────────────────────────
@@ -47,20 +50,22 @@ interface ChapterRendererProps {
   epigraph?: string | undefined;
   subtitle?: string | undefined;
   onEditImage?: ((chapterId: string, index: number, token: InlineImageToken) => void) | undefined;
+  headingImageId?: string | undefined;
+  headingImagePlacement?: HeadingImagePlacement | undefined;
 }
 
 function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: string, onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void): React.ReactNode {
-  const lines = splitContentBlocks(content);
+  const blocks = parseContentBlocks(content);
   const nodes: React.ReactNode[] = [];
   let paraIndex = 0;
   let imageIndex = 0;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = (lines[i] ?? '').trim();
-    if (!line) continue;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    if (!block) continue;
 
-    const imageToken = parseInlineImageToken(line);
-    if (imageToken) {
+    if (block.kind === 'image') {
+      const imageToken = block.token;
       const imageOccurrence = imageIndex++;
       nodes.push(
         <ChapterImageFigure
@@ -76,7 +81,13 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
       continue;
     }
 
-    if (isSceneBreakLine(line)) {
+    if (block.kind === 'scene-break') {
+      if (theme.sceneBreakType === 'flourish' && getFlourishSvg(theme.sceneBreakFlourishId ?? '')) {
+        nodes.push(
+          <FlourishSceneBreak key={`sb-${i}`} id={theme.sceneBreakFlourishId ?? ''} color={theme.textColor} />,
+        );
+        continue;
+      }
       if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
         nodes.push(
           <ChapterImageFigure
@@ -98,9 +109,34 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
             opacity: 0.6,
           }}
         >
-          {theme.sceneBreakOrnament || line}
+          {theme.sceneBreakOrnament || block.text}
         </div>,
       );
+      continue;
+    }
+
+    if (block.kind === 'verse') {
+      nodes.push(<VerseBlock key={`verse-${i}`} block={block} theme={theme} />);
+      continue;
+    }
+
+    if (block.kind === 'letter') {
+      nodes.push(<LetterBlock key={`letter-${i}`} block={block} theme={theme} />);
+      continue;
+    }
+
+    if (block.kind === 'chat') {
+      nodes.push(<ChatBlock key={`chat-${i}`} block={block} theme={theme} />);
+      continue;
+    }
+
+    if (block.kind === 'blockquote') {
+      nodes.push(<BlockquoteBlock key={`quote-${i}`} block={block} theme={theme} />);
+      continue;
+    }
+
+    if (block.subhead) {
+      nodes.push(<SubheadBlock key={`sh-${i}`} level={block.subhead.level} text={block.subhead.text} theme={theme} />);
       continue;
     }
 
@@ -112,10 +148,11 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
     const style: React.CSSProperties = theme.paragraphIndent
       ? { textIndent: isFirst ? '0' : '1.5em', marginBottom: '0' }
       : { textIndent: '0', marginBottom: '0.75em' };
+    if (theme.justifyText === false) style.textAlign = 'left';
 
     nodes.push(
       <p key={`p-${i}`} className={className.trim()} style={style}>
-        <InlineText text={line} />
+        <InlineText text={block.text} />
       </p>,
     );
     paraIndex++;
@@ -135,6 +172,8 @@ function ChapterRenderer({
   epigraph,
   subtitle,
   onEditImage,
+  headingImageId,
+  headingImagePlacement,
 }: ChapterRendererProps & { index: number }) {
   const headingStyle: React.CSSProperties = {
     fontFamily: theme.headingFont,
@@ -156,8 +195,25 @@ function ChapterRenderer({
       ? (headingLines[1] ?? title)
       : (headingLines[0] ?? title);
 
+  const banner = resolveHeadingImage({ headingImageId, headingImagePlacement }, theme);
+  const bannerNode = banner ? (
+    banner.width === 'full' ? (
+      <div
+        className="[&_img]:w-full [&_img]:max-h-[180px] [&_img]:object-cover"
+        style={{ width: '100%', marginBottom: '1em' }}
+      >
+        <ChapterImageFigure token={{ imageId: banner.imageId, altText: '', alignment: 'center' }} />
+      </div>
+    ) : (
+      <div style={{ maxWidth: 140, margin: '0 auto 1em' }}>
+        <ChapterImageFigure token={{ imageId: banner.imageId, altText: '', alignment: 'center' }} />
+      </div>
+    )
+  ) : null;
+
   return (
     <div>
+      {banner && banner.placement === 'above-number' ? bannerNode : null}
       {headingLines.length === 2 && (
         <p
           style={{
@@ -170,9 +226,11 @@ function ChapterRenderer({
           {headingLines[0] ?? ''}
         </p>
       )}
+      {banner && banner.placement === 'between-number-and-title' ? bannerNode : null}
       <h1 style={headingStyle}>
         <InlineText text={headingText} />
       </h1>
+      {banner && banner.placement === 'below-title' ? bannerNode : null}
       {epigraph ? (
         <p
           style={{
@@ -217,7 +275,7 @@ export function readingItemLabel(item: ReadingItem): string {
   return plainTitle(item.chapter.title);
 }
 
-function renderSequenceItem(
+export function renderSequenceItem(
   item: ReadingItem,
   theme: ThemeSettings,
   viewMode: ViewMode,
@@ -347,6 +405,8 @@ function renderSequenceItem(
         epigraph={item.chapter.epigraph}
         subtitle={item.chapter.subtitle}
         onEditImage={onEditImage}
+        headingImageId={item.chapter.headingImageId}
+        headingImagePlacement={item.chapter.headingImagePlacement}
       />
     );
   }
@@ -388,7 +448,15 @@ function renderSequenceItem(
   }
 
   return (
-    <div>
+    <div
+      style={{
+        fontFamily: theme.bodyFont,
+        color: theme.textColor,
+        minHeight: `${pageH}px`,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
       <h1
         style={{
           fontFamily: theme.headingFont,
@@ -401,7 +469,7 @@ function renderSequenceItem(
       >
         {page.label}
       </h1>
-      <div>{renderParagraphs(page.value, theme)}</div>
+      <div className="flex-1">{renderParagraphs(page.value, theme)}</div>
     </div>
   );
 }
@@ -540,10 +608,24 @@ export default function PreviewPanel({
         return;
       }
       setFullscreen(false);
+      return;
+    }
+    function onKeyDownNav(e: KeyboardEvent) {
+      if (proofOptionsOpen) return;
+      const step = isSpreads ? 2 : 1;
+      if (e.key === 'ArrowLeft') {
+        setPageIndex((i) => Math.max(i - step, 0));
+      } else if (e.key === 'ArrowRight') {
+        setPageIndex((i) => Math.min(i + step, lastIndex));
+      }
     }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fullscreen, proofOptionsOpen]);
+    window.addEventListener('keydown', onKeyDownNav);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDownNav);
+    };
+  }, [fullscreen, proofOptionsOpen, isSpreads, lastIndex]);
 
   // On open, focus moves to the first device button; on close it returns to
   // the options button (the Escape path focuses it directly; this covers the
@@ -714,26 +796,32 @@ export default function PreviewPanel({
     );
   }
 
-  function renderPageNav(): React.ReactNode {
+  function renderPageNav(variant: 'panel' | 'bar' = 'panel'): React.ReactNode {
+    const step = isSpreads ? 2 : 1;
+    const atEnd = isSpreads ? safeIndex + 1 >= lastIndex : safeIndex >= lastIndex;
+    const navClass =
+      variant === 'bar'
+        ? 'border border-white bg-black text-white dark:bg-[#111111] font-bold text-[14px] disabled:opacity-40'
+        : 'bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40';
     return (
       <>
         <button
           type="button"
-          onClick={() => setPageIndex(Math.max(safeIndex - 1, 0))}
+          onClick={() => setPageIndex(Math.max(safeIndex - step, 0))}
           disabled={safeIndex <= 0}
-          className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
+          className={navClass}
           style={{ borderRadius: 0, padding: '16px' }}
         >
-          Previous
+          {variant === 'bar' ? '‹ Previous' : 'Previous'}
         </button>
         <button
           type="button"
-          onClick={() => setPageIndex(Math.min(safeIndex + 1, lastIndex))}
-          disabled={safeIndex >= lastIndex}
-          className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
+          onClick={() => setPageIndex(Math.min(safeIndex + step, lastIndex))}
+          disabled={atEnd}
+          className={navClass}
           style={{ borderRadius: 0, padding: '16px' }}
         >
-          Next
+          {variant === 'bar' ? 'Next ›' : 'Next'}
         </button>
       </>
     );
@@ -1015,7 +1103,6 @@ export default function PreviewPanel({
                 <div className="h-[2px] bg-white" style={{ width: `${progressPercent}%` }} />
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">{renderPageNav()}</div>
           </div>
           {proofOptionsOpen && (
             <div
@@ -1062,6 +1149,12 @@ export default function PreviewPanel({
                 </div>
               </div>
             </div>
+          </div>
+          <div
+            data-testid="fullscreen-page-nav"
+            className="grid grid-cols-2 gap-2 border-t border-white bg-black dark:bg-[#111111] p-2"
+          >
+            {renderPageNav('bar')}
           </div>
         </div>
       )}

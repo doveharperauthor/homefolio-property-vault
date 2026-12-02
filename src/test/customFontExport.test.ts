@@ -72,7 +72,7 @@ function entryBySuffix(zip: JSZip, suffix: string) {
 }
 
 function makeState(bodyFont: string): AppState {
-  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance')!;
+  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance-regency')!;
   return {
     frontMatter: SAMPLE_FRONT_MATTER,
     chapters: detectChapters(SAMPLE_MANUSCRIPT),

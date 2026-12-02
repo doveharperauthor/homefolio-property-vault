@@ -88,7 +88,7 @@ function setVerifyTheme(state: AppState, fields: Record<string, unknown>): AppSt
 }
 
 function makeState(): AppState {
-  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance')!;
+  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance-regency')!;
   return {
     frontMatter: SAMPLE_FRONT_MATTER,
     chapters: detectChapters(SAMPLE_MANUSCRIPT),
@@ -385,7 +385,7 @@ describe('DovePress Lovable fixes', () => {
   });
 
   it('all three default themes export EPUB with their own fonts', async () => {
-    for (const themeId of ['modern-minimal', 'serif-modern', 'romance'] as const) {
+    for (const themeId of ['modern-minimal', 'literary-classical', 'romance-regency'] as const) {
       const state = makeState();
       state.activeThemeId = themeId;
       const blob = await buildEpub(state);
