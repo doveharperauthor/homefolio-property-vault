@@ -416,7 +416,7 @@ export default function ThemesPanel() {
       <div className="flex flex-col gap-6"><section className="min-w-0">
         {!isCustomActive && (
           <div className="rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[14px] leading-snug text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-            Select 'Custom Theme' to customize fonts, line spacing, margins, and ornaments.
+            Select 'Custom Theme' to customize fonts, line spacing, margins, ornaments, and heading images.
           </div>
         )}
         {isCustomActive && (
@@ -975,7 +975,7 @@ export default function ThemesPanel() {
                 onClick={() => setShowAdvanced(v => !v)}
                 className="flex w-full items-center justify-between rounded-none px-4 py-3 text-left text-[14px] font-bold text-black dark:text-white transition-none hover:opacity-60 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
               >
-                <span>Advanced Print & Geometry Settings</span>
+                <span>Advanced Print & Geometry · Heading Image</span>
                 <span className="text-[12px] font-mono font-bold">{showAdvanced ? '[-] HIDE' : '[+] SHOW (7)'}</span>
               </button>
               {showAdvanced && (
@@ -1141,7 +1141,7 @@ export default function ThemesPanel() {
                       onClick={() => headingImageFileRef.current?.click()}
                       className="rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] text-white dark:text-black transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                     >
-                      CHOOSE DEFAULT BANNER / SPOT ART
+                      CHOOSE HEADING IMAGE (BANNER / SPOT ART)
                     </button>
                     <button
                       type="button"

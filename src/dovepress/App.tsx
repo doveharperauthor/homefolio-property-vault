@@ -48,7 +48,7 @@ function SaveIndicator(): React.ReactElement {
       minute: '2-digit',
     })
     return (
-      <span className="shrink-0 text-xs text-[rgba(255,255,255,0.6)] dark:text-[rgba(255,255,255,0.6)] text-[rgba(0,0,0,0.6)]">
+      <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
         Saved ✓ {time}
       </span>
     )
@@ -155,10 +155,10 @@ export function AppContent(): React.ReactElement {
             {/* Logo */}
             <button
               onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: false })}
-              className="flex min-w-0 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white"
               title="Series, standalone & front matter"
             >
-              <span className="min-w-0 text-[15px] leading-tight [overflow-wrap:anywhere]">
+              <span className="min-w-0 flex-1 text-[15px] leading-tight break-words">
                 <span className="font-normal text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">{series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'} › </span>
                 <span className="font-bold text-black dark:text-white">{state.frontMatter.title || 'Untitled'}</span>
               </span>
@@ -167,37 +167,37 @@ export function AppContent(): React.ReactElement {
 
             {/* Save indicator */}
             <SaveIndicator />
-
-            {/* Global undo / redo — Write panel only */}
-            {activePanel === 'manuscript' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => { void hapticTap(); undo(); }}
-                  disabled={!undoTop}
-                  aria-label={undoText}
-                  title={undoText}
-                  className="shrink-0 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
-                >
-                  <span className={undoTop ? 'block max-w-[140px] truncate' : 'block'}>
-                    {undoTop ? `↶ ${undoText}` : '↶ Nothing to undo yet'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { void hapticTap(); redo(); }}
-                  disabled={!redoTop}
-                  aria-label={redoText}
-                  title={redoText}
-                  className="shrink-0 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
-                >
-                  <span className={redoTop ? 'block max-w-[140px] truncate' : 'block'}>
-                    {redoTop ? `↷ ${redoText}` : '↷ Nothing to redo yet'}
-                  </span>
-                </button>
-              </>
-            )}
           </div>
+
+          {/* Global undo / redo — Write panel only */}
+          {activePanel === 'manuscript' && (
+            <div className="flex gap-2 px-4 pb-3">
+              <button
+                type="button"
+                onClick={() => { void hapticTap(); undo(); }}
+                disabled={!undoTop}
+                aria-label={undoText}
+                title={undoText}
+                className="min-w-0 flex-1 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+              >
+                <span className="block truncate">
+                  {undoTop ? `↶ ${undoText}` : '↶ Nothing to undo yet'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { void hapticTap(); redo(); }}
+                disabled={!redoTop}
+                aria-label={redoText}
+                title={redoText}
+                className="min-w-0 flex-1 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+              >
+                <span className="block truncate">
+                  {redoTop ? `↷ ${redoText}` : '↷ Nothing to redo yet'}
+                </span>
+              </button>
+            </div>
+          )}
 
           {/* Nav tabs */}
           <nav className="flex flex-wrap border-t border-black dark:border-white">

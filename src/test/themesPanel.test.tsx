@@ -9,7 +9,7 @@ import type { AppState, ThemeSettings } from '../dovepress/types';
 
 const STORAGE_KEY = 'dovepress-state';
 const LOCK_MESSAGE =
-  "Select 'Custom Theme' to customize fonts, line spacing, margins, and ornaments.";
+  "Select 'Custom Theme' to customize fonts, line spacing, margins, ornaments, and heading images.";
 
 // 26 preset cards make this panel slow in jsdom (3–4s per test alone, more
 // under parallel load). Assertions unchanged; this only raises the harness
@@ -219,18 +219,18 @@ describe('ThemesPanel preset lock on drawer controls (Opus 12)', () => {
     renderPanel();
     expect(screen.queryByText('// 03 · SUBHEADS')).toBeNull();
     expect(screen.queryByText('// 04 · HEADING IMAGE')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'CHOOSE DEFAULT BANNER / SPOT ART' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'CHOOSE HEADING IMAGE (BANNER / SPOT ART)' })).toBeNull();
   });
 
   it('shows the custom-only drawer controls and the justify switch when a custom theme is active', async () => {
     renderPanel();
     await enterCustomMode();
-    fireEvent.click(screen.getByRole('button', { name: /Advanced Print & Geometry Settings/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Advanced Print & Geometry · Heading Image/ }));
     await waitFor(() => {
       expect(screen.queryByText('// 03 · SUBHEADS')).not.toBeNull();
     });
     expect(screen.queryByText('// 04 · HEADING IMAGE')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'CHOOSE DEFAULT BANNER / SPOT ART' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'CHOOSE HEADING IMAGE (BANNER / SPOT ART)' })).not.toBeNull();
     expect(screen.queryByText('JUSTIFY TEXT')).not.toBeNull();
   });
 });

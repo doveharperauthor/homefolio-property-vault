@@ -400,7 +400,7 @@ describe('layout hierarchy', () => {
     }
 
     const drawer = await waitFor(() =>
-      screen.getByRole('button', { name: /Advanced Print & Geometry Settings/i }),
+      screen.getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i }),
     );
     expect(drawer.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText(/gutter margin/i)).toBeNull();
@@ -409,19 +409,19 @@ describe('layout hierarchy', () => {
     await waitFor(() => {
       expect(
         screen
-          .getByRole('button', { name: /Advanced Print & Geometry Settings/i })
+          .getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i })
           .getAttribute('aria-expanded'),
       ).toBe('true');
     });
     expect(screen.getByText(/gutter margin/i)).toBeTruthy();
 
     fireEvent.click(
-      screen.getByRole('button', { name: /Advanced Print & Geometry Settings/i }),
+      screen.getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i }),
     );
     await waitFor(() => {
       expect(
         screen
-          .getByRole('button', { name: /Advanced Print & Geometry Settings/i })
+          .getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i })
           .getAttribute('aria-expanded'),
       ).toBe('false');
     });

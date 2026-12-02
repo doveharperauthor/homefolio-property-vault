@@ -56,7 +56,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const STORAGE_KEY = 'dovepress-state';
 const LOCK_MESSAGE =
-  "Select 'Custom Theme' to customize fonts, line spacing, margins, and ornaments.";
+  "Select 'Custom Theme' to customize fonts, line spacing, margins, ornaments, and heading images.";
 
 // --- missing browser APIs only (external boundaries) -----------------------
 class ResizeObserverStub {
@@ -270,7 +270,7 @@ describe('Phase 2.3 — typography micro-previews', () => {
     renderPanel();
     await enterCustomMode();
     fireEvent.click(
-      screen.getByRole('button', { name: /Advanced Print & Geometry Settings/i }),
+      screen.getByRole('button', { name: /Advanced Print & Geometry · Heading Image/i }),
     );
 
     for (const label of [

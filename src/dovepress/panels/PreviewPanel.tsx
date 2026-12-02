@@ -608,10 +608,24 @@ export default function PreviewPanel({
         return;
       }
       setFullscreen(false);
+      return;
+    }
+    function onKeyDownNav(e: KeyboardEvent) {
+      if (proofOptionsOpen) return;
+      const step = isSpreads ? 2 : 1;
+      if (e.key === 'ArrowLeft') {
+        setPageIndex((i) => Math.max(i - step, 0));
+      } else if (e.key === 'ArrowRight') {
+        setPageIndex((i) => Math.min(i + step, lastIndex));
+      }
     }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fullscreen, proofOptionsOpen]);
+    window.addEventListener('keydown', onKeyDownNav);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDownNav);
+    };
+  }, [fullscreen, proofOptionsOpen, isSpreads, lastIndex]);
 
   // On open, focus moves to the first device button; on close it returns to
   // the options button (the Escape path focuses it directly; this covers the
@@ -782,26 +796,32 @@ export default function PreviewPanel({
     );
   }
 
-  function renderPageNav(): React.ReactNode {
+  function renderPageNav(variant: 'panel' | 'bar' = 'panel'): React.ReactNode {
+    const step = isSpreads ? 2 : 1;
+    const atEnd = isSpreads ? safeIndex + 1 >= lastIndex : safeIndex >= lastIndex;
+    const navClass =
+      variant === 'bar'
+        ? 'border border-white bg-black text-white dark:bg-[#111111] font-bold text-[14px] disabled:opacity-40'
+        : 'bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40';
     return (
       <>
         <button
           type="button"
-          onClick={() => setPageIndex(Math.max(safeIndex - 1, 0))}
+          onClick={() => setPageIndex(Math.max(safeIndex - step, 0))}
           disabled={safeIndex <= 0}
-          className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
+          className={navClass}
           style={{ borderRadius: 0, padding: '16px' }}
         >
-          Previous
+          {variant === 'bar' ? '‹ Previous' : 'Previous'}
         </button>
         <button
           type="button"
-          onClick={() => setPageIndex(Math.min(safeIndex + 1, lastIndex))}
-          disabled={safeIndex >= lastIndex}
-          className="bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40"
+          onClick={() => setPageIndex(Math.min(safeIndex + step, lastIndex))}
+          disabled={atEnd}
+          className={navClass}
           style={{ borderRadius: 0, padding: '16px' }}
         >
-          Next
+          {variant === 'bar' ? 'Next ›' : 'Next'}
         </button>
       </>
     );
@@ -1083,7 +1103,6 @@ export default function PreviewPanel({
                 <div className="h-[2px] bg-white" style={{ width: `${progressPercent}%` }} />
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">{renderPageNav()}</div>
           </div>
           {proofOptionsOpen && (
             <div
@@ -1130,6 +1149,12 @@ export default function PreviewPanel({
                 </div>
               </div>
             </div>
+          </div>
+          <div
+            data-testid="fullscreen-page-nav"
+            className="grid grid-cols-2 gap-2 border-t border-white bg-black dark:bg-[#111111] p-2"
+          >
+            {renderPageNav('bar')}
           </div>
         </div>
       )}

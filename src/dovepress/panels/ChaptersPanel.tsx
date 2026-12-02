@@ -135,8 +135,12 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
   const [removedUndo, setRemovedUndo] = useState<{ prior: string } | null>(null);
 
   const quoteRef = useRef<HTMLTextAreaElement | null>(null);
+  const quoteGroupRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (focusGroup === 'quote') quoteRef.current?.focus();
+    if (focusGroup === 'quote') {
+      quoteGroupRef.current?.scrollIntoView?.({ block: 'start' });
+      quoteRef.current?.focus({ preventScroll: true });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -241,7 +245,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
         >
           <div className="p-4 border-b border-black dark:border-white flex items-center justify-between gap-2 sticky top-0 bg-white dark:bg-black">
             <h2 className="text-[16px] font-bold">
-              Chapter {index + 1} — {chapter.title}
+              {focusGroup === 'quote' ? `Opening quote — ${chapter.title}` : `Chapter ${index + 1} — ${chapter.title}`}
             </h2>
             <button type="button" onClick={handleDone} className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white">
               Done
@@ -293,7 +297,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
             </label>
           </div>
 
-          <div className="p-4 flex flex-col gap-2 border-b border-black dark:border-white">
+          <div ref={quoteGroupRef} className="p-4 flex flex-col gap-2 border-b border-black dark:border-white">
             <div className="flex items-center justify-between">
               <h3 className="text-[14px] font-bold">Opening quote</h3>
               {saveState === 'saving' && <span className="text-[12px] opacity-60">Saving…</span>}
