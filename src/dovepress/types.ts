@@ -66,6 +66,10 @@ export interface Chapter {
   /** Include this chapter in tables of contents; absent or true means included. */
   includeInToc?: boolean;
   partId?: string | null; // null or undefined = standalone chapter not belonging to a part
+  /** Chapter heading image; absent or '' = inherit theme.chapterHeadingImageId. Never null (normalized on load). */
+  headingImageId?: string | undefined;
+  /** Absent = inherit theme.chapterHeadingImagePlacement. */
+  headingImagePlacement?: HeadingImagePlacement | undefined;
 }
 
 export type ImageAlignment = 'center' | 'left' | 'right' | 'full';
@@ -102,6 +106,10 @@ export interface CoverImage {
 
 export type ThemeId = 'modern-minimal' | 'serif-modern' | 'romance' | string; // string for custom
 
+export type HeadingImagePlacement = 'above-number' | 'between-number-and-title' | 'below-title';
+export type HeadingImageWidth = 'full' | 'spot';
+export type SubheadStyle = 'left' | 'centered' | 'small-caps';
+
 export interface ThemeSettings {
   id: ThemeId;
   name: string;
@@ -135,8 +143,16 @@ export interface ThemeSettings {
   marginBottom: number;
   marginLeft: number;
   marginRight: number;
-  sceneBreakType?: 'text' | 'image'; // default 'text'
+  sceneBreakType?: 'text' | 'image' | 'flourish'; // default 'text'
   sceneBreakImageId?: string | undefined;
+  subheadFont?: string | undefined;          // absent = headingFont
+  subheadFontSize?: number | undefined;      // px, H2; absent = headingFontSize * 0.7; H3 = H2 * 0.8
+  subheadStyle?: SubheadStyle | undefined;   // absent = 'left'
+  chapterHeadingImageId?: string | undefined;
+  chapterHeadingImagePlacement?: HeadingImagePlacement | undefined; // absent = 'above-number'
+  chapterHeadingImageWidth?: HeadingImageWidth | undefined;         // absent = 'spot'
+  sceneBreakFlourishId?: string | undefined;
+  justifyText?: boolean | undefined;         // absent = true; false = ragged-right
 }
 
 export interface SeriesSettings {

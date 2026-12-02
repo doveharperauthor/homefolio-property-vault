@@ -21,6 +21,12 @@ import { serializeChaptersToMarkdown } from '../dovepress/chapterFormat';
 
 const STORAGE_KEY = 'dovepress-state';
 
+// The round-trip test mounts the full App (26 preset cards); slow in jsdom
+// under parallel load — the slowest test in the suite, ~30s in a full run.
+// Assertions unchanged; this only raises the harness wall-clock limit for
+// this file, same as layoutHierarchy.
+vi.setConfig({ testTimeout: 60_000 });
+
 async function resetMediaDatabase(): Promise<void> {
   await new Promise<void>((resolve) => {
     const req = indexedDB.deleteDatabase('dovepress_media');
@@ -279,7 +285,8 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
   });
 
   it('set image → reload → scene-break figure renders; switch to text → reload → ornament renders and record is gone', async () => {
-    const customTheme = { ...DEFAULT_THEMES[0]!, id: 'custom-rt', name: 'Custom Round Trip', sceneBreakType: 'text' as const };
+    const modernMinimal = DEFAULT_THEMES.find((t) => t.id === 'modern-minimal')!;
+    const customTheme = { ...modernMinimal, id: 'custom-rt', name: 'Custom Round Trip', sceneBreakType: 'text' as const };
     const content = 'First para.\n\n***\n\nSecond para.';
     localStorage.setItem(
       STORAGE_KEY,
@@ -293,8 +300,8 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     await openTab(/\bdesign\b/);
     await waitFor(() => expect(screen.getByRole('button', { name: /Customise this theme/ })).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: /Customise this theme/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Image' })).toBeTruthy(), { timeout: 5000 });
-    fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'CUSTOM IMAGE' })).toBeTruthy(), { timeout: 5000 });
+    fireEvent.click(screen.getByRole('button', { name: 'CUSTOM IMAGE' }));
     const file = new File([new Uint8Array([1, 2, 3])], 'sb.png', { type: 'image/png' });
     fireEvent.change(screen.getByLabelText('Scene-break image file'), { target: { files: [file] } });
     await waitFor(() => expect(document.querySelector('figure img')).toBeTruthy());
@@ -323,8 +330,8 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     await openTab(/\bdesign\b/);
     await waitFor(() => expect(screen.getByRole('button', { name: /Customise this theme/ })).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: /Customise this theme/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Text' })).toBeTruthy(), { timeout: 5000 });
-    fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'TEXT GLYPH' })).toBeTruthy(), { timeout: 5000 });
+    fireEvent.click(screen.getByRole('button', { name: 'TEXT GLYPH' }));
     await waitFor(async () => {
       expect(await listAllImageMetadata()).toHaveLength(0);
     });

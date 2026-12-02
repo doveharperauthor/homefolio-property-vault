@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
-import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter } from '../types';
+import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter, HeadingImagePlacement } from '../types';
 import InsertImageModal from '../components/InsertImageModal';
 import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
 import { readingSequence, effectiveFrontMatter } from '../frontMatter';
@@ -10,6 +10,9 @@ import { plainTitle } from '../chapterFormat';
 import { InlineText } from '../components/InlineMarkdown';
 import { parseContentBlocks } from '../narrativeBlocks';
 import { VerseBlock, LetterBlock, ChatBlock, BlockquoteBlock } from '../components/NarrativeElements';
+import { SubheadBlock, FlourishSceneBreak } from '../components/ThemeBlocks';
+import { getFlourishSvg } from '../flourishes';
+import { resolveHeadingImage } from '../themes';
 import { ChapterImageFigure } from '../components/ChapterImageFigure';
 
 // ── Device dimensions ─────────────────────────────────────────────────────────
@@ -47,6 +50,8 @@ interface ChapterRendererProps {
   epigraph?: string | undefined;
   subtitle?: string | undefined;
   onEditImage?: ((chapterId: string, index: number, token: InlineImageToken) => void) | undefined;
+  headingImageId?: string | undefined;
+  headingImagePlacement?: HeadingImagePlacement | undefined;
 }
 
 function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: string, onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void): React.ReactNode {
@@ -77,6 +82,12 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
     }
 
     if (block.kind === 'scene-break') {
+      if (theme.sceneBreakType === 'flourish' && getFlourishSvg(theme.sceneBreakFlourishId ?? '')) {
+        nodes.push(
+          <FlourishSceneBreak key={`sb-${i}`} id={theme.sceneBreakFlourishId ?? ''} color={theme.textColor} />,
+        );
+        continue;
+      }
       if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
         nodes.push(
           <ChapterImageFigure
@@ -124,6 +135,11 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
       continue;
     }
 
+    if (block.subhead) {
+      nodes.push(<SubheadBlock key={`sh-${i}`} level={block.subhead.level} text={block.subhead.text} theme={theme} />);
+      continue;
+    }
+
     const isFirst = paraIndex === 0;
     let className = '';
     if (isFirst && theme.dropCaps) className += ' drop-cap';
@@ -132,6 +148,7 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
     const style: React.CSSProperties = theme.paragraphIndent
       ? { textIndent: isFirst ? '0' : '1.5em', marginBottom: '0' }
       : { textIndent: '0', marginBottom: '0.75em' };
+    if (theme.justifyText === false) style.textAlign = 'left';
 
     nodes.push(
       <p key={`p-${i}`} className={className.trim()} style={style}>
@@ -155,6 +172,8 @@ function ChapterRenderer({
   epigraph,
   subtitle,
   onEditImage,
+  headingImageId,
+  headingImagePlacement,
 }: ChapterRendererProps & { index: number }) {
   const headingStyle: React.CSSProperties = {
     fontFamily: theme.headingFont,
@@ -176,8 +195,25 @@ function ChapterRenderer({
       ? (headingLines[1] ?? title)
       : (headingLines[0] ?? title);
 
+  const banner = resolveHeadingImage({ headingImageId, headingImagePlacement }, theme);
+  const bannerNode = banner ? (
+    banner.width === 'full' ? (
+      <div
+        className="[&_img]:w-full [&_img]:max-h-[180px] [&_img]:object-cover"
+        style={{ width: '100%', marginBottom: '1em' }}
+      >
+        <ChapterImageFigure token={{ imageId: banner.imageId, altText: '', alignment: 'center' }} />
+      </div>
+    ) : (
+      <div style={{ maxWidth: 140, margin: '0 auto 1em' }}>
+        <ChapterImageFigure token={{ imageId: banner.imageId, altText: '', alignment: 'center' }} />
+      </div>
+    )
+  ) : null;
+
   return (
     <div>
+      {banner && banner.placement === 'above-number' ? bannerNode : null}
       {headingLines.length === 2 && (
         <p
           style={{
@@ -190,9 +226,11 @@ function ChapterRenderer({
           {headingLines[0] ?? ''}
         </p>
       )}
+      {banner && banner.placement === 'between-number-and-title' ? bannerNode : null}
       <h1 style={headingStyle}>
         <InlineText text={headingText} />
       </h1>
+      {banner && banner.placement === 'below-title' ? bannerNode : null}
       {epigraph ? (
         <p
           style={{
@@ -367,6 +405,8 @@ export function renderSequenceItem(
         epigraph={item.chapter.epigraph}
         subtitle={item.chapter.subtitle}
         onEditImage={onEditImage}
+        headingImageId={item.chapter.headingImageId}
+        headingImagePlacement={item.chapter.headingImagePlacement}
       />
     );
   }

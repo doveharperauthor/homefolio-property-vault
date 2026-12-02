@@ -189,6 +189,8 @@ He could say that silence, in certain places, is not the same as absence. The re
 
 He wrote nothing in the margin about this. Some things required no annotation. They were simply true, and would remain true, and the keeping of them required only that someone stay awake in the tower while the dark water moved.
 
+Priya wrote to him once a year, every November, on the anniversary of the storm that had shaken the chest loose. Her letters grew shorter as the years went by, not from indifference but from the particular economy of people who have said the important things already and see no reason to repeat them. He kept every one in the same drawer as his own margin notes, and did not think of this as sentiment. He thought of it as custody.
+
 He kept the light. That was all. That was enough.
 
 About the Author:

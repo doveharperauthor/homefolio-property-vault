@@ -35,7 +35,7 @@ function setVerifyTheme(state: AppState, fields: Record<string, unknown>): AppSt
 }
 
 function makeState(): AppState {
-  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance')!;
+  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance-regency')!;
   return {
     frontMatter: SAMPLE_FRONT_MATTER,
     chapters: detectChapters(SAMPLE_MANUSCRIPT),
@@ -59,7 +59,7 @@ function makeState(): AppState {
 
 // Mirrored-headers fixture, copied from src/test/mirroredHeaders.test.ts.
 function makeMirrorState(): AppState {
-  const romance = DEFAULT_THEMES[2]!;
+  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance-regency')!;
   const theme: ThemeSettings = {
     ...romance,
     id: 'mirror-theme' as ThemeSettings['id'],

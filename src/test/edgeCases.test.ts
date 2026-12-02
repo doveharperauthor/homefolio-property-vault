@@ -25,7 +25,7 @@ function setVerifyTheme(state: AppState, fields: ThemeFields): AppState {
 }
 
 function makeState(): AppState {
-  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance')!;
+  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance-regency')!;
   return {
     frontMatter: SAMPLE_FRONT_MATTER,
     chapters: detectChapters(SAMPLE_MANUSCRIPT),

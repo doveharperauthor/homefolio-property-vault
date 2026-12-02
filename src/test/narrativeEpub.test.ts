@@ -249,7 +249,7 @@ describe('narrative chapter EPUB export', () => {
   it('prints the writer’s typed scene-break mark when no theme ornament is set', async () => {
     const content = ['Opening paragraph.', '', '---', '', 'Closing paragraph.'].join('\n');
 
-    const { xhtml } = await buildAndReadZip(content, { sceneBreakOrnament: '' });
+    const { xhtml } = await buildAndReadZip(content, { sceneBreakType: 'text', sceneBreakOrnament: '' });
 
     expect(xhtml).toContain('<p class="scene-break">---</p>');
     expect(xhtml).not.toContain('<p class="scene-break">***</p>');
@@ -258,7 +258,7 @@ describe('narrative chapter EPUB export', () => {
   it('prints the theme ornament instead of the typed mark when one is set', async () => {
     const content = ['Opening paragraph.', '', '---', '', 'Closing paragraph.'].join('\n');
 
-    const { xhtml } = await buildAndReadZip(content, { sceneBreakOrnament: '◆' });
+    const { xhtml } = await buildAndReadZip(content, { sceneBreakType: 'text', sceneBreakOrnament: '◆' });
 
     expect(xhtml).toContain('<p class="scene-break">◆</p>');
     expect(xhtml).not.toContain('<p class="scene-break">---</p>');

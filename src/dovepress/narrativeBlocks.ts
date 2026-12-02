@@ -1,9 +1,9 @@
 import type { InlineImageToken } from './types';
-import { parseInlineImageToken } from './markdownInline';
+import { parseInlineImageToken, parseSubheadLine } from './markdownInline';
 import { isSceneBreakLine } from './chapterDetector';
 
 export type NarrativeBlock =
-  | { kind: 'paragraph'; text: string }
+  | { kind: 'paragraph'; text: string; subhead?: { level: 2 | 3; text: string } | undefined }
   | { kind: 'image'; token: InlineImageToken }
   | { kind: 'scene-break'; text: string }
   | { kind: 'verse'; lines: string[]; stanzas: string[][] }
@@ -169,13 +169,26 @@ export function parseContentBlocks(content: string): NarrativeBlock[] {
   const lines = normalized.split('\n');
   const blocks: NarrativeBlock[] = [];
   let buffer: string[] = [];
+  let codeFenceOpen = false;
+  let segmentInCode = false;
 
   const flushBuffer = (): void => {
     if (buffer.length === 0) return;
     const segment = buffer.join('\n');
     buffer = [];
     if (segment.trim() === '') return;
-    blocks.push(classifySegment(segment));
+    const block = classifySegment(segment);
+    if (block.kind === 'paragraph' && !segmentInCode) {
+      const segLines = segment.split('\n');
+      const sh = parseSubheadLine(segLines[0] ?? '');
+      if (sh) {
+        blocks.push({ kind: 'paragraph', text: sh.text, subhead: sh });
+        const rest = segLines.slice(1).join('\n').trim();
+        if (rest !== '') blocks.push(classifySegment(rest));
+        return;
+      }
+    }
+    blocks.push(block);
   };
 
   let index = 0;
@@ -205,6 +218,7 @@ export function parseContentBlocks(content: string): NarrativeBlock[] {
         // continue. Paragraphs, scene breaks, images, quotes, and any later
         // (unrelated) fences are still recognised individually instead of
         // being swallowed into one block.
+        if (buffer.length === 0) segmentInCode = codeFenceOpen;
         buffer.push(line);
         index += 1;
         continue;
@@ -254,7 +268,11 @@ export function parseContentBlocks(content: string): NarrativeBlock[] {
       flushBuffer();
     }
 
+    if (buffer.length === 0) segmentInCode = codeFenceOpen;
     buffer.push(line);
+    if (trimmedLine.startsWith('```') && matchNarrativeFence(trimmedLine) === null) {
+      codeFenceOpen = !codeFenceOpen;
+    }
     index += 1;
   }
 

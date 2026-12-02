@@ -6,6 +6,9 @@ import { parseContentBlocks } from '../narrativeBlocks';
 import { InlineText } from './InlineMarkdown';
 import { ChapterImageFigure } from './ChapterImageFigure';
 import { VerseBlock, LetterBlock, ChatBlock, BlockquoteBlock } from './NarrativeElements';
+import { FlourishSceneBreak } from './ThemeBlocks';
+import { getFlourishSvg } from '../flourishes';
+import { SubheadBlock } from './ThemeBlocks';
 
 export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeSettings; chapter?: Chapter | undefined; title: string; author: string }) {
   useEffect(() => { void loadFont(theme.bodyFont); void loadFont(theme.headingFont); }, [theme.bodyFont, theme.headingFont]);
@@ -22,6 +25,9 @@ export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeS
     {parseContentBlocks(content).map((block, i) => {
       if (block.kind === 'image') return <ChapterImageFigure key={i} token={block.token} />;
       if (block.kind === 'scene-break') {
+        if (theme.sceneBreakType === 'flourish' && getFlourishSvg(theme.sceneBreakFlourishId ?? '')) {
+          return <FlourishSceneBreak key={i} id={theme.sceneBreakFlourishId ?? ''} color={theme.textColor} />;
+        }
         if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) return <ChapterImageFigure key={i} token={{ imageId: theme.sceneBreakImageId, altText: 'Scene break ornament', alignment: 'center' }} sceneBreak />;
         return <div key={i} className="text-center my-6 opacity-60">{theme.sceneBreakOrnament || block.text}</div>;
       }
@@ -29,8 +35,9 @@ export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeS
       if (block.kind === 'letter') return <LetterBlock key={i} block={block} theme={theme} />;
       if (block.kind === 'chat') return <ChatBlock key={i} block={block} theme={theme} />;
       if (block.kind === 'blockquote') return <BlockquoteBlock key={i} block={block} theme={theme} />;
+      if (block.subhead) return <SubheadBlock key={i} level={block.subhead.level} text={block.subhead.text} theme={theme} />;
       const isFirst = first; first = false;
-      return <p key={i} className={`${isFirst && theme.dropCaps ? 'drop-cap' : ''} ${isFirst && theme.firstLineSmallCaps ? 'small-caps-first-line' : ''}`} style={{ textIndent: theme.paragraphIndent && !isFirst ? '1.5em' : 0, marginBottom: theme.paragraphIndent ? 0 : '0.75em' }}><InlineText text={block.text} /></p>;
+      return <p key={i} className={`${isFirst && theme.dropCaps ? 'drop-cap' : ''} ${isFirst && theme.firstLineSmallCaps ? 'small-caps-first-line' : ''}`} style={{ textIndent: theme.paragraphIndent && !isFirst ? '1.5em' : 0, marginBottom: theme.paragraphIndent ? 0 : '0.75em', ...(theme.justifyText === false ? { textAlign: 'left' } : {}) }}><InlineText text={block.text} /></p>;
     })}
     {(theme.runningFooter || theme.pageNumbers) && <footer className="relative flex justify-between text-xs opacity-60 mt-8"><span>{theme.runningFooter ? author : ''}</span><span className={theme.pageNumberPosition === 'centered' ? 'absolute left-1/2 -translate-x-1/2' : ''}>{theme.pageNumbers ? '1' : ''}</span></footer>}
   </article>;

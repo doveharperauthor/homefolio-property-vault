@@ -2,6 +2,16 @@ export const FONT_FILES: Record<string, { normal: string; bold?: string; italic?
   "Abril Fatface": {
     "normal": "abril-fatface-normal.ttf"
   },
+  "Atkinson Hyperlegible": {
+    "normal": "atkinson-hyperlegible-regular.ttf",
+    "bold": "atkinson-hyperlegible-bold.ttf",
+    "italic": "atkinson-hyperlegible-italic.ttf"
+  },
+  "OpenDyslexic": {
+    "normal": "opendyslexic-regular.ttf",
+    "bold": "opendyslexic-bold.ttf",
+    "italic": "opendyslexic-italic.ttf"
+  },
   "Alegreya": {
     "normal": "alegreya-normal.ttf",
     "bold": "alegreya-bold.ttf",

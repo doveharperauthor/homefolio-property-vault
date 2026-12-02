@@ -48,7 +48,7 @@ function makeRecord(overrides: Partial<StoredImageRecord> = {}): StoredImageReco
 }
 
 function makeState(): AppState {
-  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance')!;
+  const romance = DEFAULT_THEMES.find((t) => t.id === 'romance-regency')!;
   return {
     frontMatter: SAMPLE_FRONT_MATTER,
     chapters: detectChapters(SAMPLE_MANUSCRIPT),
@@ -202,5 +202,18 @@ describe('Export warnings + matter images (fix 4, items 9 + 10)', () => {
     const result = await buildPdf(state, '6x9');
     expect(result.warnings).toHaveLength(0);
     expect(result.warnings.join(' ')).not.toContain('img_orn_unused');
+  });
+
+  it('PDF: an active text-break theme with a stale sceneBreakImageId produces no warning when a scene break exists (fix 6)', async () => {
+    const state = makeState();
+    state.chapters = [
+      { id: 'c1', title: 'One', content: 'Body text\n\n***\n\nMore body', order: 0, includeInToc: true },
+    ];
+    const theme = state.themes.find((t) => t.id === 'verify-theme')!;
+    theme.sceneBreakType = 'text';
+    theme.sceneBreakImageId = 'img_orn_stale';
+    const result = await buildPdf(state, '6x9');
+    expect(result.warnings).toHaveLength(0);
+    expect(result.warnings.join(' ')).not.toContain('img_orn_stale');
   });
 });

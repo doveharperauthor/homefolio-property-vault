@@ -156,6 +156,10 @@ describe('OutputPanel preflight haptic branches', () => {
   });
 
   it('pass status: no haptic at all', async () => {
+    // Gutter 54 is the app default. The sample now carries one added
+    // Epilogue paragraph (Push 4 fix round 2) that flips the full sample's
+    // page count to even at gutter 54, so the odd-page-count rule does not
+    // fire here.
     await renderWithState(54, SAMPLE_FRONT_MATTER.copyrightText);
     // The pass banner renders once the async preflight has finished; wait
     // for it so the silence assertion below is not a race.

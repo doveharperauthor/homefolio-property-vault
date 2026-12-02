@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Pencil, Trash2 } from 'lucide-react';
 import { DesignPreview } from '../components/DesignPreview';
-import { loadFont } from '../fontCatalog';
 import { useAppState, useAppDispatch } from '../store';
-import { DEFAULT_THEMES } from '../themes';
+import { DEFAULT_THEMES, PRESET_GROUPS } from '../themes';
+import { FLOURISH_CATALOG, getFlourishSvg } from '../flourishes';
+import { FlourishSceneBreak } from '../components/ThemeBlocks';
 import { ThemeSettings, ThemeId, type AppState } from '../types';
 import { FontPicker } from '../components/FontPicker';
 import { ChapterImageFigure } from '../components/ChapterImageFigure';
@@ -21,85 +22,6 @@ import { toAppError } from '../errors';
 // Theme preview card
 // ---------------------------------------------------------------------------
 
-interface ThemeCardProps {
-  theme: ThemeSettings;
-  active: boolean;
-  onSelect: () => void;
-}
-
-const THEME_DESCRIPTIONS: Record<string, string> = {
-  'modern-minimal':
-    'A crisp, modern layout with generous white space and a modern sans-serif heading.',
-  'serif-modern':
-    'A polished editorial look pairing bold serifs with refined typographic details.',
-  romance:
-    'Elegant and ornate, with flowing script accents and classic drop caps.',
-};
-
-function ThemeCard({ theme, active, onSelect }: ThemeCardProps) {
-  useEffect(() => { void loadFont(theme.bodyFont); void loadFont(theme.headingFont); }, [theme.bodyFont, theme.headingFont]);
-  const description =
-    THEME_DESCRIPTIONS[theme.id] ?? 'A custom typographic theme.';
-
-  return (
-    <Button
-      type="button"
-      onClick={onSelect}
-      variant="outline"
-      aria-pressed={active}
-      className="group relative block h-auto w-full whitespace-normal rounded-none border border-black dark:border-white bg-white dark:bg-black p-0 text-left text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"
-    >
-      {active && (
-        <span className="absolute top-2 right-2 rounded-none bg-black dark:bg-white px-2 py-1 text-[12px] font-bold text-white dark:text-black">
-          Active
-        </span>
-      )}
-
-      {/* Visual preview — book page: keep the book theme's own colors/fonts */}
-      <div
-        className="overflow-hidden px-4 pt-4 pb-3"
-        style={{
-          backgroundColor: theme.backgroundColor,
-          fontFamily: theme.bodyFont,
-          color: theme.textColor,
-          minHeight: 90,
-        }}
-      >
-        <p
-          className="font-bold mb-1 leading-tight"
-          style={{
-            fontFamily: theme.headingFont,
-            fontSize: theme.headingFontSize * 0.55,
-            color: theme.textColor,
-            textAlign:
-              theme.chapterHeadingStyle === 'centered' ? 'center' : 'left',
-          }}
-        >
-          Chapter One
-        </p>
-        <p
-          style={{
-            fontFamily: theme.bodyFont,
-            fontSize: theme.bodyFontSize * 0.72,
-            lineHeight: theme.lineSpacing,
-            color: theme.textColor,
-          }}
-        >
-          The first paragraph of your story begins here, drawing the reader
-          gently into your world…
-        </p>
-      </div>
-
-      {/* Card footer — app chrome */}
-      <div className="border-t border-black dark:border-white bg-white dark:bg-black px-4 py-3">
-        <p className="text-[16px] font-bold text-black dark:text-white">{theme.name}</p>
-        <p className="mt-1 text-[13px] leading-snug text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-          {description}
-        </p>
-      </div>
-    </Button>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Micro preview — the exact visual effect of one setting, in the active theme
@@ -194,7 +116,11 @@ export default function ThemesPanel() {
   const dispatch = useAppDispatch();
 
   const activeTheme =
-    state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0] ?? DEFAULT_THEMES[0];
+    state.themes.find((t) => t.id === state.activeThemeId) ??
+    state.themes.find((t) => t.id === 'modern-minimal') ??
+    state.themes[0] ??
+    DEFAULT_THEMES.find((t) => t.id === 'modern-minimal') ??
+    DEFAULT_THEMES[0];
 
   const [expanded, setExpanded] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -210,13 +136,18 @@ export default function ThemesPanel() {
   // Picker UI state only: 'image' here means "show the image picker", NOT a
   // committed theme change. sceneBreakType is committed only after a file
   // saves successfully (Opus item 3 step 2).
-  const [sceneBreakPickerMode, setSceneBreakPickerMode] = useState<'text' | 'image' | null>(null);
+  const [sceneBreakPickerMode, setSceneBreakPickerMode] = useState<'text' | 'flourish' | 'image' | null>(null);
   // Reset the picker whenever the active theme changes.
   useEffect(() => {
     setSceneBreakPickerMode(null);
   }, [activeTheme?.id]);
-  const sceneBreakMode: 'text' | 'image' =
-    sceneBreakPickerMode ?? (activeTheme?.sceneBreakType === 'image' && activeTheme?.sceneBreakImageId ? 'image' : 'text');
+  const sceneBreakMode: 'text' | 'flourish' | 'image' =
+    sceneBreakPickerMode ??
+    (activeTheme?.sceneBreakType === 'image' && activeTheme?.sceneBreakImageId
+      ? 'image'
+      : activeTheme?.sceneBreakType === 'flourish' && getFlourishSvg(activeTheme?.sceneBreakFlourishId ?? '') !== null
+      ? 'flourish'
+      : 'text');
   const spacingFocusedRef = useRef(false);
 
   const lineSpacingValue = activeTheme?.lineSpacing ?? 1.6;
@@ -230,7 +161,8 @@ export default function ThemesPanel() {
 
   // The preset version of the active theme (or the first if custom)
   const presetTheme =
-    DEFAULT_THEMES.find((t) => t.id === activeTheme.id) ?? DEFAULT_THEMES[0];
+    DEFAULT_THEMES.find((t) => t.id === activeTheme.id) ??
+    DEFAULT_THEMES.find((t) => t.id === 'modern-minimal');
 
   function update(partial: Partial<ThemeSettings>) {
     if (!activeTheme) return;
@@ -288,6 +220,57 @@ export default function ThemesPanel() {
       void deleteSceneBreakImageIfUnreferenced(stateAfter, oldId);
     }
   };
+
+  const headingImageFileRef = useRef<HTMLInputElement | null>(null);
+  const [headingImageBusy, setHeadingImageBusy] = useState(false);
+  const [headingImageError, setHeadingImageError] = useState<string | null>(null);
+
+  async function deleteHeadingImageIfUnreferenced(stateAfter: AppState, imageId: string): Promise<void> {
+    try {
+      if (!collectReferencedImageIds(stateAfter).has(imageId)) {
+        await deleteImageRecord(imageId);
+      }
+    } catch (err) {
+      logger.warn('STORAGE', 'Failed to delete replaced heading image record', {
+        id: imageId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  const handleHeadingImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeTheme) return;
+    setHeadingImageBusy(true);
+    setHeadingImageError(null);
+    try {
+      const { imageId } = await uploadImageFile(file);
+      const oldId = activeTheme.chapterHeadingImageId;
+      const updatedTheme: ThemeSettings = { ...activeTheme, chapterHeadingImageId: imageId };
+      update({ chapterHeadingImageId: imageId });
+      logger.info('MEDIA', 'Heading image set', { imageId });
+      if (oldId && oldId !== imageId) {
+        const stateAfter: AppState = { ...state, themes: state.themes.map((t) => (t.id === activeTheme.id ? updatedTheme : t)) };
+        await deleteHeadingImageIfUnreferenced(stateAfter, oldId);
+      }
+    } catch (err) {
+      setHeadingImageError(toAppError(err, 'MEDIA').message);
+    } finally {
+      setHeadingImageBusy(false);
+    }
+  };
+
+  function handleRemoveHeadingImage() {
+    if (!activeTheme) return;
+    const oldId = activeTheme.chapterHeadingImageId;
+    const updatedTheme: ThemeSettings = { ...activeTheme, chapterHeadingImageId: undefined };
+    update({ chapterHeadingImageId: undefined });
+    if (oldId) {
+      const stateAfter: AppState = { ...state, themes: state.themes.map((t) => (t.id === activeTheme.id ? updatedTheme : t)) };
+      void deleteHeadingImageIfUnreferenced(stateAfter, oldId);
+    }
+  }
 
   function clampSpacing(v: number) {
     return Math.min(2.5, Math.max(1.0, v));
@@ -361,14 +344,53 @@ export default function ThemesPanel() {
           Choose a theme
         </h2>
         <div className="flex flex-col gap-4">
-          {state.themes.map((theme) => (
-              <ThemeCard
-                key={theme.id}
-                theme={theme}
-                active={theme.id === state.activeThemeId}
-                onSelect={() => handleSelectTheme(theme.id)}
-              />
-            ))}
+          {PRESET_GROUPS.map((g) => (
+            <section key={g.code} aria-labelledby={`grp-${g.code}`} className="mb-4">
+              <span id={`grp-${g.code}`} className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">
+                // {g.code} · {g.label}
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {g.ids.map((id) => {
+                  const t = DEFAULT_THEMES.find((dt) => dt.id === id);
+                  if (!t) return null;
+                  const selected = activeTheme.id === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleSelectTheme(id)}
+                      className={`rounded-none border border-black dark:border-white p-3 text-left transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
+                        selected ? 'border-2 bg-black text-white dark:bg-white dark:text-black' : 'bg-white text-black dark:bg-black dark:text-white'
+                      }`}
+                    >
+                      <span className="block text-[15px] font-black">{t.name}</span>
+                      <span className="block text-[11px] font-mono uppercase tracking-widest">{t.headingFont} / {t.bodyFont}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          {state.themes
+            .filter((t) => !DEFAULT_THEMES.some((dt) => dt.id === t.id))
+            .map((t) => {
+              const selected = activeTheme.id === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => handleSelectTheme(t.id)}
+                  className={`rounded-none border border-black dark:border-white p-3 text-left transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
+                    selected ? 'border-2 bg-black text-white dark:bg-white dark:text-black' : 'bg-white text-black dark:bg-black dark:text-white'
+                  }`}
+                >
+                  <span className="block text-[15px] font-black">{t.name}</span>
+                  <span className="block text-[11px] font-mono uppercase tracking-widest">{t.headingFont} / {t.bodyFont}</span>
+                </button>
+              );
+            })}
           <Button
             type="button"
             variant="outline"
@@ -625,7 +647,19 @@ export default function ThemesPanel() {
                       : 'bg-white text-black dark:bg-black dark:text-white'
                   }`}
                 >
-                  Text
+                  TEXT GLYPH
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sceneBreakMode === 'flourish'}
+                  onClick={() => setSceneBreakPickerMode('flourish')}
+                  className={`rounded-none border border-black dark:border-white px-4 py-2 text-[15px] transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
+                    sceneBreakMode === 'flourish'
+                      ? 'bg-black text-white dark:bg-white dark:text-black'
+                      : 'bg-white text-black dark:bg-black dark:text-white'
+                  }`}
+                >
+                  FLOURISH
                 </button>
                 <button
                   type="button"
@@ -637,7 +671,7 @@ export default function ThemesPanel() {
                       : 'bg-white text-black dark:bg-black dark:text-white'
                   }`}
                 >
-                  Image
+                  CUSTOM IMAGE
                 </button>
               </div>
               {sceneBreakMode === 'text' && (
@@ -717,6 +751,38 @@ export default function ThemesPanel() {
                   {sceneBreakError !== null && (
                     <p role="alert" className="text-[13px] text-red-700 dark:text-red-300">{sceneBreakError}</p>
                   )}
+                </>
+              )}
+              {sceneBreakMode === 'flourish' && (
+                <>
+                  <div className="grid grid-cols-4 gap-2">
+                    {FLOURISH_CATALOG.map(({ id, label }) => {
+                      const selected = activeTheme.sceneBreakType === 'flourish' && activeTheme.sceneBreakFlourishId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-label={label}
+                          aria-pressed={selected}
+                          onClick={() => update({ sceneBreakType: 'flourish', sceneBreakFlourishId: id })}
+                          className={`rounded-none border border-black dark:border-white p-2 transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 ${
+                            selected ? 'bg-black text-white dark:bg-white dark:text-black' : 'bg-white text-black dark:bg-black dark:text-white'
+                          }`}
+                        >
+                          <FlourishSceneBreak id={id} color="currentColor" width={64} height={10} style={{ margin: 0 }} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <MicroPreview label="Flourish scene break">
+                    <div style={{ fontFamily: activeTheme.bodyFont, color: activeTheme.textColor }}>
+                      <p style={{ margin: 0 }}>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p>
+                      {activeTheme.sceneBreakFlourishId !== undefined && (
+                        <FlourishSceneBreak id={activeTheme.sceneBreakFlourishId} color={activeTheme.textColor} />
+                      )}
+                      <p style={{ margin: 0 }}>Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p>
+                    </div>
+                  </MicroPreview>
                 </>
               )}
             </Row>
@@ -910,7 +976,7 @@ export default function ThemesPanel() {
                 className="flex w-full items-center justify-between rounded-none px-4 py-3 text-left text-[14px] font-bold text-black dark:text-white transition-none hover:opacity-60 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
               >
                 <span>Advanced Print & Geometry Settings</span>
-                <span className="text-[12px] font-mono font-bold">{showAdvanced ? '[-] HIDE' : '[+] SHOW (6)'}</span>
+                <span className="text-[12px] font-mono font-bold">{showAdvanced ? '[-] HIDE' : '[+] SHOW (7)'}</span>
               </button>
               {showAdvanced && (
                 <div className="border-t border-black dark:border-white p-4 space-y-5 bg-[#FAFAFA] dark:bg-[#0A0A0A]">
@@ -1011,6 +1077,120 @@ export default function ThemesPanel() {
                       Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
                     </div>
                   </MicroPreview>
+
+                  {/* JUSTIFY TEXT */}
+                  <Row label="JUSTIFY TEXT">
+                    <div className="grid grid-cols-2 border border-black dark:border-white">
+                      {[
+                        { label: 'JUSTIFIED', value: true },
+                        { label: 'RAGGED RIGHT', value: false },
+                      ].map((opt, i) => {
+                        const active = (activeTheme.justifyText ?? true) === opt.value;
+                        return (
+                          <button
+                            key={String(opt.value)}
+                            type="button"
+                            disabled={!isCustomActive}
+                            aria-pressed={active}
+                            onClick={() => { void hapticTap(); update({ justifyText: opt.value }); }}
+                            className={`flex items-center justify-center rounded-none px-2 py-2.5 text-[13px] font-bold transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40 ${
+                              i === 1 ? 'border-l border-black dark:border-white' : ''
+                            } ${
+                              active
+                                ? 'bg-black text-white dark:bg-white dark:text-black'
+                                : 'bg-white text-black dark:bg-black dark:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </Row>
+
+                  {/* 03 · SUBHEADS */}
+                  <span className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">// 03 · SUBHEADS</span>
+                  <div className="mb-2 flex gap-2" role="group" aria-label="Subhead style">
+                    {([['left', 'LEFT'], ['centered', 'CENTER'], ['small-caps', 'SMALL CAPS']] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        disabled={!isCustomActive}
+                        aria-pressed={(activeTheme.subheadStyle ?? 'left') === value}
+                        onClick={() => update({ subheadStyle: value })}
+                        className={`rounded-none border border-black dark:border-white px-4 py-2 text-[15px] transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40 ${
+                          (activeTheme.subheadStyle ?? 'left') === value ? 'bg-black text-white dark:bg-white dark:text-black' : 'bg-white text-black dark:bg-black dark:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* 04 · HEADING IMAGE */}
+                  <span className="block text-[11px] font-mono font-black tracking-widest text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)] mb-2">// 04 · HEADING IMAGE</span>
+                  {activeTheme.chapterHeadingImageId !== undefined && (
+                    <ChapterImageFigure
+                      token={{ imageId: activeTheme.chapterHeadingImageId, altText: 'Chapter heading image', alignment: 'center' }}
+                    />
+                  )}
+                  <div className="flex gap-2 mb-2">
+                    <button
+                      type="button"
+                      disabled={!isCustomActive || headingImageBusy}
+                      onClick={() => headingImageFileRef.current?.click()}
+                      className="rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] text-white dark:text-black transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                    >
+                      CHOOSE DEFAULT BANNER / SPOT ART
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isCustomActive || headingImageBusy}
+                      onClick={handleRemoveHeadingImage}
+                      className="rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-2 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                    >
+                      REMOVE
+                    </button>
+                  </div>
+                  <input
+                    ref={headingImageFileRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    aria-label="Heading image file"
+                    className="hidden"
+                    onChange={(e) => void handleHeadingImageFile(e)}
+                  />
+                  {headingImageError !== null && (
+                    <p role="alert" className="text-[13px] text-red-700 dark:text-red-300">{headingImageError}</p>
+                  )}
+                  <Row label="Image placement">
+                    <select
+                      disabled={!isCustomActive}
+                      value={activeTheme.chapterHeadingImagePlacement ?? 'above-number'}
+                      onChange={(e) => update({ chapterHeadingImagePlacement: e.target.value as NonNullable<ThemeSettings['chapterHeadingImagePlacement']> })}
+                      className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                    >
+                      <option value="above-number">Above Number</option>
+                      <option value="between-number-and-title">Between Number & Title</option>
+                      <option value="below-title">Below Title</option>
+                    </select>
+                  </Row>
+                  <div className="flex gap-2" role="group" aria-label="Heading image width">
+                    {([['spot', 'Spot Art'], ['full', 'Full Width Banner']] as const).map(([w, label]) => (
+                      <button
+                        key={w}
+                        type="button"
+                        disabled={!isCustomActive}
+                        aria-pressed={(activeTheme.chapterHeadingImageWidth ?? 'spot') === w}
+                        onClick={() => update({ chapterHeadingImageWidth: w })}
+                        className={`rounded-none border border-black dark:border-white px-4 py-2 text-[15px] transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40 ${
+                          (activeTheme.chapterHeadingImageWidth ?? 'spot') === w ? 'bg-black text-white dark:bg-white dark:text-black' : 'bg-white text-black dark:bg-black dark:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

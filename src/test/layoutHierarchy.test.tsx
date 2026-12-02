@@ -20,7 +20,7 @@ import { render, cleanup, fireEvent, waitFor, screen, within } from '@testing-li
 // Vitest's 5s default per-test wall clock (the panel-readiness waits alone
 // carry a 10s budget, same as mobileLayout's goToChapterText). Assertions
 // are unchanged; this only raises the harness wall-clock limit for this file.
-vi.setConfig({ testTimeout: 15_000 });
+vi.setConfig({ testTimeout: 60_000 });
 import App from '../dovepress/App';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 import type { AppState } from '../dovepress/types';
@@ -305,8 +305,21 @@ describe('layout hierarchy', () => {
     const grid = gridAncestor(indent, 2);
     expect(grid.contains(block)).toBe(true);
 
-    expect(indent.getAttribute('aria-pressed')).toBe('false');
-    expect(block.getAttribute('aria-pressed')).toBe('true');
+    // Default theme (modern-minimal) uses first-line indents per the Push 4
+    // spec — block spacing is only for executive/swiss/accessible presets.
+    expect(indent.getAttribute('aria-pressed')).toBe('true');
+    expect(block.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(block);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Block Paragraphs' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+    });
+    expect(
+      screen.getByRole('button', { name: 'First-line Indent' }).getAttribute('aria-pressed'),
+    ).toBe('false');
 
     fireEvent.click(indent);
 

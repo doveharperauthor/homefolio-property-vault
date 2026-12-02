@@ -15,7 +15,8 @@ import {
   type MatterPage,
 } from './frontMatter';
 import { FONT_FILES } from './fontCatalog';
-import { DEFAULT_THEMES } from './themes';
+import { DEFAULT_THEMES, resolveThemeId, resolveSubheadStyle, resolveHeadingImage } from './themes';
+import { getFlourishSvg, renderFlourishToDataUrl } from './flourishes';
 import { markdownToHtmlInline, parseInlineFormatting, extractInlineImageTokens, parseInlineImageToken, splitContentBlocks } from './markdownInline';
 import { collectReferencedImageIds } from './imageReferences';
 import { parseContentBlocks } from './narrativeBlocks';
@@ -186,8 +187,13 @@ function base64ToUint8(base64: string): Uint8Array {
 }
 
 function activeTheme(state: AppState): ThemeSettings {
+  const resolvedId = resolveThemeId(state.activeThemeId);
   return (
-    state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0] ?? DEFAULT_THEMES[0] ?? (() => { throw ERR_EXPORT_NO_THEME(); })()
+    state.themes.find((t) => t.id === resolvedId) ??
+    state.themes.find((t) => t.id === 'modern-minimal') ??
+    state.themes[0] ??
+    DEFAULT_THEMES.find((t) => t.id === 'modern-minimal') ??
+    (() => { throw ERR_EXPORT_NO_THEME(); })()
   );
 }
 
@@ -217,6 +223,8 @@ export function isTocChapter(chapter: Chapter): boolean {
 // ---------------------------------------------------------------------------
 
 function epubCss(theme: ThemeSettings, fontCss: string): string {
+  const s2 = resolveSubheadStyle(theme, 2);
+  const s3 = resolveSubheadStyle(theme, 3);
   return [
     fontCss,
     'body { font-family: "' + theme.bodyFont + '", serif; font-size: ' + theme.bodyFontSize + 'px; line-height: ' + theme.lineSpacing + '; color: ' + theme.textColor + '; }',
@@ -244,6 +252,9 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     'figcaption { font-size: 0.8em; font-style: italic; margin-top: 0.4em; }',
     'figure.fig-scene { text-align: center; margin: 1.5em 0; }',
     'figure.fig-scene img { max-width: 160px; height: auto; }',
+    'figure.chapter-banner { margin: 0 0 1em 0; text-align: center; }',
+    'figure.chapter-banner-spot img { max-width: 140px; height: auto; }',
+    'figure.chapter-banner-full img { width: 100%; max-height: 180px; object-fit: cover; }',
     '.image-missing { border: 1px solid currentColor; padding: 1em; text-align: center; font-style: italic; margin: 1.5em 0; }',
     'img.cover { max-width: 100%; max-height: 100%; }',
     '.halftitle { text-align: center; margin-top: 35vh; text-transform: uppercase; letter-spacing: 0.08em; }',
@@ -252,7 +263,18 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     '.part-roman { font-family: monospace; letter-spacing: 0.3em; text-transform: uppercase; margin: 0 0 1em 0; }',
     '.part-title { font-size: 1.8em; font-weight: bold; margin: 0 0 0.5em 0; }',
     '.part-subtitle { font-style: italic; margin: 0; }',
-    'h2.subhead { font-size: 1.2em; text-align: left; margin: 1.5em 0 0.5em 0; }',
+    'h2.subhead { font-family: "' + s2.fontFamily + '", serif; font-size: ' + String(Math.round((s2.sizePx / theme.bodyFontSize) * 10000) / 10000) + 'em; text-align: ' + s2.align + '; margin: 1.8em 0 0.6em 0; page-break-after: avoid; break-after: avoid;' + (s2.smallCaps ? ' font-variant: small-caps; letter-spacing: 0.05em;' : '') + ' }',
+    'h3.subhead-3 { font-family: "' + s3.fontFamily + '", serif; font-size: ' + String(Math.round((s3.sizePx / theme.bodyFontSize) * 10000) / 10000) + 'em; font-style: italic; text-align: ' + s3.align + '; margin: 1.8em 0 0.6em 0; page-break-after: avoid; break-after: avoid;' + (s3.smallCaps ? ' font-variant: small-caps; letter-spacing: 0.05em;' : '') + ' }',
+    theme.justifyText === false ? 'body, p { text-align: left !important; }' : '',
+    // The blanket rule above also left-aligns centered items (it beats their
+    // own rules via !important), so re-center them after it. The chapter
+    // number keeps the theme's own alignment, not a fixed value.
+    theme.justifyText === false
+      ? '.scene-break, .title-page p, .dedication p, .epigraph, .epigraph p, .subtitle, .part-roman, .part-subtitle, .image-missing p { text-align: center !important; }'
+      : '',
+    theme.justifyText === false
+      ? '.chapter-number { text-align: ' + (theme.chapterHeadingStyle === 'left' ? 'left' : 'center') + ' !important; }'
+      : '',
     '.verse { margin: 1.5em 0; text-align: center; }',
     '.verse .stanza { display: inline-block; text-align: left; margin-bottom: 1em; text-indent: -1.5em; padding-left: 1.5em; }',
     'blockquote.letter { margin: 1.5em 1.5em; padding: 0.8em 1.2em; border-left: 2px solid #666; font-style: italic; }',
@@ -273,20 +295,39 @@ function chapterXhtml(
   theme: ThemeSettings,
   index: number,
   images: Map<string, string | null> = new Map(),
+  flourishHref: string | null = null,
 ): string {
   const lines = chapterHeadingLines(
     chapter.title,
     index + 1,
     theme.chapterNumberFormat ?? 'words-title',
   );
-  const heading =
+  const banner = resolveHeadingImage(chapter, theme);
+  const bannerImgHref = banner ? images.get(banner.imageId) : null;
+  const bannerHtml = banner && bannerImgHref
+    ? '<figure class="chapter-banner chapter-banner-' + banner.width + '"><img src="' + bannerImgHref + '" alt="" /></figure>'
+    : '';
+  const numberLineHtml =
     lines.length === 2
-      ? '<p class="chapter-number">' +
-        escapeXml(lines[0] ?? chapter.title) +
-        '</p><h1>' +
-        markdownToHtmlInline(lines[1] ?? chapter.title) +
-        '</h1>'
-      : '<h1>' + markdownToHtmlInline(lines[0] ?? chapter.title) + '</h1>';
+      ? '<p class="chapter-number">' + escapeXml(lines[0] ?? chapter.title) + '</p>'
+      : '';
+  const titleLineHtml =
+    '<h1>' + markdownToHtmlInline(lines.length === 2 ? (lines[1] ?? chapter.title) : (lines[0] ?? chapter.title)) + '</h1>';
+  const placement = banner?.placement ?? 'above-number';
+  let heading: string;
+  if (!bannerImgHref) {
+    heading = numberLineHtml + titleLineHtml;
+  } else if (placement === 'above-number') {
+    heading = bannerHtml + numberLineHtml + titleLineHtml;
+  } else if (placement === 'below-title') {
+    heading = numberLineHtml + titleLineHtml + bannerHtml;
+  } else {
+    // between-number-and-title: after the number <p> when there is one,
+    // otherwise before the <h1> (same as above-number with 1 heading line).
+    heading = lines.length === 2
+      ? numberLineHtml + bannerHtml + titleLineHtml
+      : bannerHtml + titleLineHtml;
+  }
   const epi = chapter.epigraph
     ? '<p class="epigraph">' + markdownToHtmlInline(chapter.epigraph) + '</p>\n'
     : '';
@@ -295,10 +336,14 @@ function chapterXhtml(
     : '';
   const blocks = parseContentBlocks(chapter.content);
   let subheadCount = 0;
+  let h3Count = 0;
   let textParaIndex = 0;
   const body = blocks
     .map((block) => {
       if (block.kind === 'scene-break') {
+        if (theme.sceneBreakType === 'flourish' && flourishHref) {
+          return '<figure class="fig-scene"><img src="' + flourishHref + '" alt="" /></figure>';
+        }
         if (theme.sceneBreakType === 'image' && theme.sceneBreakImageId) {
           const sceneHref = images.get(theme.sceneBreakImageId);
           if (sceneHref) {
@@ -355,20 +400,17 @@ function chapterXhtml(
         const citeHtml = block.attribution ? '<cite>— ' + escapeXml(block.attribution) + '</cite>' : '';
         return '<blockquote class="epigraph"><p>' + quoteHtml + '</p>' + citeHtml + '</blockquote>';
       }
-      const p = block.text;
-      const trimmed = p.trim();
-      if (trimmed.startsWith('## ') && !trimmed.startsWith('### ')) {
-        // First line is the subheading; any following lines stay a paragraph.
-        const firstBreak = trimmed.indexOf('\n');
-        const headLine = firstBreak === -1 ? trimmed : trimmed.slice(0, firstBreak);
-        const rest = firstBreak === -1 ? '' : trimmed.slice(firstBreak + 1).trim();
-        const headText = plainTitle(headLine).replace(/`/g, '').trim();
-        if (!headText) return '';
-        subheadCount += 1;
-        const anchor = 'ch' + (index + 1) + '-h' + subheadCount;
-        const head = '<h2 class="subhead" id="' + anchor + '">' + escapeXml(headText) + '</h2>';
-        return rest ? head + '\n<p>' + markdownToHtmlInline(rest) + '</p>' : head;
+      if (block.subhead) {
+        if (block.subhead.level === 2) {
+          subheadCount += 1;
+          const anchor = 'ch' + (index + 1) + '-h' + subheadCount;
+          return '<h2 class="subhead" id="' + anchor + '">' + markdownToHtmlInline(block.subhead.text) + '</h2>';
+        }
+        h3Count += 1;
+        const anchor3 = 'ch' + (index + 1) + '-h3-' + h3Count;
+        return '<h3 class="subhead-3" id="' + anchor3 + '">' + markdownToHtmlInline(block.subhead.text) + '</h3>';
       }
+      const p = block.text;
       const isFirstText = textParaIndex === 0;
       textParaIndex += 1;
       const cls: string[] = [];
@@ -398,28 +440,20 @@ export interface SubheadingEntry {
 }
 
 /**
- * `## ` headings from a chapter's markdown, in order, as plain text with
- * stable anchors. `### ` and deeper headings are ignored; a bare `## `
+ * `## ` subheads from a chapter's content blocks, in order, as plain text
+ * with stable anchors. `### ` and deeper headings are ignored; a bare `## `
  * with no text creates no entry; links, bold/italic and inline code are
- * stripped to plain text (via plainTitle + backtick removal). Only headings
- * that begin a paragraph (first line or preceded by a blank line) are
- * counted, matching the anchors chapterXhtml renders.
+ * stripped to plain text (via plainTitle + backtick removal). Anchors match
+ * what chapterXhtml renders, since both derive from parseContentBlocks.
  */
 export function extractSubheadings(content: string, chapterIndex: number): SubheadingEntry[] {
   const entries: SubheadingEntry[] = [];
   let n = 0;
-  let atParagraphStart = true;
-  for (const rawLine of content.split('\n')) {
-    const line = rawLine.trim();
-    const blank = line === '';
-    if (atParagraphStart && !blank && line.startsWith('## ') && !line.startsWith('### ')) {
-      const text = plainTitle(line).replace(/`/g, '').trim();
-      if (text) {
-        n += 1;
-        entries.push({ text, anchor: 'ch' + (chapterIndex + 1) + '-h' + n });
-      }
-    }
-    atParagraphStart = blank;
+  for (const block of parseContentBlocks(content)) {
+    if (block.kind !== 'paragraph' || block.subhead?.level !== 2) continue;
+    n += 1;
+    const text = plainTitle(block.subhead.text).replace(/`/g, '').trim();
+    if (text) entries.push({ text, anchor: 'ch' + (chapterIndex + 1) + '-h' + n });
   }
   return entries;
 }
@@ -706,6 +740,14 @@ export async function buildEpub(rawState: AppState, warnings?: string[]): Promis
   ) {
     if (!referencedImageIds.has(theme.sceneBreakImageId)) referencedImageIds.set(theme.sceneBreakImageId, true);
   }
+  for (const ch of chapters) {
+    if (ch.headingImageId && !referencedImageIds.has(ch.headingImageId)) {
+      referencedImageIds.set(ch.headingImageId, true);
+    }
+  }
+  if (theme.chapterHeadingImageId && !referencedImageIds.has(theme.chapterHeadingImageId)) {
+    referencedImageIds.set(theme.chapterHeadingImageId, true);
+  }
   logger.info('EPUB', 'EPUB export started', { chapterCount: chapters.length, imageCount: referencedImageIds.size });
 
   const imageHrefs = new Map<string, string | null>();
@@ -817,7 +859,7 @@ export async function buildEpub(rawState: AppState, warnings?: string[]): Promis
   oebps.file('nav.xhtml', nav);
   oebps.file('toc.ncx', ncx);
   const fontCss: string[] = [];
-  for (const family of new Set([theme.bodyFont, theme.headingFont])) {
+  for (const family of new Set([theme.bodyFont, theme.headingFont, theme.subheadFont].filter((f): f is string => !!f))) {
     if (isCustomFont(family)) {
       // Imported families live in IndexedDB, not in /fonts/ — bundle the stored bytes.
       const records = await loadCustomFontsByFamily(family);
@@ -839,6 +881,19 @@ export async function buildEpub(rawState: AppState, warnings?: string[]): Promis
       oebps.file('fonts/' + file, await response.arrayBuffer());
       fontCss.push(`@font-face { font-family: "${family}"; src: url("fonts/${file}"); font-weight: ${style === 'bold' ? 700 : 400}; font-style: ${style === 'italic' ? 'italic' : 'normal'}; }`);
       manifest.push(`<item id="font-${file.replace(/\./g, '-')}" href="fonts/${file}" media-type="font/ttf"/>`);
+    }
+  }
+  const hasSceneBreak = chapters.some((ch) =>
+    splitContentBlocks(ch.content).some((b) => isSceneBreakLine(b)),
+  );
+  let flourishHref: string | null = null;
+  if (theme.sceneBreakType === 'flourish' && hasSceneBreak) {
+    const svg = getFlourishSvg(theme.sceneBreakFlourishId ?? '', { width: 160, height: 24 });
+    if (svg) {
+      const coloredSvg = svg.replace(/currentColor/g, theme.textColor);
+      oebps.file('images/flourish.svg', coloredSvg);
+      manifest.push('<item id="img-flourish" href="images/flourish.svg" media-type="image/svg+xml"/>');
+      flourishHref = 'images/flourish.svg';
     }
   }
   oebps.file('content.opf', opf.replace('</manifest>', manifest.slice(coreManifestCount).join('\n') + '</manifest>'));
@@ -868,7 +923,7 @@ export async function buildEpub(rawState: AppState, warnings?: string[]): Promis
   for (const m of matterFiles) oebps.file(m.href, matterXhtml(m.page, imageHrefs));
   if (tocOn) oebps.file('toc.xhtml', visualTocXhtml(title, tocEntries));
   chapters.forEach((ch, i) => {
-    oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme, i, imageHrefs));
+    oebps.file('chapter-' + (i + 1) + '.xhtml', chapterXhtml(ch, theme, i, imageHrefs, flourishHref));
   });
 
   const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
@@ -943,10 +998,12 @@ export interface StyledParagraphOptions {
   paragraphIndent: boolean;
   sceneBreakOrnament: string;
   justify?: boolean;    // full justification of non-final lines (default true)
+  subhead?: { font: string; h2Size: number; align: 'left' | 'center'; smallCaps: boolean } | undefined; // h2Size in pt
   finishPage: () => void;
   newPage: () => void;
   images?: Map<string, ResolvedPdfImage | null>;
   sceneBreakImageId?: string;
+  sceneBreakFlourish?: { dataUrl: string } | undefined;
 }
 
 interface StyledToken { text: string; style: string; url?: string }
@@ -1026,6 +1083,13 @@ export function renderStyledParagraphs(
     if (block.kind === 'scene-break') {
       y += lh;
       if (y + lh > pageH - margin) breakPage();
+      if (opts.sceneBreakFlourish) {
+        if (y + 18 + 12 > pageH - margin) breakPage();
+        doc.addImage(opts.sceneBreakFlourish.dataUrl, 'PNG', x + (maxWidth - 120) / 2, y, 120, 18);
+        y += 30;
+        firstPara = false;
+        continue;
+      }
       const sceneImg = opts.sceneBreakImageId ? opts.images?.get(opts.sceneBreakImageId) : undefined;
       if (sceneImg) {
         const targetW = Math.min(160, maxWidth * 0.5);
@@ -1256,6 +1320,22 @@ export function renderStyledParagraphs(
       doc.setFont(bodyFont, 'normal');
       doc.setFontSize(bodySize);
       firstPara = false;
+      continue;
+    }
+
+    if (block.subhead) {
+      const level = block.subhead.level;
+      const sub = opts.subhead ?? { font: bodyFont, h2Size: bodySize * 1.3, align: 'left' as const, smallCaps: false };
+      let size = level === 2 ? sub.h2Size : sub.h2Size * 0.8;
+      let text = sub.smallCaps ? plainTitle(block.subhead.text) : block.subhead.text;
+      if (sub.smallCaps) { text = text.toUpperCase(); size *= 0.85; }
+      doc.setFont(sub.font, 'bold');
+      doc.setFontSize(size);
+      const nLines = (doc.splitTextToSize(plainTitle(text), maxWidth) as string[]).length;
+      const need = 18 + nLines * size * 1.2 + 8 + 2 * lh;
+      if (y + need > pageH - margin) breakPage(); else y += 18;
+      y = drawStyledHeading(doc, text, sub.align === 'center' ? x + maxWidth / 2 : x, y, maxWidth, sub.font, size, sub.align);
+      y += 8;
       continue;
     }
 
@@ -1638,6 +1718,14 @@ export function normalizeTheme(theme: ThemeSettings): ThemeSettings {
     chapterNumberFormat: theme.chapterNumberFormat ?? 'words-title',
     headerStyle: theme.headerStyle ?? 'mirrored',
     pageNumberPosition: theme.pageNumberPosition ?? 'outside',
+    justifyText: theme.justifyText ?? true,
+    subheadStyle: theme.subheadStyle ?? 'left',
+    chapterHeadingImagePlacement: theme.chapterHeadingImagePlacement ?? 'above-number',
+    chapterHeadingImageWidth: theme.chapterHeadingImageWidth ?? 'spot',
+    sceneBreakType:
+      theme.sceneBreakType === 'flourish' && !getFlourishSvg(theme.sceneBreakFlourishId ?? '')
+        ? 'text'
+        : theme.sceneBreakType ?? 'text',
   };
 }
 
@@ -2002,7 +2090,7 @@ function epubFontMime(format: FontFormat): string {
 }
 
 function pdfFontSpecs(theme: ThemeSettings): PdfFontSpec[] {
-  return [...new Set([theme.bodyFont, theme.headingFont])].flatMap(family => {
+  return [...new Set([theme.bodyFont, theme.headingFont, theme.subheadFont].filter((f): f is string => !!f))].flatMap(family => {
     if (isCustomFont(family)) {
       const info = getCustomFontDetails(family);
       if (!info) throw ERR_EXPORT_FONT_UNAVAILABLE(family, 'normal', 'IndexedDB');
@@ -2091,6 +2179,15 @@ export async function buildBatchSeriesZip(
   return zip.generateAsync({ type: 'blob' });
 }
 
+/** True when this environment can rasterize to a canvas (real browsers). False in jsdom tests. */
+function canvas2dAvailable(): boolean {
+  try {
+    return typeof document !== 'undefined' && document.createElement('canvas').getContext('2d') !== null;
+  } catch {
+    return false;
+  }
+}
+
 export async function buildPdf(
   rawState: AppState,
   trim: TrimSize,
@@ -2118,8 +2215,24 @@ export async function buildPdf(
     splitContentBlocks(ch.content).some((b) => isSceneBreakLine(b)),
   );
   for (const t of state.themes ?? []) {
-    if (t.sceneBreakType === 'image' && t.sceneBreakImageId) {
-      if (t.id !== theme.id || !hasSceneBreak) pdfImageIds.delete(t.sceneBreakImageId);
+    if (t.sceneBreakImageId) {
+      // Delete whenever the active theme will not draw it. Never drop the
+      // id the ACTIVE theme draws when a scene break exists (an inactive
+      // theme may share it). The guard is on the id alone, not the type:
+      // a text-break theme with a leftover image id must prune it too,
+      // otherwise the harvest below still fetches it and warns.
+      const neededByActive = hasSceneBreak && theme.sceneBreakType === 'image' && t.sceneBreakImageId === theme.sceneBreakImageId;
+      if (!neededByActive) pdfImageIds.delete(t.sceneBreakImageId);
+    }
+    if (t.chapterHeadingImageId && t.id !== theme.id) {
+      // Same sharing rule for heading images: keep the id when a chapter
+      // uses it directly, or when it is the active theme's id and some
+      // chapter inherits it (no own headingImageId).
+      const usedByChapter = state.chapters.some((ch) => ch.headingImageId === t.chapterHeadingImageId);
+      const inheritedByChapter =
+        t.chapterHeadingImageId === theme.chapterHeadingImageId &&
+        state.chapters.some((ch) => !ch.headingImageId);
+      if (!usedByChapter && !inheritedByChapter) pdfImageIds.delete(t.chapterHeadingImageId);
     }
   }
   const resolvedImages = new Map<string, ResolvedPdfImage | null>();
@@ -2147,6 +2260,15 @@ export async function buildPdf(
         );
       }
     }
+  }
+  const flourishPng = theme.sceneBreakType === 'flourish' && hasSceneBreak
+    ? await renderFlourishToDataUrl(theme.sceneBreakFlourishId ?? '', theme.textColor)
+    : null;
+  // Warn only on a genuine rasterization failure. Where no canvas 2d context
+  // exists at all (jsdom tests), the rasterizer can never succeed, so a
+  // warning there would be noise on every clean export.
+  if (theme.sceneBreakType === 'flourish' && hasSceneBreak && !flourishPng && canvas2dAvailable()) {
+    warnings.push('Scene-break flourish could not be drawn, using the text ornament instead.');
   }
   const size = TRIM_SIZES[trim];
   const parts = [...(state.parts ?? [])].sort((a, b) => a.order - b.order);
@@ -2276,16 +2398,19 @@ export async function buildPdf(
   function renderChapterBody(content: string, startY: number): number {
     const bodySize = theme.bodyFontSize * 0.75;
     const lineH = bodySize * theme.lineSpacing;
+    const s2 = resolveSubheadStyle(theme, 2);
     const y = renderStyledParagraphs(doc, content, {
       x: lm(), y: startY, maxWidth: tw(), lineHeight: lineH, pageH, margin,
       bodyFont, bodySize, dropCaps: theme.dropCaps,
       firstLineSmallCaps: theme.firstLineSmallCaps,
       paragraphIndent: theme.paragraphIndent,
-      sceneBreakOrnament: theme.sceneBreakOrnament, justify: true, finishPage, newPage,
+      sceneBreakOrnament: theme.sceneBreakOrnament, justify: theme.justifyText !== false, finishPage, newPage,
+      subhead: { font: s2.fontFamily, h2Size: s2.sizePx * 0.75, align: s2.align, smallCaps: s2.smallCaps },
       images: resolvedImages,
       ...(theme.sceneBreakType === 'image' && theme.sceneBreakImageId
         ? { sceneBreakImageId: theme.sceneBreakImageId }
         : {}),
+      ...(flourishPng ? { sceneBreakFlourish: { dataUrl: flourishPng } } : {}),
     });
     return y;
   }
@@ -2295,6 +2420,55 @@ export async function buildPdf(
     currentChapterTitle = plainTitle(chapter.title);
     // Chapter heading
     const headingSize = theme.headingFontSize * 0.75;
+    // Heading banner, drawn inline (scaleImageToWidth lives inside
+    // renderStyledParagraphs, so the sizing is computed here from widthPt).
+    const drawHeadingBanner = (startY: number, ch: Chapter): number => {
+      const b = resolveHeadingImage(ch, theme);
+      if (!b) return startY;
+      const img = resolvedImages.get(b.imageId);
+      if (!img) {
+        {
+          const msg = 'Heading image "' + b.imageId + '" could not be found, so it was skipped.';
+          if (!warnings.includes(msg)) warnings.push(msg);
+        }
+        return startY;
+      }
+      const ratio = img.widthPt > 0 ? img.heightPt / img.widthPt : 1;
+      let w: number;
+      let h: number;
+      if (b.width === 'spot') {
+        w = 120;
+        h = w * ratio;
+        if (h > 60) {
+          const scale = 60 / h;
+          w *= scale;
+          h *= scale;
+        }
+      } else {
+        w = tw();
+        h = w * ratio;
+        if (h > 135) {
+          const scale = 135 / h;
+          w *= scale;
+          h *= scale;
+        }
+      }
+      if (startY + h + 12 > pageH - margin) {
+        const avail = pageH - margin - startY - 12;
+        if (avail < 24) {
+          {
+            const msg = 'Heading image skipped: no room on page';
+            if (!warnings.includes(msg)) warnings.push(msg);
+          }
+          return startY;
+        }
+        const scale = avail / h;
+        w *= scale;
+        h *= scale;
+      }
+      doc.addImage(img.dataUrl, img.format, lm() + (tw() - w) / 2, startY, w, h);
+      return startY + h + 12 + (b.placement === 'below-title' ? 0 : headingSize);
+    };
     const alignLeft = theme.chapterHeadingStyle === 'left';
     const headX = alignLeft ? lm() : pageW / 2;
     const headAlign: 'left' | 'center' = alignLeft ? 'left' : 'center';
@@ -2312,16 +2486,23 @@ export async function buildPdf(
     );
     const numberLine = lines.length === 2 ? lines[0] : undefined;
     const titleText = (lines.length === 2 ? lines[1] : lines[0]) ?? chapter.title;
+    const banner = resolveHeadingImage(chapter, theme);
     let y = headingY;
+    if (banner?.placement === 'above-number') y = drawHeadingBanner(y, chapter);
     if (numberLine !== undefined) {
       doc.setFont(headFont, 'bold');
       doc.setFontSize(headingSize * 0.5);
       doc.text(numberLine, headX, y, { align: headAlign });
       y += headingSize * 0.5 * 1.4;
     }
+    if (banner?.placement === 'between-number-and-title') y = drawHeadingBanner(y, chapter);
     doc.setFont(headFont, 'bold');
     doc.setFontSize(headingSize);
     y = drawStyledHeading(doc, titleText, headX, y, tw(), headFont, headingSize, headAlign);
+    if (banner?.placement === 'below-title') {
+      y += 6;
+      y = drawHeadingBanner(y, chapter);
+    }
     y = drawChapterEpigraph(doc, chapter, y, tw(), pageW, bodyFont, theme);
     renderChapterBody(chapter.content, y + 24);
   }
@@ -2538,7 +2719,7 @@ export async function buildPdf(
   }
   // Re-run the same layout on doc2 by swapping the active doc.
   // (We do this by re-executing the same code path via a shared helper.)
-  const result = await renderFullPdf(doc2, state, theme, trim, pageMap, bodyFont, headFont, warnings, resolvedImages);
+  const result = await renderFullPdf(doc2, state, theme, trim, pageMap, bodyFont, headFont, warnings, resolvedImages, flourishPng);
   void doc;
   logger.info('PDF', 'PDF export completed', { pageCount: result.pageCount, bytes: result.blob.size, durationMs: Date.now() - pdfStartedAt });
   return result;
@@ -2558,6 +2739,7 @@ async function renderFullPdf(
   headFont: string,
   warnings: string[],
   images: Map<string, ResolvedPdfImage | null>,
+  flourishPng: string | null,
 ): Promise<PdfResult> {
   const theme = normalizeTheme(themeIn);
   const title = bookTitle(state);
@@ -2648,16 +2830,19 @@ async function renderFullPdf(
   function renderBody(content: string, startY: number): number {
     const bodySize = theme.bodyFontSize * 0.75;
     const lineH = bodySize * theme.lineSpacing;
+    const s2 = resolveSubheadStyle(theme, 2);
     const y = renderStyledParagraphs(doc, content, {
       x: lm(), y: startY, maxWidth: tw(), lineHeight: lineH, pageH, margin,
       bodyFont, bodySize, dropCaps: theme.dropCaps,
       firstLineSmallCaps: theme.firstLineSmallCaps,
       paragraphIndent: theme.paragraphIndent,
-      sceneBreakOrnament: theme.sceneBreakOrnament, justify: true, finishPage, newPage,
+      sceneBreakOrnament: theme.sceneBreakOrnament, justify: theme.justifyText !== false, finishPage, newPage,
+      subhead: { font: s2.fontFamily, h2Size: s2.sizePx * 0.75, align: s2.align, smallCaps: s2.smallCaps },
       images,
       ...(theme.sceneBreakType === 'image' && theme.sceneBreakImageId
         ? { sceneBreakImageId: theme.sceneBreakImageId }
         : {}),
+      ...(flourishPng ? { sceneBreakFlourish: { dataUrl: flourishPng } } : {}),
     });
     return y;
   }
@@ -2844,6 +3029,49 @@ async function renderFullPdf(
       }
       currentChapterTitle = plainTitle(ch.title);
       const headingSize = theme.headingFontSize * 0.75;
+      const drawHeadingBanner2 = (startY: number, ch2: Chapter): number => {
+        const b = resolveHeadingImage(ch2, theme);
+        if (!b) return startY;
+        const img = images.get(b.imageId);
+        if (!img) {
+          const msg = 'Heading image "' + b.imageId + '" could not be found, so it was skipped.';
+          if (!warnings.includes(msg)) warnings.push(msg);
+          return startY;
+        }
+        const ratio = img.widthPt > 0 ? img.heightPt / img.widthPt : 1;
+        let w: number;
+        let h: number;
+        if (b.width === 'spot') {
+          w = 120;
+          h = w * ratio;
+          if (h > 60) {
+            const scale = 60 / h;
+            w *= scale;
+            h *= scale;
+          }
+        } else {
+          w = tw();
+          h = w * ratio;
+          if (h > 135) {
+            const scale = 135 / h;
+            w *= scale;
+            h *= scale;
+          }
+        }
+        if (startY + h + 12 > pageH - margin) {
+          const avail = pageH - margin - startY - 12;
+          if (avail < 24) {
+            const msg = 'Heading image skipped: no room on page';
+            if (!warnings.includes(msg)) warnings.push(msg);
+            return startY;
+          }
+          const scale = avail / h;
+          w *= scale;
+          h *= scale;
+        }
+        doc.addImage(img.dataUrl, img.format, lm() + (tw() - w) / 2, startY, w, h);
+        return startY + h + 12 + (b.placement === 'below-title' ? 0 : headingSize);
+      };
       const alignLeft = theme.chapterHeadingStyle === 'left';
       const headX = alignLeft ? lm() : pageW / 2;
       const headAlign: 'left' | 'center' = alignLeft ? 'left' : 'center';
@@ -2861,16 +3089,23 @@ async function renderFullPdf(
       );
       const numberLine = lines.length === 2 ? lines[0] : undefined;
       const titleText = (lines.length === 2 ? lines[1] : lines[0]) ?? ch.title;
+      const banner2 = resolveHeadingImage(ch, theme);
       let y = headingY;
+      if (banner2?.placement === 'above-number') y = drawHeadingBanner2(y, ch);
       if (numberLine !== undefined) {
         doc.setFont(headFont, 'bold');
         doc.setFontSize(headingSize * 0.5);
         doc.text(numberLine, headX, y, { align: headAlign });
         y += headingSize * 0.5 * 1.4;
       }
+      if (banner2?.placement === 'between-number-and-title') y = drawHeadingBanner2(y, ch);
       doc.setFont(headFont, 'bold');
       doc.setFontSize(headingSize);
       y = drawStyledHeading(doc, titleText, headX, y, tw(), headFont, headingSize, headAlign);
+      if (banner2?.placement === 'below-title') {
+        y += 6;
+        y = drawHeadingBanner2(y, ch);
+      }
       y = drawChapterEpigraph(doc, ch, y, tw(), pageW, bodyFont, theme);
       renderBody(ch.content, y + 24);
       finishPage();
