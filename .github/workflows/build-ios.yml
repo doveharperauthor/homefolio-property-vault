@@ -34,6 +34,33 @@ jobs:
           bunx cap add ios || true
           bunx cap sync ios
 
+      - name: Lock Portrait & Disable Shake-to-Undo
+        run: |
+          python3 - <<'PYEOF'
+          import plistlib
+
+          plist_path = "ios/App/App/Info.plist"
+          with open(plist_path, "rb") as f:
+              plist = plistlib.load(f)
+          plist["UISupportedInterfaceOrientations"] = ["UIInterfaceOrientationPortrait"]
+          plist["UISupportedInterfaceOrientations~ipad"] = ["UIInterfaceOrientationPortrait"]
+          with open(plist_path, "wb") as f:
+              plistlib.dump(plist, f)
+
+          appdelegate_path = "ios/App/App/AppDelegate.swift"
+          with open(appdelegate_path, "r") as f:
+              content = f.read()
+          marker = "application.applicationSupportsShakeToEdit = false"
+          if marker not in content:
+              lines = content.splitlines(keepends=True)
+              anchor = "func application(_ application: UIApplication, didFinishLaunchingWithOptions"
+              idx = next(i for i, line in enumerate(lines) if anchor in line)
+              brace = next(i for i in range(idx, len(lines)) if "{" in lines[i])
+              lines.insert(brace + 1, "        " + marker + "\n")
+              with open(appdelegate_path, "w") as f:
+                  f.writelines(lines)
+          PYEOF
+
       - name: Resolve Swift Packages
         run: |
           xcodebuild -resolvePackageDependencies -project ios/App/App.xcodeproj
