@@ -146,7 +146,7 @@ export function AppContent(): React.ReactElement {
   }
 
   return (
-    <div className="app-chrome flex min-h-[100dvh] h-[100dvh] overflow-hidden flex-col bg-white text-black dark:bg-black dark:text-white">
+    <div className="app-chrome select-none flex min-h-[100dvh] h-[100dvh] overflow-hidden flex-col bg-white text-black dark:bg-black dark:text-white">
       {/* Phone-first single column, max 480px centered on desktop */}
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[480px] flex-col bg-white dark:bg-black">
         {/* Top navigation bar */}

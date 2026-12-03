@@ -1366,7 +1366,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         )}
         <div className="relative flex flex-col flex-1 min-h-0">
           <textarea
-            className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[16px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[16px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white select-text"
             placeholder="Paste your manuscript here..."
             value={rawText}
             ref={textareaRef}
@@ -1478,7 +1478,35 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       </p>
 
       {showFindReplace && (
-        <FindReplaceModal onClose={() => setShowFindReplace(false)} />
+        <FindReplaceModal
+          onClose={() => setShowFindReplace(false)}
+          onJumpToMatch={(chapterId, start, end) => {
+            const map = getChapterRawMap(rawText, state.chapters, chapterId);
+            if (!map) return;
+            const rawStart = contentToRawOffset(map, start);
+            const rawEnd = contentToRawOffset(map, end);
+            const ta = textareaRef.current;
+            if (!ta) return;
+            try {
+              ta.focus();
+              ta.setSelectionRange(rawStart, rawEnd);
+              // Scroll within the textarea to make the selection visible.
+              // Count newlines before the match start to estimate vertical position,
+              // then set scrollTop so the match sits roughly 1/3 from the top.
+              const textBefore = ta.value.substring(0, rawStart);
+              const lineCount = (textBefore.match(/\n/g) || []).length;
+              const computed = window.getComputedStyle(ta);
+              const lh =
+                parseFloat(computed.lineHeight) ||
+                parseFloat(computed.fontSize) * 1.2 ||
+                24;
+              ta.scrollTop = Math.max(0, lineCount * lh - ta.clientHeight / 3);
+            } catch {
+              /* selection not settable in this environment */
+            }
+            setCursorPos(rawStart);
+          }}
+        />
       )}
 
       {showInsert && (
