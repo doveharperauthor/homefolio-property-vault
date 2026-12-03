@@ -6,7 +6,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import App from '../dovepress/App';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 import type { AppState } from '../dovepress/types';
@@ -114,7 +114,7 @@ async function openTab(label: RegExp): Promise<void> {
 }
 
 function panelRoot(): HTMLElement {
-  const heading = screen.getByRole('heading', { name: 'Preview' });
+  const heading = screen.getByRole('heading', { name: 'Preview & Proofing' });
   const root = heading.parentElement;
   if (!root) throw new Error('preview panel root was not rendered');
   return root;
@@ -122,9 +122,14 @@ function panelRoot(): HTMLElement {
 
 // Preview paginates one sequence item per page and opens on the title
 // page — jump to the chapter page before asserting on its content.
+// Inline page jump is gone (Round 23 Phase 4): jump via the fullscreen
+// Options sheet. Changing the sheet select closes the sheet; fullscreen
+// stays open.
 function selectPage(title: string): void {
-  const select = panelRoot().querySelector('select') as HTMLSelectElement | null;
-  if (!select) throw new Error('page select not found');
+  fireEvent.click(screen.getByRole('button', { name: /open fullscreen proofing/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Proofing options' }));
+  const sheet = screen.getByRole('dialog', { name: 'Proofing options' });
+  const select = within(sheet).getByRole('combobox') as HTMLSelectElement;
   const option = Array.from(select.options).find(
     (o) => normalize(o.textContent) === normalize(title),
   );
@@ -155,7 +160,7 @@ describe('PreviewPanel renders an appended chapter image token (r18 item 1)', ()
     localStorage.setItem(STORAGE_KEY, JSON.stringify(makeState(content)));
     render(<App />);
     await openTab(/\bread\b/);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview & Proofing' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(screen.getByRole('img')).toBeTruthy());
     expect(document.body.textContent ?? '').not.toContain('Loading image…');
@@ -191,7 +196,7 @@ describe('PreviewPanel renders an appended chapter image token (r18 item 1)', ()
     // Preview tab: the figure renders (jump to the chapter page first —
     // Preview opens on the title page).
     await openTab(/\bread\b/);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview & Proofing' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(screen.getByRole('img')).toBeTruthy());
   });
@@ -220,7 +225,7 @@ describe('PreviewPanel image edit (r18 item 2)', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(makeState(content)));
     render(<App />);
     await openTab(/\bread\b/);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview & Proofing' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit image: A lighthouse' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Edit image: A lighthouse' }));
@@ -322,7 +327,7 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     // 'Loading...' first; tab clicks before that are swallowed).
     await waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
     await openTab(/\bread\b/);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview & Proofing' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(document.querySelector('figure img')).toBeTruthy());
     expect(await getImageRecord(sceneId)).not.toBeNull();
@@ -347,7 +352,7 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     // 'Loading...' first; tab clicks before that are swallowed).
     await waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
     await openTab(/\bread\b/);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Preview & Proofing' })).toBeTruthy());
     selectPage('Dawn Sails');
     await waitFor(() => expect(document.body.textContent ?? '').toContain('* * *'));
     expect(document.querySelector('figure img')).toBeNull();

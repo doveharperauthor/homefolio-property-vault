@@ -501,6 +501,8 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     const { readingSequence } = await import('../dovepress/frontMatter');
     const n = readingSequence(state).length;
     const { screen, fireEvent } = await mountPreviewPanel(state);
+    // The proof status line lives in the fullscreen header now (Round 23 Phase 4).
+    fireEvent.click(screen.getByRole('button', { name: /open fullscreen proofing/i }));
     const status = () => document.body.textContent ?? '';
     expect(status()).not.toContain('NaN');
     expect(status()).toMatch(/Page 1 of \d+ · .* · 0% PROOFED/);
@@ -508,7 +510,7 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
       const m = /Page (\d+) of (\d+)/.exec(status());
       if (!m) throw new Error(`proof status line not found: ${status()}`);
       if (Number(m[1]) >= n) break;
-      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
       expect(status()).not.toContain('NaN');
     }
     expect(status()).toMatch(new RegExp(`Page ${n} of ${n} · .* · 100% PROOFED`));
@@ -532,7 +534,8 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     };
     const { readingSequence } = await import('../dovepress/frontMatter');
     expect(readingSequence(state).length).toBe(1);
-    await mountPreviewPanel(state);
+    const { screen, fireEvent } = await mountPreviewPanel(state);
+    fireEvent.click(screen.getByRole('button', { name: /open fullscreen proofing/i }));
     expect(document.body.textContent ?? '').toMatch(/Page 1 of 1 · .* · 100% PROOFED/);
   });
 
@@ -550,6 +553,7 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     const { readingSequence } = await import('../dovepress/frontMatter');
     const n = readingSequence(state).length;
     const { screen, fireEvent } = await mountPreviewPanel(state);
+    fireEvent.click(screen.getByRole('button', { name: /open fullscreen proofing/i }));
     const percentages: number[] = [];
     let lastItem = 0;
     for (let i = 0; i < n; i++) {
@@ -561,7 +565,7 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
       percentages.push(Number(pctMatch[1]));
       if (itemNo <= lastItem || itemNo >= n) break;
       lastItem = itemNo;
-      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     }
     expect(percentages.length).toBeGreaterThan(0);
     for (const pct of percentages) {
