@@ -1207,8 +1207,16 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       </div>
 
       <div className="flex flex-col gap-3 flex-1 border border-black dark:border-white bg-white dark:bg-black p-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 pb-2 border-b border-black dark:border-white">
           <h3 className="text-[16px] font-bold text-black dark:text-white">Manuscript text</h3>
+          <button
+            type="button"
+            onClick={() => setShowFindReplace(true)}
+            aria-label="Open Find and Replace"
+            className="h-8 px-3 rounded-none border border-black bg-white text-black font-bold text-[13px] hover:opacity-60 active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            Find & Replace
+          </button>
         </div>
         {(() => {
           const chapter = epigraphChapterAtCursor();
