@@ -165,4 +165,17 @@ describe('Insert… redesign (Step 7)', () => {
     expect(screen.queryByRole('dialog', { name: 'Insert element' })).toBeNull();
     expect(ta.value).toContain('He/llo');
   });
+
+  it('header Find & Replace button opens FindReplaceModal', () => {
+    seed('# Chapter One\n\nHello world.\n');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Find and Replace' }));
+    expect(screen.getByRole('dialog', { name: 'Find & Replace' })).toBeTruthy();
+    // Spec-exact classes (Round 23 Opus review caught an inverted black/white draft).
+    const headerButton = screen.getByRole('button', { name: 'Open Find and Replace' });
+    expect(headerButton.className).toContain('bg-white');
+    expect(headerButton.className).toContain('text-black');
+    expect(headerButton.className).toContain('rounded-none');
+    expect(headerButton.className).toContain('hover:opacity-60');
+    expect(headerButton.className).toContain('active:bg-neutral-200');
+  });
 });

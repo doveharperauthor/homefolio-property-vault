@@ -94,6 +94,9 @@ describe('iPhone ergonomics — Phase 4', () => {
 
   it('preview page-jump select is 16px', async () => {
     await mount('preview');
+    // The page-jump select lives in the fullscreen Options sheet now (Round 23 Phase 4).
+    fireEvent.click(screen.getByRole('button', { name: /open fullscreen proofing/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Proofing options' }));
     const select = document.querySelector('select');
     expect(select).not.toBeNull();
     expect(select!.className).toContain('text-[16px]');

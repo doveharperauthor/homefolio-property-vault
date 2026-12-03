@@ -8,7 +8,7 @@
  */
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, cleanup, fireEvent, waitFor, screen } from '@testing-library/react';
 import type { RenderResult } from '@testing-library/react';
 import App from '../dovepress/App';
 import { DEFAULT_THEMES } from '../dovepress/themes';
@@ -112,7 +112,7 @@ async function previewReady(): Promise<HTMLElement> {
   return waitFor(() => {
     const root = mainRoot();
     mustControl(root, /phone/i);
-    mustControl(root, /scroll/i);
+    mustControl(root, /open fullscreen proofing/i);
     return root;
   });
 }
@@ -121,8 +121,13 @@ async function previewReady(): Promise<HTMLElement> {
  * Page forward like a real reader until a chapter is on screen. The
  * reading sequence starts on the title page, then front matter, then
  * chapters — so chapter text is never visible on first render.
+ * Proofing lives in fullscreen now (Round 23 Phase 4): open it first,
+ * then page forward with its Next button.
  */
 async function goToChapterText(): Promise<void> {
+  if (!document.querySelector('[data-testid="fullscreen-page-nav"]')) {
+    fireEvent.click(screen.getByRole('button', { name: /open fullscreen proofing/i }));
+  }
   await waitFor(
     () => {
       const root = mainRoot();
@@ -187,17 +192,6 @@ function findDeviceGrid(root: ParentNode): HTMLElement {
   throw new Error('device selector grid not found');
 }
 
-function findViewGrid(root: ParentNode): HTMLElement {
-  const spread = mustControl(root, /spread/i);
-  let node: HTMLElement | null = spread.parentElement;
-  while (node) {
-    const cls = classOf(node);
-    if (/\bgrid\b/.test(cls) && /grid-cols-/.test(cls)) return node;
-    node = node.parentElement;
-  }
-  throw new Error('view selector grid not found');
-}
-
 /* -------------------------------------------------------------------- suite */
 
 describe('mobile layout and scrolling', () => {
@@ -242,14 +236,16 @@ describe('mobile layout and scrolling', () => {
     expect(classOf(exportPadded as HTMLElement)).toMatch(/\bp[xy]?-(\d|px|\[)/);
   });
 
-  it('exposes both view modes and every device in the Preview panel', async () => {
+  it('exposes every device and the fullscreen proofing entry in the Preview panel', async () => {
     renderWorkspace();
     await openTab(/read/i);
     const root = await previewReady();
     await goToChapterText();
 
-    expect(findControl(root, /spread/i)).not.toBeNull();
-    expect(findControl(root, /scroll/i)).not.toBeNull();
+    expect(findControl(root, /open fullscreen proofing/i)).not.toBeNull();
+    // View-mode buttons are gone (Round 23 Phase 4): single-page proofing only.
+    expect(findControl(root, /spread/i)).toBeNull();
+    expect(findControl(root, /scroll/i)).toBeNull();
     expect(findControl(root, /phone/i)).not.toBeNull();
     expect(findControl(root, /tablet/i)).not.toBeNull();
     expect(findControl(root, /kindle/i)).not.toBeNull();
@@ -273,12 +269,9 @@ describe('mobile layout and scrolling', () => {
       expect(deviceGrid.contains(mustControl(root, label))).toBe(true);
     }
 
-    const viewGrid = findViewGrid(root);
-    expect(classOf(viewGrid)).toMatch(/\bgrid\b/);
-    expect(classOf(viewGrid)).toMatch(/grid-cols-2/);
-    expect(classOf(viewGrid)).toMatch(/gap-(0\.5|1|1\.5|2)/);
-    expect(viewGrid.contains(mustControl(root, /spread/i))).toBe(true);
-    expect(viewGrid.contains(mustControl(root, /scroll/i))).toBe(true);
+    // No view-mode grid anymore (Round 23 Phase 4).
+    expect(findControl(root, /spread/i)).toBeNull();
+    expect(findControl(root, /scroll/i)).toBeNull();
   });
 
   it('never lets the manuscript textarea be resized horizontally', async () => {
@@ -307,8 +300,6 @@ describe('mobile layout and scrolling', () => {
     await goToChapterText();
 
     expect(normalize(document.body.textContent)).not.toMatch(/something went wrong/);
-    expect(findControl(root, /spread/i)).not.toBeNull();
-    expect(findControl(root, /scroll/i)).not.toBeNull();
 
     const frames = readerFrames(root);
     expect(frames.length).toBeGreaterThan(0);

@@ -96,7 +96,7 @@ describe('tabs + shell redesign (Steps 3-4)', () => {
     );
     fireEvent.click(tab('Read'));
     await waitFor(
-      () => expect(screen.getByRole('heading', { name: 'Preview' })).toBeTruthy(),
+      () => expect(screen.getByRole('heading', { name: 'Preview & Proofing' })).toBeTruthy(),
       { timeout: 10000 },
     );
     fireEvent.click(tab('Export'));
