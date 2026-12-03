@@ -278,7 +278,7 @@ function ChapterRenderer({
           <InlineText text={subtitle} />
         </p>
       ) : null}
-      <div>{renderParagraphs(content, theme, chapterId, onEditImage, blockRange)}</div>
+      <div className="select-text">{renderParagraphs(content, theme, chapterId, onEditImage, blockRange)}</div>
     </div>
   );
 }
@@ -945,7 +945,7 @@ export default function PreviewPanel({
 
         {/* Chapter content */}
         {current ? (
-          renderSequenceItem(current, theme, viewMode, state, contentHeightPx, handleEditImage, currentPage ?? undefined)
+          <div className="select-text">{renderSequenceItem(current, theme, viewMode, state, contentHeightPx, handleEditImage, currentPage ?? undefined)}</div>
         ) : (
           <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
             No chapters yet. Import or write a manuscript first.

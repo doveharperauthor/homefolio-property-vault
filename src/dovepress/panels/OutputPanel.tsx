@@ -417,8 +417,9 @@ export default function OutputPanel() {
             ) : (
               <p className="rounded-none bg-red-700 px-2 py-1 font-bold text-white">
                 ✕ Preflight Errors (
-                {preflight.issues.filter((issue) => issue.severity === 'error').length}) — Print
-                Rejection Likely
+                {preflight.issues.filter((issue) => issue.severity === 'error').length} errors,{' '}
+                {preflight.issues.filter((issue) => issue.severity === 'warning').length} warnings)
+                — Print Rejection Likely
               </p>
             )}
             <div className="flex flex-wrap gap-2">
@@ -430,14 +431,7 @@ export default function OutputPanel() {
               >
                 Run preflight check
               </button>
-              <button
-                type="button"
-                className={buttonWhite}
-                disabled={busy || preflightBusy}
-                onClick={() => logger.downloadDiagnosticReport(state)}
-              >
-                Download Diagnostic Log
-              </button>
+
               {preflight.status !== 'pass' && (
                 <button
                   type="button"

@@ -370,7 +370,7 @@ export default function ProjectSetup() {
   );
 
   return (
-    <div className="app-chrome h-[100dvh] overflow-y-auto bg-white dark:bg-black">
+    <div className="app-chrome select-none h-[100dvh] overflow-y-auto bg-white dark:bg-black">
       <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black dark:text-white">
         <header className="flex flex-col gap-1">
           <p className="text-[28px] font-bold text-black dark:text-white">DovePress</p>
