@@ -274,10 +274,9 @@ describe('split mode (Step 8)', () => {
       expect(screen.getAllByRole('button', { name: 'Edit chapter…' }).length).toBe(2);
     });
     expect(screen.queryByText('Tap where the new chapter should start.')).toBeNull();
-    // Open chapter Two by tapping its card: Write opens, no banner, no lock.
-    const card = screen.getByText('Chapter Two').closest('div');
-    if (!card) throw new Error('chapter Two card not found');
-    fireEvent.click(card);
+    // Open Write again via the Write tab: no banner, no lock. (Card tap no
+    // longer opens the editor — Round 23 Phase 1 — so go via the tab.)
+    fireEvent.click(tab('Write'));
     await waitFor(() => {
       expect(textarea()).toBeTruthy();
     });
