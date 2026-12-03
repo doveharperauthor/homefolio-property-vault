@@ -606,14 +606,6 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
   return (
     <div
       data-testid={`chapter-row-${chapter.id}`}
-      role="button"
-      tabIndex={0}
-      onClick={() => {
-        if (!editing) onOpenEditor(chapter);
-      }}
-      onKeyDown={(e) => {
-        if (!editing && (e.key === 'Enter' || e.key === ' ')) onOpenEditor(chapter);
-      }}
       className={
         'border border-black dark:border-white bg-white dark:bg-black p-3 flex flex-col gap-2 text-black dark:text-white transition-none' +
         (highlighted ? ' border-2 bg-black text-white dark:bg-white dark:text-black' : '') +
@@ -623,11 +615,7 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
       {/* Header row: number chip · title */}
       <div className="flex items-center gap-2 min-w-0">
         <span
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenEditor(chapter);
-          }}
-          className="shrink-0 inline-flex items-center justify-center min-h-[44px] min-w-[44px] font-mono font-bold text-[13px] px-2 py-1 border border-black dark:border-white cursor-pointer active:opacity-60"
+          className="shrink-0 inline-flex items-center justify-center min-h-[44px] min-w-[44px] font-mono font-bold text-[13px] px-2 py-1 border border-black dark:border-white"
         >
           {chapterNumber}
         </span>
@@ -704,7 +692,7 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
           e.stopPropagation();
           onEditChapter(chapter);
         }}
-        className="self-start min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+        className="w-full h-10 px-4 flex items-center justify-center gap-2 rounded-none border border-black bg-white text-black font-bold text-[14px] hover:opacity-60 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
       >
         Edit chapter…
       </button>
