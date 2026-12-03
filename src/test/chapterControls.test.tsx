@@ -470,7 +470,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
     expect(screen.queryByRole('button', { name: 'Undo Last Replace' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Replace All' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Replace All' }));
     expect(screen.getByText(NO_MATCHES)).toBeTruthy();
     expect(screen.queryByText('5 matches')).toBeNull();
     expect(screen.queryAllByRole('button', { name: 'Replace This Match' })).toHaveLength(0);
@@ -529,7 +529,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Replace All' }));
     expect(screen.getByText('Replace 1 matches across 1 chapters?')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Replace All' }));
     expect(screen.getByText(NO_MATCHES)).toBeTruthy();
     expect(screen.queryAllByRole('button', { name: 'Replace This Match' })).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Undo Last Replace' })).toBeTruthy();
