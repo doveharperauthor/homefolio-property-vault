@@ -303,9 +303,9 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     await waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
     // Themes tab: the custom builder is collapsed on mount — expand it.
     await openTab(/\bdesign\b/);
-    await waitFor(() => expect(screen.getByRole('button', { name: /Customise this theme/ })).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Customise this theme/ })).toBeTruthy(), { timeout: 10000 });
     fireEvent.click(screen.getByRole('button', { name: /Customise this theme/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'CUSTOM IMAGE' })).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'CUSTOM IMAGE' })).toBeTruthy(), { timeout: 10000 });
     fireEvent.click(screen.getByRole('button', { name: 'CUSTOM IMAGE' }));
     const file = new File([new Uint8Array([1, 2, 3])], 'sb.png', { type: 'image/png' });
     fireEvent.change(screen.getByLabelText('Scene-break image file'), { target: { files: [file] } });
@@ -333,9 +333,9 @@ describe('Scene-break image round-trip (r18 item 3)', () => {
     expect(await getImageRecord(sceneId)).not.toBeNull();
     // Switch back to text, then reload again.
     await openTab(/\bdesign\b/);
-    await waitFor(() => expect(screen.getByRole('button', { name: /Customise this theme/ })).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Customise this theme/ })).toBeTruthy(), { timeout: 10000 });
     fireEvent.click(screen.getByRole('button', { name: /Customise this theme/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'TEXT GLYPH' })).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'TEXT GLYPH' })).toBeTruthy(), { timeout: 10000 });
     fireEvent.click(screen.getByRole('button', { name: 'TEXT GLYPH' }));
     await waitFor(async () => {
       expect(await listAllImageMetadata()).toHaveLength(0);

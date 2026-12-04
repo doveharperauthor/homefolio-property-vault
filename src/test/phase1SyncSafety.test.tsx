@@ -271,6 +271,9 @@ describe('Find & Replace manuscript sync', () => {
   });
 
   async function fill(user: ReturnType<typeof userEvent.setup>) {
+    // The modal now opens in Find-only mode (Round 24 D4) — switch to
+    // Find & Replace mode before typing a replacement.
+    await user.click(screen.getByRole('button', { name: 'Find & Replace' }));
     await user.type(screen.getByLabelText('Find'), 'cat');
     await user.type(screen.getByLabelText('Replace with'), 'dog');
   }

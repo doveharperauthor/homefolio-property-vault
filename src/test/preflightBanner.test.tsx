@@ -68,6 +68,46 @@ function seedState() {
 }
 
 describe('Preflight banner', () => {
+  it('singular forms appear for 1 error and 1 warning (gutter=18, 251 pages)', async () => {
+    // The mock returns pageCount=251 (odd-page warning) and gutterMargin=18
+    // triggers the gutter error — so we get exactly 1 error + 1 warning.
+    // The banner must read "1 error" and "1 warning" (not "1 errors"/"1 warnings").
+    seedState();
+
+    render(
+      <AppProvider>
+        <AppContent />
+      </AppProvider>,
+    );
+
+    await waitFor(
+      () => {
+        const main = document.querySelector('main');
+        if (!main || (main.textContent ?? '').includes('Loading...')) throw new Error('still loading');
+      },
+      { timeout: 10_000 },
+    );
+
+    const runButton = screen.getByRole('button', { name: /Run preflight check/i });
+    fireEvent.click(runButton);
+
+    await waitFor(
+      () => {
+        const banner = document.querySelector('p.bg-red-700');
+        if (!banner) throw new Error('error banner not visible yet');
+      },
+      { timeout: 30_000 },
+    );
+
+    const errorBanner = document.querySelector('p.bg-red-700');
+    expect(errorBanner).toBeTruthy();
+    const text = errorBanner!.textContent ?? '';
+    // Must use singular "1 error" not "1 errors"
+    expect(text).toMatch(/1 error[^s]/);
+    // Must use singular "1 warning" not "1 warnings"
+    expect(text).toMatch(/1 warning[^s]/);
+  }, 60000);
+
   it('rendered issue list length matches the counts shown in the banner', async () => {
     seedState();
 
@@ -106,7 +146,8 @@ describe('Preflight banner', () => {
     let bannerTotal: number;
 
     if (errorBanner) {
-      // Banner text is like: "✕ Preflight Errors (2 errors, 1 warnings) — Print Rejection Likely"
+      // Banner text is like: "✕ Preflight Errors (2 errors, 1 warning) — Print Rejection Likely"
+      // or singular: "✕ Preflight Errors (1 error, 1 warning) — Print Rejection Likely"
       const text = errorBanner.textContent ?? '';
       const errorMatch = text.match(/(\d+)\s*error/);
       const warningMatch = text.match(/(\d+)\s*warning/);
