@@ -101,6 +101,9 @@ describe('FindReplaceModal — Replace All flow', () => {
     seedState();
     const { unmount } = renderModal();
 
+    // Switch to Find & Replace mode first
+    fireEvent.click(screen.getByRole('button', { name: /^Find & Replace$/i }));
+
     // Type into Find
     const findInput = screen.getByPlaceholderText('Text to find');
     fireEvent.change(findInput, { target: { value: 'fox' } });
@@ -171,6 +174,9 @@ describe('FindReplaceModal — Replace All flow', () => {
     seedState();
     renderModal();
 
+    // Switch to Find & Replace mode first
+    fireEvent.click(screen.getByRole('button', { name: /^Find & Replace$/i }));
+
     fireEvent.change(screen.getByPlaceholderText('Text to find'), {
       target: { value: 'fox' },
     });
@@ -198,6 +204,9 @@ describe('FindReplaceModal — Replace All flow', () => {
   it('(d) Undo Last Replace button restores the pre-replace manuscript', async () => {
     seedState();
     renderModal();
+
+    // Switch to Find & Replace mode first
+    fireEvent.click(screen.getByRole('button', { name: /^Find & Replace$/i }));
 
     fireEvent.change(screen.getByPlaceholderText('Text to find'), {
       target: { value: 'fox' },
@@ -256,6 +265,9 @@ describe('FindReplaceModal — Replace All flow', () => {
     seedState();
     renderModal();
 
+    // Switch to Find & Replace mode first
+    fireEvent.click(screen.getByRole('button', { name: /^Find & Replace$/i }));
+
     fireEvent.change(screen.getByPlaceholderText('Text to find'), {
       target: { value: 'fox' },
     });
@@ -284,28 +296,45 @@ describe('FindReplaceModal — Find mode', () => {
     localStorage.clear();
   });
 
-  it('defaults to Find & Replace mode — replace UI is present', () => {
+  it('defaults to Find mode — replace UI is absent', () => {
     renderModal();
-    // Replace with field visible
+    // Replace with field NOT visible in Find mode
+    expect(screen.queryByLabelText(/Replace with/i)).toBeNull();
+    // Replace All button NOT visible in Find mode
+    expect(screen.queryByRole('button', { name: /^Replace All$/i })).toBeNull();
+    // Find query field IS visible
+    expect(screen.getByPlaceholderText('Text to find')).toBeTruthy();
+  });
+
+  it('toggling to Find & Replace mode reveals the replace UI', async () => {
+    renderModal();
+    // Start in Find mode — no replace UI
+    expect(screen.queryByLabelText(/Replace with/i)).toBeNull();
+
+    // Switch to Find & Replace mode
+    fireEvent.click(screen.getByRole('button', { name: /^Find & Replace$/i }));
+
     expect(screen.getByLabelText(/Replace with/i)).toBeTruthy();
-    // Replace All button visible
     expect(screen.getByRole('button', { name: /^Replace All$/i })).toBeTruthy();
   });
 
-  it('in Find mode the Replace with field is absent', async () => {
+  it('toggling back to Find mode hides the replace UI again', async () => {
     renderModal();
 
-    // Switch to Find mode
+    // Go to Find & Replace
+    fireEvent.click(screen.getByRole('button', { name: /^Find & Replace$/i }));
+    expect(screen.getByLabelText(/Replace with/i)).toBeTruthy();
+
+    // Switch back to Find
     fireEvent.click(screen.getByRole('button', { name: /^Find$/i }));
 
     expect(screen.queryByLabelText(/Replace with/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Replace All$/i })).toBeNull();
   });
 
   it('in Find mode Replace All button is absent', async () => {
     renderModal();
-
-    fireEvent.click(screen.getByRole('button', { name: /^Find$/i }));
-
+    // Already in Find mode by default
     expect(screen.queryByRole('button', { name: /^Replace All$/i })).toBeNull();
   });
 
@@ -321,13 +350,12 @@ describe('FindReplaceModal — Find mode', () => {
   it('in Find mode Replace This Match button is absent for each match row', async () => {
     renderModal();
 
-    // Type a query that produces matches
+    // Type a query that produces matches (already in Find mode by default)
     fireEvent.change(screen.getByPlaceholderText(/Text to find/i), {
       target: { value: 'fox' },
     });
 
-    // Switch to Find mode
-    fireEvent.click(screen.getByRole('button', { name: /^Find$/i }));
+    // Already in Find mode — no need to click Find button
 
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: /Replace This Match/i })).toBeNull();
@@ -337,11 +365,10 @@ describe('FindReplaceModal — Find mode', () => {
   it('in Find mode Go to match buttons appear for each match', async () => {
     renderModal();
 
+    // Already in Find mode by default
     fireEvent.change(screen.getByPlaceholderText(/Text to find/i), {
       target: { value: 'fox' },
     });
-
-    fireEvent.click(screen.getByRole('button', { name: /^Find$/i }));
 
     await waitFor(() => {
       const buttons = screen.getAllByRole('button', { name: /Go to match/i });
@@ -355,11 +382,10 @@ describe('FindReplaceModal — Find mode', () => {
     const onClose = vi.fn();
     renderModal(onClose, onJump);
 
+    // Already in Find mode by default
     fireEvent.change(screen.getByPlaceholderText(/Text to find/i), {
       target: { value: 'fox' },
     });
-
-    fireEvent.click(screen.getByRole('button', { name: /^Find$/i }));
 
     await waitFor(() => {
       expect(screen.getAllByRole('button', { name: /Go to match/i }).length).toBeGreaterThan(0);
@@ -387,11 +413,10 @@ describe('FindReplaceModal — Find mode', () => {
     // No onJumpToMatch passed
     renderModal(onClose);
 
+    // Already in Find mode by default
     fireEvent.change(screen.getByPlaceholderText(/Text to find/i), {
       target: { value: 'fox' },
     });
-
-    fireEvent.click(screen.getByRole('button', { name: /^Find$/i }));
 
     await waitFor(() => {
       expect(screen.getAllByRole('button', { name: /Go to match/i }).length).toBeGreaterThan(0);
@@ -407,11 +432,10 @@ describe('FindReplaceModal — Find mode', () => {
   it('switching back to Find & Replace mode restores the replace UI', async () => {
     renderModal();
 
-    // Go to Find mode
-    fireEvent.click(screen.getByRole('button', { name: /^Find$/i }));
+    // Already in Find mode by default — replace UI absent
     expect(screen.queryByLabelText(/Replace with/i)).toBeNull();
 
-    // Switch back to Find & Replace
+    // Switch to Find & Replace
     fireEvent.click(screen.getByRole('button', { name: /^Find & Replace$/i }));
 
     expect(screen.getByLabelText(/Replace with/i)).toBeTruthy();

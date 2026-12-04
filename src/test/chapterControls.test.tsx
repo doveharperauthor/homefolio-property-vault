@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { saveImageRecord, getImageRecord } from '../dovepress/imageStorage';
 import type { StoredImageRecord } from '../dovepress/types';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import JSZip from 'jszip';
@@ -368,6 +368,20 @@ describe('buildEpub — TOC filtering', () => {
 });
 
 describe('FindReplaceModal — through ManuscriptPanel', () => {
+  // The modal now opens in Find-only mode (Round 24 D4). Tests that assert
+  // replace UI must switch the modal into Find & Replace mode first. The
+  // toggle lives inside the dialog; scope the query there because the
+  // Manuscript header button is also named 'Find & Replace'.
+  function openReplaceMode() {
+    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Find & Replace' })).getByRole('button', {
+        name: 'Find & Replace',
+      }),
+    );
+  }
+
+
   function renderManuscript() {
     return render(
       <AppProvider>
@@ -398,7 +412,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
   it('groups case-insensitive matches under their chapter headings', () => {
     seed(roseChapters());
     renderManuscript();
-    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    openReplaceMode();
     fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
 
     expect(screen.getByText('5 matches')).toBeTruthy();
@@ -412,7 +426,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
   it('shows the zero-results text and disables Replace All when nothing matches', () => {
     seed(roseChapters());
     renderManuscript();
-    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    openReplaceMode();
     fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'tulip' } });
 
     expect(screen.getByText(NO_MATCHES)).toBeTruthy();
@@ -424,7 +438,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
   it('Match case narrows the results and unchecking widens them again', () => {
     seed(roseChapters());
     renderManuscript();
-    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    openReplaceMode();
     fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Rose' } });
     expect(screen.getByText('5 matches')).toBeTruthy();
 
@@ -441,7 +455,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
   it('Whole words only skips substring hits inside larger words', () => {
     seed([{ id: 'c1', title: 'Chapter One', content: 'a rosebush bloomed', order: 0 }]);
     renderManuscript();
-    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    openReplaceMode();
     fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
 
     fireEvent.click(screen.getByLabelText('Whole words only'));
@@ -456,7 +470,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
   it('Replace All cancels cleanly, confirms every match, and Undo restores them', () => {
     seed(roseChapters());
     renderManuscript();
-    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    openReplaceMode();
     fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
     fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'lily' } });
     expect(screen.getByText('5 matches')).toBeTruthy();
@@ -485,7 +499,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
   it('Replace This Match replaces a single hit and Undo brings it back', () => {
     seed(roseChapters());
     renderManuscript();
-    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    openReplaceMode();
     fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'rose' } });
     fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'lily' } });
     expect(screen.getByText('5 matches')).toBeTruthy();
@@ -520,7 +534,7 @@ describe('FindReplaceModal — through ManuscriptPanel', () => {
   it('case-sensitive Replace All confirms with the literal plural wording', () => {
     seed(roseChapters());
     renderManuscript();
-    fireEvent.click(screen.getByRole('button', { name: 'Find & Replace' }));
+    openReplaceMode();
     fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Rose' } });
     fireEvent.click(screen.getByLabelText('Match case'));
     fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'lily' } });

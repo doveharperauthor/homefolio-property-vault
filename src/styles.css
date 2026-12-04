@@ -350,3 +350,32 @@
 /* iOS safe-area helpers (unlayered, so they win over Tailwind utilities). */
 .safe-top { padding-top: max(0.5rem, env(safe-area-inset-top)); }
 .safe-bottom { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+
+/*
+ * Option B safe-area bleed.
+ *
+ * .safe-area-bleed: a full-viewport-width strip whose height equals the
+ * safe-area inset. It is position:fixed so it sits behind the Dynamic Island /
+ * notch regardless of scroll, and it inherits its parent's background colour
+ * via currentColor — no, it uses background:inherit so the bar colour bleeds
+ * up seamlessly. On devices with no notch env(safe-area-inset-top) resolves to
+ * 0 and the element has zero height, changing nothing.
+ *
+ * .safe-area-content: the padding wrapper INSIDE the header that keeps all
+ * tappable content (title, buttons, tabs) below the safe line. This replaces
+ * the .safe-top on the <header> element itself.
+ */
+.safe-area-bleed {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 40; /* above the sticky header z-30 */
+  background: inherit;
+  pointer-events: none;
+}
+
+.safe-area-content {
+  padding-top: env(safe-area-inset-top, 0px);
+}

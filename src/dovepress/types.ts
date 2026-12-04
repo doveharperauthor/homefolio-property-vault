@@ -204,5 +204,6 @@ export interface AppState {
   storageError?: AppError | null;
   setupDone?: boolean; // false = show the Standalone/Series setup screen
   customFontsVersion?: number; // bumped to re-render readers of the custom-font registry (absent in older saved states)
+  titleTooltipSeen?: boolean; // true once the title popover hint has been shown (absent in older saved states)
   darkMode?: boolean; // app-interface only; never affects the book interior or exports (absent in older saved states)
 }

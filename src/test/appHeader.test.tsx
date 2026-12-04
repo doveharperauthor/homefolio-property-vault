@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { AppProvider } from '../dovepress/store';
 import { AppContent } from '../dovepress/App';
 import { DEFAULT_THEMES } from '../dovepress/themes';
@@ -50,27 +50,32 @@ describe('App header layout — Bug A', () => {
     localStorage.clear();
   });
 
-  it('book button is not a sibling of the undo button', () => {
+  it('slim title button is not a sibling of the undo button', () => {
     renderApp();
-    const bookButton = screen.getByTitle('Series, standalone & front matter');
+    const titleButton = screen.getByTestId('title-bar-button');
     const undoButton = screen.getByTitle('Undo — Nothing to undo yet');
-    expect(bookButton.parentElement).not.toBe(undoButton.parentElement);
+    expect(titleButton.parentElement).not.toBe(undoButton.parentElement);
   });
 
-  it('book button grows to fill space and keeps its title + Edit details visible', () => {
+  it('slim title button grows to fill space, shows the title, and Edit details lives in the popover', () => {
     renderApp();
-    const bookButton = screen.getByTitle('Series, standalone & front matter');
-    expect(bookButton.className).toContain('flex-1');
-    expect(screen.getByText('Edit details')).toBeVisible();
+    const titleButton = screen.getByTestId('title-bar-button');
+    // The title button's wrapper grows to fill the header row.
+    expect(titleButton.parentElement?.className).toContain('flex-1');
     expect(screen.getByText('Test Book')).toBeVisible();
+    // 'Edit details' is no longer in the bar (Round 24 D3) — it lives in the popover.
+    expect(screen.queryByText('Edit details')).toBeNull();
+    fireEvent.click(titleButton);
+    expect(screen.getByTestId('title-popover')).toBeTruthy();
+    expect(screen.getByTestId('popover-edit-details-btn')).toBeTruthy();
   });
 
-  it('undo and redo live in their own row, separate from the book/save header row', () => {
+  it('undo and redo live in their own row, separate from the title header row', () => {
     renderApp();
-    const bookButton = screen.getByTitle('Series, standalone & front matter');
+    const titleButton = screen.getByTestId('title-bar-button');
     const undoButton = screen.getByTitle('Undo — Nothing to undo yet');
     const redoButton = screen.getByTitle('Redo — Nothing to redo yet');
     expect(undoButton.parentElement).toBe(redoButton.parentElement);
-    expect(undoButton.parentElement).not.toBe(bookButton.parentElement);
+    expect(undoButton.parentElement).not.toBe(titleButton.parentElement);
   });
 });
