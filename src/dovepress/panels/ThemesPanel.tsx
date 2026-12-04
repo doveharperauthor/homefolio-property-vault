@@ -985,7 +985,7 @@ export default function ThemesPanel() {
                     <input
                       type="range"
                       min={0}
-                      max={36}
+                      max={54}
                       step={1}
                       value={activeTheme.gutterMargin ?? 0}
                       onChange={(e) => {
