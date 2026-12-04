@@ -57,7 +57,7 @@ const FindReplaceModal = ({ onClose, onJumpToMatch }: FindReplaceModalProps) => 
   const state = useAppState();
   const dispatch = useAppDispatch();
 
-  const [mode, setMode] = useState<'find-replace' | 'find'>('find-replace');
+  const [mode, setMode] = useState<'find-replace' | 'find'>('find');
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [matchCase, setMatchCase] = useState(false);

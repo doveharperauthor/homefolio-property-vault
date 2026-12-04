@@ -417,9 +417,12 @@ export default function OutputPanel() {
             ) : (
               <p className="rounded-none bg-red-700 px-2 py-1 font-bold text-white">
                 ✕ Preflight Errors (
-                {preflight.issues.filter((issue) => issue.severity === 'error').length} errors,{' '}
-                {preflight.issues.filter((issue) => issue.severity === 'warning').length} warnings)
-                — Print Rejection Likely
+                {(() => {
+                  const ec = preflight.issues.filter((issue) => issue.severity === 'error').length;
+                  const wc = preflight.issues.filter((issue) => issue.severity === 'warning').length;
+                  return `${ec} ${ec === 1 ? 'error' : 'errors'}, ${wc} ${wc === 1 ? 'warning' : 'warnings'}) — Print Rejection Likely`;
+                })()}
+--- END ---
               </p>
             )}
             <div className="flex flex-wrap gap-2">
