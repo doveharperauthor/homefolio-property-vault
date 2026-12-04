@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { hapticTap } from './haptics'
 import { Toaster } from 'sonner'
 import { AppProvider, useAppState, useAppDispatch } from './store'
@@ -8,6 +8,8 @@ import type { SplitMode } from './splitMode'
 import { activeSeries } from './frontMatter'
 import DoveErrorBoundary from './components/DoveErrorBoundary'
 import { logger } from './logger'
+import { SettingsDrawer } from './components/SettingsDrawer'
+import { TitlePopover } from './components/TitlePopover'
 
 let handlersInstalled = false
 
@@ -107,6 +109,10 @@ export function AppContent(): React.ReactElement {
   // history. The lock is derived only from splitMode != null. Leaving Write
   // clears it; entering from the sheet sets it in the same tick as the
   // panel switch, so only a move AWAY from Write clears.
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const gearButtonRef = useRef<HTMLButtonElement>(null)
+  const [popoverOpen, setPopoverOpen] = useState(false)
+  const titleButtonRef = useRef<HTMLButtonElement>(null)
   const [splitMode, setSplitMode] = useState<SplitMode | null>(null)
   useEffect(() => {
     if (activePanel !== 'manuscript') setSplitMode(null)
@@ -146,27 +152,81 @@ export function AppContent(): React.ReactElement {
   }
 
   return (
-    <div className="app-chrome flex min-h-[100dvh] h-[100dvh] overflow-hidden flex-col bg-white text-black dark:bg-black dark:text-white">
+    <>
+    <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} triggerRef={gearButtonRef} />
+    <div className="app-chrome select-none flex min-h-[100dvh] h-[100dvh] overflow-hidden flex-col bg-white text-black dark:bg-black dark:text-white">
       {/* Phone-first single column, max 480px centered on desktop */}
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[480px] flex-col bg-white dark:bg-black">
         {/* Top navigation bar */}
-        <header className="sticky top-0 z-30 border-b border-black bg-white dark:border-white dark:bg-black safe-top">
-          <div className="flex items-center justify-between gap-2 px-4 py-3">
-            {/* Logo */}
-            <button
-              onClick={() => dispatch({ type: 'SET_SETUP_DONE', payload: false })}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-none border border-black bg-white px-3 py-2 text-left font-bold text-black hover:opacity-60 dark:border-white dark:bg-black dark:text-white"
-              title="Series, standalone & front matter"
-            >
-              <span className="min-w-0 flex-1 text-[15px] leading-tight break-words">
-                <span className="font-normal text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">{series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'} › </span>
-                <span className="font-bold text-black dark:text-white">{state.frontMatter.title || 'Untitled'}</span>
-              </span>
-              <span className="shrink-0 text-xs font-bold text-black dark:text-white">Edit details</span>
-            </button>
+        {/*
+          Option B: .safe-area-content pushes header content below the notch.
+          The .safe-area-bleed div is position:fixed and extends the bar
+          background behind the Dynamic Island / status strip.
+        */}
+        <header className="sticky top-0 z-30 border-b border-black bg-white dark:border-white dark:bg-black safe-area-content" data-testid="app-header">
+          <div className="safe-area-bleed bg-white dark:bg-black" data-testid="safe-area-bleed" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2 px-4 py-3" data-testid="header-content">
+            {/* Slim title button */}
+            <div className="relative min-w-0 flex-1">
+              <button
+                ref={titleButtonRef}
+                type="button"
+                data-testid="title-bar-button"
+                aria-expanded={popoverOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  void hapticTap()
+                  const wasOpen = popoverOpen
+                  setPopoverOpen((v) => !v)
+                  if (!wasOpen && !state.titleTooltipSeen) {
+                    dispatch({ type: 'SET_TITLE_TOOLTIP_SEEN' })
+                  }
+                }}
+                className="flex min-w-0 w-full min-h-[44px] items-center rounded-none px-0 py-1 text-left hover:opacity-60 transition-transform active:scale-[0.99]"
+                title="Tap to edit project settings"
+              >
+                <span className="min-w-0 flex-1 truncate text-[15px] leading-tight">
+                  <span className="font-normal text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                    {series ? series.name + (book?.seriesPosition ? ` · Book ${book.seriesPosition}` : '') : 'Standalone'} ›{' '}
+                  </span>
+                  <span className="font-medium text-black dark:text-white">{state.frontMatter.title || 'Untitled'}</span>
+                </span>
+              </button>
+              {/* First-run tooltip */}
+              {!state.titleTooltipSeen && (
+                <p
+                  data-testid="title-tooltip"
+                  className="mt-0.5 text-[11px] text-[rgba(0,0,0,0.5)] dark:text-[rgba(255,255,255,0.5)] pointer-events-none select-none"
+                >
+                  Tap the title to edit project settings
+                </p>
+              )}
+            </div>
 
-            {/* Save indicator */}
-            <SaveIndicator />
+            {/* Save indicator + gear */}
+            <div className="flex shrink-0 items-center gap-2">
+              <SaveIndicator />
+              <button
+                ref={gearButtonRef}
+                type="button"
+                aria-label="Settings"
+                aria-expanded={settingsOpen}
+                aria-controls="settings-drawer"
+                onClick={() => { void hapticTap(); setSettingsOpen((v) => !v); }}
+                data-testid="settings-gear-button"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-none border border-black bg-white px-2 py-2 text-[18px] font-bold text-black hover:opacity-60 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
+              >
+                ⚙
+              </button>
+            </div>
+          </div>{/* end header-content */}
+          {/* Title popover — rendered inside the sticky header so it scrolls with it */}
+          <div className="relative px-4">
+            <TitlePopover
+              open={popoverOpen}
+              onClose={() => setPopoverOpen(false)}
+              anchorRef={titleButtonRef}
+            />
           </div>
 
           {/* Global undo / redo — Write panel only */}
@@ -178,7 +238,7 @@ export function AppContent(): React.ReactElement {
                 disabled={!undoTop}
                 aria-label={undoText}
                 title={undoText}
-                className="min-w-0 flex-1 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+                className="min-w-0 flex-1 min-h-[44px] rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
               >
                 <span className="block truncate">
                   {undoTop ? `↶ ${undoText}` : '↶ Nothing to undo yet'}
@@ -190,7 +250,7 @@ export function AppContent(): React.ReactElement {
                 disabled={!redoTop}
                 aria-label={redoText}
                 title={redoText}
-                className="min-w-0 flex-1 rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 dark:border-white dark:bg-black dark:text-white"
+                className="min-w-0 flex-1 min-h-[44px] rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
               >
                 <span className="block truncate">
                   {redoTop ? `↷ ${redoText}` : '↷ Nothing to redo yet'}
@@ -200,7 +260,7 @@ export function AppContent(): React.ReactElement {
           )}
 
           {/* Nav tabs */}
-          <nav className="flex flex-wrap border-t border-black dark:border-white">
+          <nav className="grid grid-cols-5 border-t border-black dark:border-white">
             {NAV_TABS.map(({ label, panel }) => {
               const isActive = panel === 'themes' ? isDesignPanel : activePanel === panel
               return (
@@ -208,10 +268,10 @@ export function AppContent(): React.ReactElement {
                   key={panel}
                   onClick={() => { void hapticTap(); setPanel(panel); }}
                   className={[
-                    'grow whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
+                    'min-h-[44px] min-w-0 truncate rounded-none px-1 py-3 text-center text-[13px] sm:text-[14px] font-bold transition-transform active:scale-[0.99]',
                     isActive
-                      ? 'bg-black text-white dark:bg-white dark:text-black'
-                      : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
+                      ? 'bg-black text-white active:bg-neutral-800 dark:bg-white dark:text-black dark:active:bg-neutral-200'
+                      : 'bg-white text-black hover:opacity-60 active:bg-neutral-200 dark:bg-black dark:text-white dark:active:bg-neutral-800',
                   ].join(' ')}
                   aria-current={isActive ? 'page' : undefined}
                 >
@@ -222,10 +282,10 @@ export function AppContent(): React.ReactElement {
             <button
               onClick={() => { void hapticTap(); setPanel('export'); }}
               className={[
-                'shrink-0 whitespace-nowrap rounded-none px-4 py-3 text-[15px] font-bold',
+                'min-h-[44px] min-w-0 truncate rounded-none px-1 py-3 text-center text-[13px] sm:text-[14px] font-bold transition-transform active:scale-[0.99]',
                 activePanel === 'export'
-                  ? 'bg-black text-white dark:bg-white dark:text-black'
-                  : 'bg-white text-black hover:opacity-60 dark:bg-black dark:text-white',
+                  ? 'bg-black text-white active:bg-neutral-800 dark:bg-white dark:text-black dark:active:bg-neutral-200'
+                  : 'bg-white text-black hover:opacity-60 active:bg-neutral-200 dark:bg-black dark:text-white dark:active:bg-neutral-800',
               ].join(' ')}
               aria-current={activePanel === 'export' ? 'page' : undefined}
             >
@@ -277,6 +337,7 @@ export function AppContent(): React.ReactElement {
         </main>
       </div>
     </div>
+    </>
   )
 }
 

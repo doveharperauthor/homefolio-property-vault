@@ -150,7 +150,7 @@ function uid() {
 }
 
 const input =
-  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+  'w-full border border-black dark:border-white rounded-none bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
 const buttonWhite =
   'w-full border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] font-bold text-black dark:text-white hover:opacity-70 disabled:opacity-40 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
@@ -370,7 +370,7 @@ export default function ProjectSetup() {
   );
 
   return (
-    <div className="app-chrome h-screen overflow-y-auto bg-white dark:bg-black">
+    <div className="app-chrome select-none h-[100dvh] overflow-y-auto bg-white dark:bg-black">
       <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 text-[15px] text-black dark:text-white">
         <header className="flex flex-col gap-1">
           <p className="text-[28px] font-bold text-black dark:text-white">DovePress</p>
@@ -559,7 +559,7 @@ export default function ProjectSetup() {
               <PageOrder order={order} labels={orderLabels} onChange={(o) => setFm({ pageOrder: o })} />
             </Card>
             <Card title="Fonts" subtitle="Import .ttf, .otf, .woff or .woff2 font files. They are stored in this browser and become selectable for the body and heading fonts.">
-              <button type="button" aria-expanded={showFonts} onClick={() => setShowFonts((v) => !v)} className="rounded-none border border-black bg-black px-4 py-2 text-[15px] font-bold text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 dark:border-white dark:bg-white dark:text-black dark:focus-visible:[outline:2px_solid_#FFFFFF]">Manage fonts</button>
+              <button type="button" aria-expanded={showFonts} onClick={() => setShowFonts((v) => !v)} className="min-h-[44px] rounded-none border border-black bg-black px-4 py-2 text-[15px] font-bold text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] focus-visible:outline-offset-2 dark:border-white dark:bg-white dark:text-black dark:focus-visible:[outline:2px_solid_#FFFFFF] active:opacity-60">Manage fonts</button>
               {showFonts && <div className="mt-4"><FontManager /></div>}
             </Card>
             <Card

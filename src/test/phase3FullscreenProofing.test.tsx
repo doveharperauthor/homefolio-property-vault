@@ -20,20 +20,24 @@
  * 2. "Escape": delete the keydown useEffect and the overlay survives Escape →
  *    the last assertion fails. Close on ANY key (no `e.key === 'Escape'` guard)
  *    and the 'a'/'Enter' assertions fail.
- * 3. "top bar": drop renderDeviceButtons/renderViewButtons from the top bar and
- *    the within(overlay) queries throw. If the top bar dispatched nothing (or a
+ * 3. "top bar": drop renderDeviceButtons from the top bar and
+ *    the within(overlay) queries throw. View-mode buttons no longer exist
+ *    anywhere (Round 23 Phase 4). If the top bar dispatched nothing (or a
  *    private copy of device state), the post-exit Width/Height readout would
  *    still say 390px/auto instead of 396px/612px.
  * 4. "print55": remove print55 from DEVICE_DIMS/DEVICE_LABELS and the button
- *    query throws; keep supportsSpreads false and the readout is 396px (not
- *    792px) and chapter two's body text never renders → both assertions fail.
- *    Restoring the old 'Print page' label fails the not.toContain assertion.
+ *    query throws. Round 23: proofing is single-page everywhere, so print55
+ *    reads 396px, never 792px. Restoring the old 'Print page' label
+ *    fails the not.toContain assertion. Chapter starts are recto (right),
+ *    so chapter two is not asserted.
  * 5. "page nav": if the bottom bar's Next did not share safeIndex/setPageIndex,
  *    chapter two's text would never appear (and chapter one's would remain).
  * 6. "scaling": remove the scale computation/wrapper and the
  *    [data-testid="fullscreen-frame-scale"] query throws; hard-code scale 1 and
- *    the /scale\(0\.\d+\)/ assertion fails; never recompute on device change and
- *    the phone step still reports 0.6458… instead of scale(1).
+ *    the /scale\(0\.\d+\)/ assertion fails (tested at the 393px viewport now,
+ *    where a 432px print page is wider than the 361px available width).
+ *    Never recompute on device change and the phone step still reports the
+ *    print scale instead of ~0.93.
  * 7. "normal panel": if the overlay were CSS-hidden instead of conditionally
  *    rendered, queryByRole('dialog') would be non-null while closed. If the
  *    refactor broke the normal controls, the Kindle readout (600px/800px) and
@@ -127,7 +131,7 @@ function bodyText(): string {
 }
 
 function panelRoot(): HTMLElement {
-  const heading = screen.getByRole('heading', { name: 'Preview' });
+  const heading = screen.getByRole('heading', { name: 'Preview & Proofing' });
   const root = heading.parentElement;
   if (!root) throw new Error('preview panel root was not rendered');
   return root;
@@ -151,7 +155,7 @@ function scaledFrame(): HTMLElement {
 
 async function openPreviewTab(): Promise<void> {
   await waitFor(() => {
-    if (screen.queryByRole('heading', { name: 'Preview' })) return;
+    if (screen.queryByRole('heading', { name: 'Preview & Proofing' })) return;
     const nodes = Array.from(
       document.querySelectorAll<HTMLElement>('[role="tab"], button'),
     );
@@ -160,7 +164,7 @@ async function openPreviewTab(): Promise<void> {
     fireEvent.click(tab);
   });
   await waitFor(() => {
-    if (!screen.queryByRole('heading', { name: 'Preview' })) {
+    if (!screen.queryByRole('heading', { name: 'Preview & Proofing' })) {
       throw new Error('Preview panel not ready');
     }
     if (!bodyText().includes('width:')) throw new Error('Preview readout not ready');
@@ -179,7 +183,13 @@ function openFullscreen(): HTMLElement {
 }
 
 function selectPage(title: string): void {
-  const select = within(panelRoot()).getByRole('combobox') as HTMLSelectElement;
+  // Inline page jump is gone (Round 23 Phase 4): jump via the fullscreen
+  // Options sheet. Changing the sheet select closes the sheet; fullscreen
+  // stays open.
+  const overlay = overlayEl() ?? openFullscreen();
+  fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
+  const sheet = screen.getByRole('dialog', { name: 'Proofing options' });
+  const select = within(sheet).getByRole('combobox') as HTMLSelectElement;
   const option = Array.from(select.options).find(
     (o) => normalize(o.textContent) === normalize(title),
   );
@@ -203,7 +213,7 @@ describe('Phase 3 — fullscreen proofing', () => {
     await mountWorkspace();
 
     const button = screen.getByRole('button', { name: /fullscreen proofing/i });
-    expect(normalize(button.textContent)).toBe('[⛶ fullscreen proofing]');
+    expect(normalize(button.textContent)).toBe('[⛶ open fullscreen proofing]');
 
     fireEvent.click(button);
     const overlay = requireOverlay();
@@ -232,7 +242,7 @@ describe('Phase 3 — fullscreen proofing', () => {
     expect(overlayEl()).toBeNull();
   });
 
-  it('3. top bar hides device and view controls; the options sheet carries them and drives the shared device state', async () => {
+  it('3. top bar hides device controls; the options sheet carries them and drives the shared device state', async () => {
     await mountWorkspace();
     const overlay = openFullscreen();
 
@@ -240,8 +250,8 @@ describe('Phase 3 — fullscreen proofing', () => {
       expect(within(overlay).queryByRole('button', { name: label })).toBeNull();
     }
     expect(within(overlay).getByRole('button', { name: 'Proofing options' })).toBeTruthy();
-    expect(within(overlay).getByRole('button', { name: '‹ Previous' })).toBeTruthy();
-    expect(within(overlay).getByRole('button', { name: 'Next ›' })).toBeTruthy();
+    expect(within(overlay).getByRole('button', { name: 'Previous page' })).toBeTruthy();
+    expect(within(overlay).getByRole('button', { name: 'Next page' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Proofing options' })).toBeNull();
 
     fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
@@ -250,8 +260,9 @@ describe('Phase 3 — fullscreen proofing', () => {
     for (const label of ['Phone', 'Tablet', 'Kindle', 'Print 6x9', 'Print 5.5x8.5']) {
       expect(within(sheet).getByRole('button', { name: label })).toBeTruthy();
     }
-    expect(within(sheet).getByRole('button', { name: 'Book spread' })).toBeTruthy();
-    expect(within(sheet).getByRole('button', { name: 'Single scroll' })).toBeTruthy();
+    // Round 23: view-mode buttons are gone from the sheet — device + page jump only.
+    expect(within(sheet).queryByRole('button', { name: 'Book spread' })).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'Single scroll' })).toBeNull();
 
     fireEvent.click(within(sheet).getByRole('button', { name: 'Print 5.5x8.5' }));
     // Device selections leave the sheet open (compare devices back to back).
@@ -263,7 +274,7 @@ describe('Phase 3 — fullscreen proofing', () => {
     expect(bodyText()).toContain('height: 612px');
   });
 
-  it('4. Print 5.5x8.5 exists, Print page is gone, and print55 renders a two-page spread', async () => {
+  it('4. Print 5.5x8.5 exists, Print page is gone, and print55 renders a single page', async () => {
     await mountWorkspace();
     const panel = panelRoot();
 
@@ -271,15 +282,25 @@ describe('Phase 3 — fullscreen proofing', () => {
     expect(within(panel).getByRole('button', { name: 'Print 6x9' })).toBeTruthy();
     expect(bodyText()).not.toContain('print page');
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'Book spread' }));
     fireEvent.click(within(panel).getByRole('button', { name: 'Print 5.5x8.5' }));
-    expect(bodyText()).toContain('width: 792px');
+    // Single-page proofing: print55 renders at its own 396px width, never doubled.
+    expect(bodyText()).toContain('width: 396px');
 
     selectPage(CH1_TITLE);
-
-    // Left page = chapter one, right page = the NEXT sequence item.
     expect(bodyText()).toContain(CH1_TEXT);
-    expect(bodyText()).toContain(CH2_TEXT);
+  });
+
+  it('4b. phone viewport (393px): print55 shows one page at 396px', async () => {
+    setViewport(393, 852);
+    try {
+      await mountWorkspace();
+      const panel = panelRoot();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Print 5.5x8.5' }));
+      expect(bodyText()).toContain('width: 396px');
+      expect(bodyText()).not.toContain('width: 792px');
+    } finally {
+      setViewport(1024, 768);
+    }
   });
 
   it('5. the fullscreen page controls advance the same page index as the panel', async () => {
@@ -290,33 +311,30 @@ describe('Phase 3 — fullscreen proofing', () => {
     expect(bodyText()).not.toContain(CH2_TEXT);
 
     const overlay = openFullscreen();
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Next ›' }));
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Next page' }));
 
     expect(bodyText()).toContain(CH2_TEXT);
     expect(bodyText()).not.toContain(CH1_TEXT);
   });
 
-  it('6. scales an oversized spread down and leaves a phone-sized frame at scale 1', async () => {
-    await mountWorkspace();
-    const panel = panelRoot();
-
-    fireEvent.click(within(panel).getByRole('button', { name: 'Book spread' }));
-    fireEvent.click(within(panel).getByRole('button', { name: 'Tablet' }));
-    expect(bodyText()).toContain('width: 1536px');
-
-    const overlay = openFullscreen();
-    expect(scaledFrame().style.transform).toMatch(/scale\(0\.\d+\)/);
-
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
-    const sheet = screen.getByRole('dialog', { name: 'Proofing options' });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Phone' }));
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Single scroll' }));
-
-    const transform = scaledFrame().style.transform;
-    expect(transform === 'scale(1)' || transform === '').toBe(true);
+  it('6. at 393px an oversized print page scales down; switching to Phone rescales', async () => {
+    setViewport(393, 852);
+    try {
+      await mountWorkspace({ deviceMode: 'print' });
+      const overlay = openFullscreen();
+      fireEvent.click(within(overlay).getByRole('button', { name: 'Proofing options' }));
+      const sheet = screen.getByRole('dialog', { name: 'Proofing options' });
+      // Print 6x9 (432px) is wider than the 361px available width: scales down.
+      expect(scaledFrame().style.transform).toMatch(/scale\(0\.\d+\)/);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Phone' }));
+      // Phone (390px) rescales to ~0.93.
+      expect(scaledFrame().style.transform).toMatch(/scale\(0\.9\d+\)/);
+    } finally {
+      setViewport(1024, 768);
+    }
   });
 
-  it('7. with fullscreen closed the overlay is absent and the normal controls still work', async () => {
+  it('7. with fullscreen closed the overlay is absent and the device controls still work', async () => {
     await mountWorkspace();
     expect(overlayEl()).toBeNull();
 
@@ -325,12 +343,10 @@ describe('Phase 3 — fullscreen proofing', () => {
     expect(bodyText()).toContain('width: 600px');
     expect(bodyText()).toContain('height: 800px');
 
-    // Kindle has no spreads — view toggle still works, width stays 600.
-    fireEvent.click(within(panel).getByRole('button', { name: 'Book spread' }));
-    expect(bodyText()).toContain('width: 600px');
-
+    // Page navigation now goes through fullscreen proofing.
     selectPage(CH2_TITLE);
     expect(bodyText()).toContain(CH2_TEXT);
+    fireEvent.click(within(requireOverlay()).getByRole('button', { name: 'Exit fullscreen' }));
     expect(overlayEl()).toBeNull();
   });
 
@@ -459,14 +475,14 @@ describe('Phase 3 — fullscreen proofing', () => {
     }
   });
 
-  it('16. r19 7b: front-matter pages fill the page height at 393px (minHeight 800px)', async () => {
+  it('16. r19 7b: front-matter pages fill the page height at 393px (minHeight = content box 632px)', async () => {
     setViewport(393, 852);
     try {
       await mountWorkspace();
       for (const label of ['Title page', 'Copyright page', 'Dedication']) {
         selectPage(label);
         openFullscreen();
-        expect(frameWithMinHeight('800px')).not.toBeNull();
+        expect(frameWithMinHeight('632px')).not.toBeNull();
         fireEvent.click(within(requireOverlay()).getByRole('button', { name: 'Exit fullscreen' }));
         expect(overlayEl()).toBeNull();
       }
@@ -475,7 +491,7 @@ describe('Phase 3 — fullscreen proofing', () => {
     }
   });
 
-  it('17. r19 7b: half-title page fills the page height at 393px', async () => {
+  it('17. r19 7b: half-title page fills the page height at 393px (minHeight = content box 632px)', async () => {
     setViewport(393, 852);
     try {
       await mountWorkspace({
@@ -491,7 +507,7 @@ describe('Phase 3 — fullscreen proofing', () => {
       } as Partial<AppState>);
       selectPage('Half-title page');
       openFullscreen();
-      expect(frameWithMinHeight('800px')).not.toBeNull();
+      expect(frameWithMinHeight('632px')).not.toBeNull();
     } finally {
       setViewport(1024, 768);
     }

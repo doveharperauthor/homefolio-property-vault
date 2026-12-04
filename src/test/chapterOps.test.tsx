@@ -26,6 +26,7 @@ function seed() {
       rawText: CONTENT,
       isSaving: false,
       lastSaved: 0,
+      setupDone: true,
     }),
   );
 }

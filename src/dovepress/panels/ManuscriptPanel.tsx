@@ -1114,13 +1114,13 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
             <div className="flex gap-2">
               <button
                 onClick={handleReplace}
-                className="flex-1 border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="min-h-[44px] flex-1 border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
               >
                 Replace
               </button>
               <button
                 onClick={handleKeepCurrent}
-                className="flex-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="min-h-[44px] flex-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
               >
                 Keep current
               </button>
@@ -1153,7 +1153,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
                 id="manuscript-encoding"
                 value={encoding}
                 onChange={(e) => setEncoding(e.target.value)}
-                className="flex-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="flex-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 {ENCODINGS.map((enc) => (
                   <option key={enc} value={enc}>
@@ -1164,7 +1164,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
               <button
                 onClick={handleRedecode}
                 disabled={!!loading}
-                className="border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="min-h-[44px] border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
               >
                 Re-decode
               </button>
@@ -1175,7 +1175,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         {canUndo && (
           <button
             onClick={handleUndo}
-            className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="min-h-[44px] w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
           >
             Undo import
           </button>
@@ -1184,7 +1184,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         {previousManuscriptState && (
           <button
             onClick={restoreTypography}
-            className="w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="min-h-[44px] w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
           >
             Undo typography
           </button>
@@ -1207,8 +1207,16 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       </div>
 
       <div className="flex flex-col gap-3 flex-1 border border-black dark:border-white bg-white dark:bg-black p-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 pb-2 border-b border-black dark:border-white">
           <h3 className="text-[16px] font-bold text-black dark:text-white">Manuscript text</h3>
+          <button
+            type="button"
+            onClick={() => setShowFindReplace(true)}
+            aria-label="Open Find and Replace"
+            className="h-8 px-3 rounded-none border border-black bg-white text-black font-bold text-[13px] hover:opacity-60 active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+          >
+            Find & Replace
+          </button>
         </div>
         {(() => {
           const chapter = epigraphChapterAtCursor();
@@ -1257,7 +1265,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
                       value={epigraphQuote}
                       onChange={(e) => setEpigraphQuote(e.target.value)}
                       placeholder="Quote text"
-                      className="w-full px-2 py-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[14px]"
+                      className="w-full min-h-[44px] px-3 py-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px]"
                     />
                   </label>
                   <label className="flex flex-col gap-1">
@@ -1267,21 +1275,21 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
                       value={epigraphAuthor}
                       onChange={(e) => setEpigraphAuthor(e.target.value)}
                       placeholder="Optional"
-                      className="w-full px-2 py-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[14px]"
+                      className="w-full min-h-[44px] px-3 py-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px]"
                     />
                   </label>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleEpigraphSave}
-                      className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+                      className="min-h-[44px] px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60"
                     >
                       Save
                     </button>
                     <button
                       type="button"
                       onClick={closeEpigraphEditor}
-                      className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+                      className="min-h-[44px] px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60"
                     >
                       Cancel
                     </button>
@@ -1304,7 +1312,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onSplitModeChange(null)}
-                className="px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black"
+                className="min-h-[44px] px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60"
               >
                 Cancel
               </button>
@@ -1358,7 +1366,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         )}
         <div className="relative flex flex-col flex-1 min-h-0">
           <textarea
-            className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[15px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[16px] leading-relaxed font-mono focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white select-text"
             placeholder="Paste your manuscript here..."
             value={rawText}
             ref={textareaRef}
@@ -1399,7 +1407,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
             type="button"
             onClick={handleOpenInsert}
             disabled={inSplitMode}
-            className="self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black disabled:opacity-60"
+            className="min-h-[44px] self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60 disabled:opacity-60"
           >
             Insert…
           </button>
@@ -1407,7 +1415,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
             type="button"
             onClick={handleEnterSplitFromEditor}
             disabled={inSplitMode || !hasCaret}
-            className="self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black disabled:opacity-60"
+            className="min-h-[44px] self-start px-3 py-1 border border-black dark:border-white text-[13px] font-bold text-black dark:text-white bg-white dark:bg-black active:opacity-60 disabled:opacity-60"
           >
             Split chapter…
           </button>
@@ -1470,7 +1478,35 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       </p>
 
       {showFindReplace && (
-        <FindReplaceModal onClose={() => setShowFindReplace(false)} />
+        <FindReplaceModal
+          onClose={() => setShowFindReplace(false)}
+          onJumpToMatch={(chapterId, start, end) => {
+            const map = getChapterRawMap(rawText, state.chapters, chapterId);
+            if (!map) return;
+            const rawStart = contentToRawOffset(map, start);
+            const rawEnd = contentToRawOffset(map, end);
+            const ta = textareaRef.current;
+            if (!ta) return;
+            try {
+              ta.focus();
+              ta.setSelectionRange(rawStart, rawEnd);
+              // Scroll within the textarea to make the selection visible.
+              // Count newlines before the match start to estimate vertical position,
+              // then set scrollTop so the match sits roughly 1/3 from the top.
+              const textBefore = ta.value.substring(0, rawStart);
+              const lineCount = (textBefore.match(/\n/g) || []).length;
+              const computed = window.getComputedStyle(ta);
+              const lh =
+                parseFloat(computed.lineHeight) ||
+                parseFloat(computed.fontSize) * 1.2 ||
+                24;
+              ta.scrollTop = Math.max(0, lineCount * lh - ta.clientHeight / 3);
+            } catch {
+              /* selection not settable in this environment */
+            }
+            setCursorPos(rawStart);
+          }}
+        />
       )}
 
       {showInsert && (

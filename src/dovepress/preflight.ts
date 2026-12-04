@@ -35,7 +35,7 @@ export function runPreflightInspection(
         calculatedPageCount +
         '. IngramSpark requires an even page count.',
       recommendation:
-        'Enable Recto Chapter Starts or adjust margins to reach an even page count.',
+        'To add or remove a page: go to the Design tab, open the "Advanced Print & Geometry · Heading Image" drawer, and tick or untick the "Chapters start on right-hand pages" checkbox (Recto Chapter Starts). Alternatively, adjust the Gutter margin slider in that same drawer to shift the page count.',
     });
   }
 
@@ -64,7 +64,10 @@ export function runPreflightInspection(
           '-page book requires at least ' +
           requiredThreshold +
           ' pt for binding clearance.',
-        recommendation: 'Increase gutter margin in the Themes panel.',
+        recommendation:
+          'Increase the gutter margin in the Design panel under Custom Theme Settings. Go to the Design tab, open the "Advanced Print & Geometry · Heading Image" drawer, and move the Gutter margin slider to at least ' +
+          requiredThreshold +
+          ' pt.',
       });
     }
   }
@@ -76,7 +79,8 @@ export function runPreflightInspection(
       severity: 'warning',
       title: 'Missing Copyright Page',
       description: 'Your manuscript does not include copyright or rights reservation text.',
-      recommendation: 'Add copyright details in Book Setup.',
+      recommendation:
+        'Tap the book-title button at the top left of the workspace ("Edit details"), then fill in the "Copyright page" field.',
     });
   }
 
@@ -87,7 +91,8 @@ export function runPreflightInspection(
       severity: 'warning',
       title: 'Unprocessed Markdown Headings',
       description: 'One or more chapter titles contain literal hash symbols.',
-      recommendation: "Remove leading '#' characters from chapter titles.",
+      recommendation:
+        "Go to the Chapters tab, open each chapter whose title starts with '#', and remove the leading hash characters from the chapter title field.",
     });
   }
 
@@ -104,7 +109,7 @@ export function runPreflightInspection(
         severity: 'warning',
         title: 'Custom Font Not Print-Ready',
         description: `Print PDF requires TTF or OTF font. Please import the .ttf version of ${font} for print readiness.`,
-        recommendation: `Import the .ttf or .otf version of ${font} in the Fonts panel, then select it in the theme.`,
+        recommendation: `Go to the Design tab and find the Fonts section (FontManager). Import the .ttf or .otf version of ${font} there. Then use the theme font pickers (body font / heading font) to select it.`,
       });
     }
   }

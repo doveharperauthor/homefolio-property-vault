@@ -90,4 +90,104 @@ describe('runPreflightInspection', () => {
     const clean = runPreflightInspection(makeState(), 100);
     expect(clean.status).toBe('pass');
   });
+
+  // Recommendation copy assertions — verify every rule names real UI destinations.
+
+  it('odd-page-count recommendation names the real controls', () => {
+    const report = runPreflightInspection(makeState(), 101);
+    const issue = report.issues.find((i) => i.id === 'odd-page-count');
+    expect(issue).toBeDefined();
+    expect(issue!.recommendation).toContain('Design tab');
+    expect(issue!.recommendation).toContain('Advanced Print & Geometry');
+    expect(issue!.recommendation).toContain('Chapters start on right-hand pages');
+    expect(issue!.recommendation).toContain('Gutter margin');
+  });
+
+  it('gutter-margin recommendation uses prescribed wording and not "Themes panel"', () => {
+    const report = runPreflightInspection(makeState({ gutterMargin: 18 }), 250);
+    const issue = report.issues.find((i) => i.id === 'gutter-margin');
+    expect(issue).toBeDefined();
+    expect(issue!.recommendation).not.toContain('Themes panel');
+    expect(issue!.recommendation).toContain('in the Design panel under Custom Theme Settings');
+    expect(issue!.recommendation).toContain('Design tab');
+    expect(issue!.recommendation).toContain('Advanced Print & Geometry');
+    expect(issue!.recommendation).toContain('Gutter margin');
+  });
+
+  it('missing-copyright recommendation names Edit details and Copyright page field', () => {
+    const report = runPreflightInspection(makeState({ copyrightText: '' }), 100);
+    const issue = report.issues.find((i) => i.id === 'missing-copyright');
+    expect(issue).toBeDefined();
+    expect(issue!.recommendation).toContain('Edit details');
+    expect(issue!.recommendation).toContain('Copyright page');
+  });
+
+  it('markdown-headings recommendation names the Chapters tab', () => {
+    const state: AppState = {
+      ...makeState(),
+      chapters: [{ id: 'ch-1', title: '# Bad Title', content: 'Words.', order: 0 }],
+    };
+    const report = runPreflightInspection(state, 100);
+    const issue = report.issues.find((i) => i.id === 'markdown-headings');
+    expect(issue).toBeDefined();
+    expect(issue!.recommendation).toContain('Chapters tab');
+  });
+
+  it('a report with 1 error and 1 warning has matching issues array for banner display', () => {
+    // 1 error (gutter) + 1 warning (odd page count) on a 251-page book with gutterMargin=18
+    const report = runPreflightInspection(makeState({ gutterMargin: 18 }), 251);
+    const errors = report.issues.filter((i) => i.severity === 'error');
+    const warnings = report.issues.filter((i) => i.severity === 'warning');
+    expect(errors).toHaveLength(1);
+    expect(warnings).toHaveLength(1);
+    // The banner must show both counts — verify the data the banner reads from
+    expect(report.issues).toHaveLength(2);
+    expect(report.status).toBe('error');
+    // Confirm issue ids so the banner and list draw from the same source
+    expect(errors[0]!.id).toBe('gutter-margin');
+    expect(warnings[0]!.id).toBe('odd-page-count');
+  });
+
+  it('warns when active theme uses a WOFF custom font', async () => {
+    const { registerCustomFontInBrowser, unregisterCustomFontFamily } = await import('../dovepress/customFontCatalog');
+
+    const family = 'FancyWoff';
+    const data = new Uint8Array([0, 1, 0, 0, 10, 12]).buffer;
+    const record = {
+      id: `${family}-normal`,
+      family,
+      style: 'normal' as const,
+      format: 'woff' as const,
+      fileName: 'FancyWoff.woff',
+      byteLength: data.byteLength,
+      data,
+    };
+
+    await registerCustomFontInBrowser(record as any);
+    try {
+      const base = makeState();
+      const state: AppState = {
+        ...base,
+        themes: [
+          {
+            ...DEFAULT_THEMES[0]!,
+            id: 'preflight-theme',
+            name: 'Preflight',
+            gutterMargin: 36,
+            bodyFont: family,
+          },
+        ],
+      };
+      const report = runPreflightInspection(state, 10);
+      const issue = report.issues.find((i) => i.id === 'custom-font-woff-pdf');
+      expect(issue).toBeDefined();
+      expect(issue!.severity).toBe('warning');
+      expect(issue!.recommendation).toContain('Design tab');
+      expect(issue!.recommendation).toContain('Fonts section');
+      expect(issue!.recommendation).toContain('.ttf or .otf');
+      expect(issue!.recommendation).not.toContain('Fonts panel');
+    } finally {
+      unregisterCustomFontFamily(family);
+    }
+  });
 });

@@ -253,12 +253,12 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
   }, [optimized, fileName, altText, caption, alignment, onInsert, isEditMode, existing, onReplace]);
 
   const buttonBase =
-    'h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+    'min-h-[44px] px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
   const buttonSelected = 'bg-black dark:bg-white text-white dark:text-black';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]">
-      <div className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white">
+      <div className="w-full max-w-[480px] max-h-[80dvh] flex flex-col overscroll-contain pb-[env(safe-area-inset-bottom)] bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white">
         <div className="p-4 border-b border-black dark:border-white flex flex-col gap-3">
           <div className="flex items-start justify-start gap-3">
             <h3 className="text-[16px] font-bold text-black dark:text-white uppercase">
@@ -336,7 +336,7 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
             <input
               id="insert-image-alt"
               type="text"
-              className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[15px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[16px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               placeholder="Describe the image"
               value={altText}
               onChange={(e) => setAltText(e.target.value)}
@@ -350,7 +350,7 @@ const InsertImageModal: React.FC<InsertImageModalProps> = ({ chapterTitle, onClo
             <input
               id="insert-image-caption"
               type="text"
-              className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[15px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[16px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               placeholder="Optional caption"
               value={caption}
               onChange={(e) => setCaption(e.target.value)}

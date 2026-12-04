@@ -116,6 +116,112 @@ describe('findInChapters', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Round-trip and replace-all serialization tests (H3 coverage)
+// ---------------------------------------------------------------------------
+
+import { serializeChaptersToMarkdown } from '../dovepress/chapterFormat';
+import { detectChapters } from '../dovepress/chapterDetector';
+
+describe('serialize→detect round-trip', () => {
+  const originalChapters = [
+    {
+      id: 'c1',
+      title: 'Chapter One',
+      content: 'The quick brown fox jumps over the lazy dog.',
+      order: 0,
+      epigraph: '',
+      subtitle: '',
+    },
+    {
+      id: 'c2',
+      title: 'Chapter Two',
+      content: 'Another fox ran through the forest.\n\nSecond paragraph here.',
+      order: 1,
+      epigraph: '',
+      subtitle: '',
+    },
+    {
+      id: 'c3',
+      title: 'Chapter Three',
+      content: 'A short chapter.',
+      order: 2,
+      epigraph: 'To everything there is a season.',
+      subtitle: 'The Last Chapter',
+    },
+  ];
+
+  it('preserves chapter count, titles, and content through serialize→detect', () => {
+    const raw = serializeChaptersToMarkdown(originalChapters);
+    const detected = detectChapters(raw);
+
+    expect(detected).toHaveLength(originalChapters.length);
+
+    for (let i = 0; i < originalChapters.length; i++) {
+      expect(detected[i]?.title).toBe(originalChapters[i]?.title);
+      expect(detected[i]?.content).toBe(originalChapters[i]?.content);
+    }
+  });
+
+  it('preserves epigraph and subtitle through serialize→detect', () => {
+    const raw = serializeChaptersToMarkdown(originalChapters);
+    const detected = detectChapters(raw);
+
+    expect(detected[2]?.epigraph).toBe('To everything there is a season.');
+    expect(detected[2]?.subtitle).toBe('The Last Chapter');
+  });
+
+  it('replace-all then serialize→detect preserves replaced text', () => {
+    const result = replaceInChapters(originalChapters, 'fox', 'cat', {
+      caseSensitive: false,
+      wholeWord: false,
+      replaceAll: true,
+    });
+
+    expect(result.replacements).toBe(2); // one in c1, one in c2
+
+    const raw = serializeChaptersToMarkdown(result.chapters);
+    const detected = detectChapters(raw);
+
+    expect(detected).toHaveLength(originalChapters.length);
+    expect(detected[0]?.content).toContain('cat');
+    expect(detected[0]?.content).not.toContain('fox');
+    expect(detected[1]?.content).toContain('cat');
+    expect(detected[1]?.content).not.toContain('fox');
+    // Titles must survive
+    expect(detected[0]?.title).toBe('Chapter One');
+    expect(detected[1]?.title).toBe('Chapter Two');
+  });
+
+  it('DOCUMENTS: replacement containing a "# " line splits the chapter on re-parse', () => {
+    // H3 risk: if the replacement text contains a Markdown heading, detectChapters
+    // will treat it as a new chapter boundary. This test DOCUMENTS that behavior
+    // rather than asserting it does not happen, because the current code has no
+    // guard against it. Callers should sanitize replacement text.
+    const dangerousReplacement = 'wolf\n\n# Injected Chapter';
+    const result = replaceInChapters(originalChapters, 'fox', dangerousReplacement, {
+      caseSensitive: false,
+      wholeWord: false,
+      replaceAll: true,
+    });
+
+    const raw = serializeChaptersToMarkdown(result.chapters);
+    const detected = detectChapters(raw);
+
+    // The original had 3 chapters; each replaced "fox" adds a new heading,
+    // so the re-parse produces MORE than 3 chapters. This is the data-loss trap.
+    expect(detected.length).toBeGreaterThan(originalChapters.length);
+    // Document the split: each injected heading becomes its own chapter title
+    // (the rest of the replaced line rides along as the title text).
+    const titles = detected.map((c) => c.title);
+    expect(titles).toContain('Injected Chapter jumps over the lazy dog.');
+    expect(titles).toContain('Injected Chapter ran through the forest.');
+    // NOTE: this is a known defect. Replacement text containing "# " or "## "
+    // at the start of a line will corrupt the chapter structure on the next
+    // serialize→detect cycle. The modal does not validate replacement text.
+  });
+});
+
 describe('replaceInChapters', () => {
   it('empty query returns the same array with zero replacements', () => {
     const chapters = [ch('c1', 'T', 'rose'), ch('c2', 'U', 'rose rose')];

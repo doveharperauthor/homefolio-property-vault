@@ -315,6 +315,67 @@
   color: #FFFFFF !important;
 }
 
+/*
+ * Selection control.
+ *
+ * .app-chrome disables accidental text selection on all chrome containers
+ * (headers, tab bars, buttons, cards, labels). user-select inherits, so every
+ * descendant is non-selectable by default.
+ *
+ * The two overrides below restore selection exactly where users need it:
+ *   1. Form controls — inputs, textareas, selects must always be editable.
+ *   2. Reading/editing bodies — ManuscriptPanel textarea, PreviewPanel proofing
+ *      pages, and DesignPreview article carry select-text directly on their
+ *      elements (see component patches); this rule is an additional safety net.
+ *
+ * -webkit-touch-callout is scoped to chrome buttons only so iOS long-press
+ * menus keep working inside textareas.
+ */
+.app-chrome {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.app-chrome input,
+.app-chrome textarea,
+.app-chrome select {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.app-chrome button {
+  -webkit-touch-callout: none;
+}
+
 /* iOS safe-area helpers (unlayered, so they win over Tailwind utilities). */
 .safe-top { padding-top: max(0.5rem, env(safe-area-inset-top)); }
 .safe-bottom { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+
+/*
+ * Option B safe-area bleed.
+ *
+ * .safe-area-bleed: a full-viewport-width strip whose height equals the
+ * safe-area inset. It is position:fixed so it sits behind the Dynamic Island /
+ * notch regardless of scroll, and it inherits its parent's background colour
+ * via currentColor — no, it uses background:inherit so the bar colour bleeds
+ * up seamlessly. On devices with no notch env(safe-area-inset-top) resolves to
+ * 0 and the element has zero height, changing nothing.
+ *
+ * .safe-area-content: the padding wrapper INSIDE the header that keeps all
+ * tappable content (title, buttons, tabs) below the safe line. This replaces
+ * the .safe-top on the <header> element itself.
+ */
+.safe-area-bleed {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 40; /* above the sticky header z-30 */
+  background: inherit;
+  pointer-events: none;
+}
+
+.safe-area-content {
+  padding-top: env(safe-area-inset-top, 0px);
+}

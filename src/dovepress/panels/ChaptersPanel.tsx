@@ -33,7 +33,7 @@ export const UndoStrip: React.FC<UndoStripProps> = ({ message, onUndo }) => {
   return (
     <div
       role="status"
-      className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-between gap-3 border-t border-black dark:border-white bg-white dark:bg-black text-black dark:text-white px-4 py-3"
+      className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-between gap-3 border-t border-black dark:border-white bg-white dark:bg-black text-black dark:text-white px-4 py-3 safe-bottom"
     >
       <span className="text-[14px]">{message}</span>
       <button
@@ -42,7 +42,7 @@ export const UndoStrip: React.FC<UndoStripProps> = ({ message, onUndo }) => {
           setVisible(false);
           onUndo();
         }}
-        className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+        className="min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
       >
         Undo
       </button>
@@ -64,7 +64,6 @@ function joinAttribution(author: string, source: string): string {
 
 interface ChapterSheetProps {
   chapterId: string;
-  focusGroup?: 'quote' | undefined;
   onClose: () => void;
   chapters: Chapter[];
   parts: BookPart[];
@@ -85,7 +84,6 @@ interface ChapterSheetProps {
 
 export const ChapterSheet: React.FC<ChapterSheetProps> = ({
   chapterId,
-  focusGroup,
   onClose,
   chapters,
   parts,
@@ -136,13 +134,6 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
 
   const quoteRef = useRef<HTMLTextAreaElement | null>(null);
   const quoteGroupRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (focusGroup === 'quote') {
-      quoteGroupRef.current?.scrollIntoView?.({ block: 'start' });
-      quoteRef.current?.focus({ preventScroll: true });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const closeIfGone = useRef(onClose);
   closeIfGone.current = onClose;
@@ -241,13 +232,13 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={`Chapter ${index + 1}`}
-          className="w-full max-w-[560px] max-h-[85vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white overflow-y-auto"
+          className="w-full max-w-[560px] max-h-[85dvh] flex flex-col overscroll-contain pb-[env(safe-area-inset-bottom)] bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white overflow-y-auto"
         >
           <div className="p-4 border-b border-black dark:border-white flex items-center justify-between gap-2 sticky top-0 bg-white dark:bg-black">
             <h2 className="text-[16px] font-bold">
-              {focusGroup === 'quote' ? `Opening quote — ${chapter.title}` : `Chapter ${index + 1} — ${chapter.title}`}
+              {`Chapter ${index + 1} — ${chapter.title}`}
             </h2>
-            <button type="button" onClick={handleDone} className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white">
+            <button type="button" onClick={handleDone} className="min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white">
               Done
             </button>
           </div>
@@ -260,7 +251,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
                 type="text"
                 value={chapter.title}
                 onChange={(e) => onRename(chapterId, e.target.value)}
-                className="h-9 px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white"
+                className="min-h-[44px] px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[16px]"
               />
             </label>
             <label className="flex items-center gap-2 text-[13px]">
@@ -275,7 +266,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
                   }
                   onAssignPart(chapterId, v === '' ? null : v);
                 }}
-                className="h-8 px-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white"
+                className="min-h-[44px] px-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[16px]"
               >
                 <option value="">[No Part]</option>
                 {parts.map((p) => (
@@ -312,7 +303,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
               onChange={(e) => setQuote(e.target.value)}
               onBlur={() => flushPendingEpigraph()}
               placeholder="Type or paste the quotation."
-              className="min-h-[72px] w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white p-2 text-[14px] resize-y"
+              className="min-h-[72px] w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white p-2 text-[16px] resize-y"
             />
             <div className="flex gap-2">
               <input
@@ -324,7 +315,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
                 }}
                 onBlur={() => flushPendingEpigraph()}
                 placeholder="e.g. Hemingway"
-                className="w-1/2 h-9 px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white"
+                className="w-1/2 min-h-[44px] px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[16px]"
               />
               <input
                 type="text"
@@ -335,7 +326,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
                 }}
                 onBlur={() => flushPendingEpigraph()}
                 placeholder="e.g. A Moveable Feast"
-                className="w-1/2 h-9 px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white"
+                className="w-1/2 min-h-[44px] px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[16px]"
               />
             </div>
             <div className="border border-dashed border-black dark:border-white p-2 flex flex-col gap-1">
@@ -353,7 +344,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
             <button
               type="button"
               onClick={handleRemoveQuote}
-              className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              className="self-start min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             >
               Remove quote
             </button>
@@ -368,7 +359,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
                   void hapticAction();
                   onPolishTypography(chapterId);
                 }}
-                className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="self-start min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 Tidy text
               </button>
@@ -380,7 +371,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
               <button
                 type="button"
                 onClick={handleSplit}
-                className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="self-start min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 Split chapter…
               </button>
@@ -395,7 +386,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
                 type="button"
                 disabled={isFirst}
                 onClick={() => onMoveUp(chapterId)}
-                className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 active:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 Move up
               </button>
@@ -403,7 +394,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
                 type="button"
                 disabled={isLast}
                 onClick={() => onMoveDown(chapterId)}
-                className="h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 active:opacity-60 disabled:opacity-30 disabled:hover:opacity-30 disabled:cursor-not-allowed focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 Move down
               </button>
@@ -412,7 +403,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
               <button
                 type="button"
                 onClick={handleMerge}
-                className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                className="self-start min-h-[44px] px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
               >
                 Merge into next chapter ({next.title})
               </button>
@@ -420,7 +411,7 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
             <button
               type="button"
               onClick={handleDeleteClick}
-              className="self-start h-8 px-3 text-[13px] font-bold border border-red-600 text-red-600 hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              className="self-start min-h-[44px] px-3 text-[13px] font-bold border border-red-600 text-red-600 hover:opacity-60 active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             >
               Delete chapter
             </button>
@@ -472,7 +463,6 @@ interface ChapterRowProps {
   onInsertNarrativeRequest: (chapter: Chapter) => void;
   onEditImageRequest: (chapter: Chapter, index: number, token: InlineImageToken) => void;
   onEditChapter: (chapter: Chapter) => void;
-  onOpenQuote: (chapter: Chapter) => void;
   onOpenEditor: (chapter: Chapter) => void;
   parts: BookPart[];
   onAssignPart: (chapterId: string, partId: string | null) => void;
@@ -574,7 +564,6 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
   onPolishTypography,
   onInsertImageRequest, onInsertNarrativeRequest, onEditImageRequest,
   onEditChapter,
-  onOpenQuote,
   onOpenEditor,
   parts,
   onAssignPart,
@@ -617,14 +606,6 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
   return (
     <div
       data-testid={`chapter-row-${chapter.id}`}
-      role="button"
-      tabIndex={0}
-      onClick={() => {
-        if (!editing) onOpenEditor(chapter);
-      }}
-      onKeyDown={(e) => {
-        if (!editing && (e.key === 'Enter' || e.key === ' ')) onOpenEditor(chapter);
-      }}
       className={
         'border border-black dark:border-white bg-white dark:bg-black p-3 flex flex-col gap-2 text-black dark:text-white transition-none' +
         (highlighted ? ' border-2 bg-black text-white dark:bg-white dark:text-black' : '') +
@@ -634,11 +615,7 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
       {/* Header row: number chip · title */}
       <div className="flex items-center gap-2 min-w-0">
         <span
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenEditor(chapter);
-          }}
-          className="shrink-0 font-mono font-bold text-[13px] px-2 py-1 border border-black dark:border-white cursor-pointer"
+          className="shrink-0 inline-flex items-center justify-center min-h-[44px] min-w-[44px] font-mono font-bold text-[13px] px-2 py-1 border border-black dark:border-white"
         >
           {chapterNumber}
         </span>
@@ -652,7 +629,7 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
             onBlur={commitRename}
             onKeyDown={handleKeyDown}
             onClick={(e) => e.stopPropagation()}
-            className="text-[15px] font-bold text-left flex-1 min-w-0 h-8 px-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="text-[16px] font-bold text-left flex-1 min-w-0 min-h-[44px] px-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
           />
         ) : (
           <button
@@ -707,30 +684,6 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
         ) : (
           <span className="flex-1 text-[13px] opacity-60">No opening quote</span>
         )}
-        {savedEpigraphText ? (
-          <button
-            type="button"
-            aria-label="Edit opening quote"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenQuote(chapter);
-            }}
-            className="shrink-0 text-[13px] hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            ✎
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenQuote(chapter);
-            }}
-            className="shrink-0 text-[13px] font-bold hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-          >
-            + Add
-          </button>
-        )}
       </div>
 
       <button
@@ -739,7 +692,7 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
           e.stopPropagation();
           onEditChapter(chapter);
         }}
-        className="self-start h-8 px-3 text-[13px] font-bold border border-black dark:border-white hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+        className="w-full h-10 px-4 flex items-center justify-center gap-2 rounded-none border border-black bg-white text-black font-bold text-[14px] hover:opacity-60 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
       >
         Edit chapter…
       </button>
@@ -780,10 +733,10 @@ const PartDividerCard: React.FC<PartDividerCardProps> = ({
   const isCommittingSubtitleRef = useRef(false);
 
   const btnClass =
-    'h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white transition-none disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed';
+    'min-h-[44px] min-w-[44px] px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white transition-none disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit disabled:cursor-not-allowed';
 
   const inputClass =
-    'h-8 px-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+    'min-h-[44px] px-2 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px] font-bold transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
   const commitTitle = () => {
     if (isCommittingTitleRef.current) return;
@@ -947,7 +900,7 @@ const DeletePartModal: React.FC<DeletePartModalProps> = ({
   const secondaryClass =
     'w-full border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-3 hover:opacity-60 transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
   const closeClass =
-    'h-7 w-7 text-[16px] font-bold leading-none border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
+    'min-h-[44px] min-w-[44px] flex items-center justify-center text-[16px] font-bold leading-none border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black active:opacity-60 transition-none focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white';
 
   return (
     <div
@@ -961,7 +914,7 @@ const DeletePartModal: React.FC<DeletePartModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={`Delete Part ${part.number}`}
-        className="w-full max-w-[480px] max-h-[80vh] flex flex-col bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white"
+        className="w-full max-w-[480px] max-h-[80dvh] flex flex-col overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)] bg-white dark:bg-black border border-black dark:border-white text-black dark:text-white"
       >
         <div className="p-4 border-b border-black dark:border-white flex items-center justify-between gap-2">
           <h2 className="text-[16px] font-bold">Delete Part {part.number}</h2>
@@ -1010,7 +963,6 @@ const ChaptersPanel: React.FC<{ onEnterSplitMode?: (chapterId: string) => void }
   const [editTarget, setEditTarget] = useState<{ chapter: Chapter; index: number; token: InlineImageToken } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BookPart | null>(null);
   const [sheetChapterId, setSheetChapterId] = useState<string | null>(null);
-  const [sheetFocusGroup, setSheetFocusGroup] = useState<'quote' | undefined>(undefined);
   const [helpOpen, setHelpOpen] = useState(false);
   const [lastAction, setLastAction] = useState<{
     description: string;
@@ -1338,13 +1290,7 @@ const ChaptersPanel: React.FC<{ onEnterSplitMode?: (chapterId: string) => void }
     dispatch({ type: 'SET_ACTIVE_PANEL', payload: { panel: 'manuscript' } });
   }, [dispatch]);
 
-  const handleOpenQuote = useCallback((chapter: Chapter) => {
-    setSheetFocusGroup('quote');
-    setSheetChapterId(chapter.id);
-  }, []);
-
   const handleOpenSheet = useCallback((chapter: Chapter) => {
-    setSheetFocusGroup(undefined);
     setSheetChapterId(chapter.id);
   }, []);
 
@@ -1399,7 +1345,7 @@ const ChaptersPanel: React.FC<{ onEnterSplitMode?: (chapterId: string) => void }
           {lastAction !== null && (
             <button
               onClick={handleUndoAction}
-              className="h-7 px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+              className="min-h-[44px] px-2 text-[12px] font-bold border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black active:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             >
               Undo: {lastAction.description}
             </button>
@@ -1449,7 +1395,6 @@ const ChaptersPanel: React.FC<{ onEnterSplitMode?: (chapterId: string) => void }
                   onInsertNarrativeRequest={setNarrativeTarget}
                   onEditImageRequest={handleEditImage}
                   onEditChapter={handleOpenSheet}
-                  onOpenQuote={handleOpenQuote}
                   onOpenEditor={handleOpenEditor}
                   effectivePart={item.effectivePart ?? null}
                   highlighted={item.chapter.id === highlightedId}
@@ -1470,12 +1415,10 @@ const ChaptersPanel: React.FC<{ onEnterSplitMode?: (chapterId: string) => void }
       {sheetChapterId !== null && (
         <ChapterSheet
           chapterId={sheetChapterId}
-          focusGroup={sheetFocusGroup}
           chapters={chapters}
           parts={parts}
           onClose={() => {
             setSheetChapterId(null);
-            setSheetFocusGroup(undefined);
           }}
           onRename={handleRename}
           onAssignPart={handleAssignPart}

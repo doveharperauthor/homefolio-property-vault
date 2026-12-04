@@ -470,7 +470,7 @@ export default function ThemesPanel() {
                   void hapticSelection();
                   update({ bodyFontSize: Number(e.target.value) });
                 }}
-                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
 
@@ -493,7 +493,7 @@ export default function ThemesPanel() {
                   void hapticSelection();
                   update({ headingFontSize: Number(e.target.value) });
                 }}
-                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
             </Row>
 
@@ -527,7 +527,7 @@ export default function ThemesPanel() {
                       commitSpacing(spacingText);
                     }
                   }}
-                  className="w-full min-w-0 rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-center text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                  className="w-full min-w-0 rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-center text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
                 />
                 <button
                   type="button"
@@ -563,7 +563,7 @@ export default function ThemesPanel() {
               {showFullPage && (
                 <div
                   aria-label="Full page preview"
-                  className="max-h-[70vh] overflow-y-auto rounded-none border border-black dark:border-white p-4"
+                  className="max-h-[70dvh] overflow-y-auto rounded-none border border-black dark:border-white p-4"
                   style={{
                     fontFamily: activeTheme.bodyFont,
                     fontSize: activeTheme.bodyFontSize,
@@ -698,7 +698,7 @@ export default function ThemesPanel() {
                 onChange={(e) =>
                   update({ sceneBreakOrnament: e.target.value })
                 }
-                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               />
               <MicroPreview label="Scene-break ornament">
                 <div style={{ fontFamily: activeTheme.bodyFont, color: activeTheme.textColor }}>
@@ -732,7 +732,7 @@ export default function ThemesPanel() {
                       type="button"
                       disabled={sceneBreakBusy}
                       onClick={() => sceneBreakFileRef.current?.click()}
-                      className="rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] text-white dark:text-black transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                      className="min-h-[44px] rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] text-white dark:text-black transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                     >
                       {activeTheme.sceneBreakImageId ? 'Replace image' : 'Choose image'}
                     </button>
@@ -798,7 +798,7 @@ export default function ThemesPanel() {
                     >,
                   })
                 }
-                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               >
                 <option value="arabic">Chapter 1</option>
                 <option value="words-upper">CHAPTER ONE</option>
@@ -953,7 +953,7 @@ export default function ThemesPanel() {
                     >,
                   })
                 }
-                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
               >
                 <option value="mirrored">Mirrored (Author / Title)</option>
                 <option value="centered">Centered Title</option>
@@ -985,7 +985,7 @@ export default function ThemesPanel() {
                     <input
                       type="range"
                       min={0}
-                      max={36}
+                      max={54}
                       step={1}
                       value={activeTheme.gutterMargin ?? 0}
                       onChange={(e) => {
@@ -1007,7 +1007,7 @@ export default function ThemesPanel() {
                           >,
                         })
                       }
-                      className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                      className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                     >
                       <option value="outside">Outside Margins</option>
                       <option value="centered">Centered</option>
@@ -1064,7 +1064,7 @@ export default function ThemesPanel() {
 
                   {/* Page margins */}
                   <div className="flex flex-col gap-5">
-                    {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40" /></Row>)}
+                    {(['marginTop', 'marginBottom', 'marginLeft', 'marginRight'] as const).map(key => <Row key={key} label={`${key.replace('margin', '')} margin (px)`}><input aria-label={`${key.replace('margin', '')} margin`} type="number" min={0} max={120} value={activeTheme[key]} onChange={e => update({ [key]: Math.max(0, Math.min(120, Number(e.target.value))) })} className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40" /></Row>)}
                   </div>
                   <MicroPreview label="Margin widths">
                     <div
@@ -1139,7 +1139,7 @@ export default function ThemesPanel() {
                       type="button"
                       disabled={!isCustomActive || headingImageBusy}
                       onClick={() => headingImageFileRef.current?.click()}
-                      className="rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] text-white dark:text-black transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                      className="min-h-[44px] rounded-none border border-black dark:border-white bg-black dark:bg-white px-4 py-2 text-[15px] text-white dark:text-black transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                     >
                       CHOOSE HEADING IMAGE (BANNER / SPOT ART)
                     </button>
@@ -1147,7 +1147,7 @@ export default function ThemesPanel() {
                       type="button"
                       disabled={!isCustomActive || headingImageBusy}
                       onClick={handleRemoveHeadingImage}
-                      className="rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-2 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                      className="min-h-[44px] rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-2 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                     >
                       REMOVE
                     </button>
@@ -1168,7 +1168,7 @@ export default function ThemesPanel() {
                       disabled={!isCustomActive}
                       value={activeTheme.chapterHeadingImagePlacement ?? 'above-number'}
                       onChange={(e) => update({ chapterHeadingImagePlacement: e.target.value as NonNullable<ThemeSettings['chapterHeadingImagePlacement']> })}
-                      className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                      className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                     >
                       <option value="above-number">Above Number</option>
                       <option value="between-number-and-title">Between Number & Title</option>
@@ -1246,7 +1246,7 @@ export default function ThemesPanel() {
                       }
                     }}
                     autoFocus
-                    className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] text-black dark:text-white transition-none placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
+                    className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-[16px] text-black dark:text-white transition-none placeholder:text-[rgba(0,0,0,0.6)] dark:placeholder:text-[rgba(255,255,255,0.6)] focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2 disabled:opacity-40"
                   />
                   <Button
                     type="button"

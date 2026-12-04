@@ -1,7 +1,9 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useAppState, useAppDispatch } from '../store';
 import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
 import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter, HeadingImagePlacement } from '../types';
+import { paginateSequence } from '../paginator';
+import type { ProofPage } from '../paginator';
 import InsertImageModal from '../components/InsertImageModal';
 import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
 import { readingSequence, effectiveFrontMatter } from '../frontMatter';
@@ -52,10 +54,20 @@ interface ChapterRendererProps {
   onEditImage?: ((chapterId: string, index: number, token: InlineImageToken) => void) | undefined;
   headingImageId?: string | undefined;
   headingImagePlacement?: HeadingImagePlacement | undefined;
+  blockRange?: { start: number; end: number } | undefined;
+  showHeading?: boolean | undefined;
 }
 
-function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: string, onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void): React.ReactNode {
-  const blocks = parseContentBlocks(content);
+function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: string, onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void, blockRange?: { start: number; end: number }): React.ReactNode {
+  const allBlocks = parseContentBlocks(content);
+  const blocks = blockRange ? allBlocks.slice(blockRange.start, blockRange.end) : allBlocks;
+  const rangeStart = blockRange ? blockRange.start : 0;
+  // First plain paragraph of the whole chapter (subhead-carrying blocks do not
+  // count): drop-cap / small-caps apply only to it, never to the first block
+  // rendered on a later page.
+  const firstPlainParagraphIndex = allBlocks.findIndex(
+    (b) => b.kind === 'paragraph' && !b.subhead,
+  );
   const nodes: React.ReactNode[] = [];
   let paraIndex = 0;
   let imageIndex = 0;
@@ -63,6 +75,7 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
     if (!block) continue;
+    const absoluteIndex = rangeStart + i;
 
     if (block.kind === 'image') {
       const imageToken = block.token;
@@ -140,7 +153,7 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
       continue;
     }
 
-    const isFirst = paraIndex === 0;
+    const isFirst = paraIndex === 0 && absoluteIndex === firstPlainParagraphIndex;
     let className = '';
     if (isFirst && theme.dropCaps) className += ' drop-cap';
     if (isFirst && theme.firstLineSmallCaps) className += ' small-caps-first-line';
@@ -174,6 +187,8 @@ function ChapterRenderer({
   onEditImage,
   headingImageId,
   headingImagePlacement,
+  blockRange,
+  showHeading = true,
 }: ChapterRendererProps & { index: number }) {
   const headingStyle: React.CSSProperties = {
     fontFamily: theme.headingFont,
@@ -213,8 +228,8 @@ function ChapterRenderer({
 
   return (
     <div>
-      {banner && banner.placement === 'above-number' ? bannerNode : null}
-      {headingLines.length === 2 && (
+      {showHeading && banner && banner.placement === 'above-number' ? bannerNode : null}
+      {showHeading && headingLines.length === 2 && (
         <p
           style={{
             ...headingStyle,
@@ -226,12 +241,14 @@ function ChapterRenderer({
           {headingLines[0] ?? ''}
         </p>
       )}
-      {banner && banner.placement === 'between-number-and-title' ? bannerNode : null}
-      <h1 style={headingStyle}>
-        <InlineText text={headingText} />
-      </h1>
-      {banner && banner.placement === 'below-title' ? bannerNode : null}
-      {epigraph ? (
+      {showHeading && banner && banner.placement === 'between-number-and-title' ? bannerNode : null}
+      {showHeading && (
+        <h1 style={headingStyle}>
+          <InlineText text={headingText} />
+        </h1>
+      )}
+      {showHeading && banner && banner.placement === 'below-title' ? bannerNode : null}
+      {showHeading && epigraph ? (
         <p
           style={{
             fontFamily: theme.bodyFont,
@@ -246,7 +263,7 @@ function ChapterRenderer({
           <InlineText text={epigraph} />
         </p>
       ) : null}
-      {subtitle ? (
+      {showHeading && subtitle ? (
         <p
           style={{
             fontFamily: theme.bodyFont,
@@ -261,7 +278,7 @@ function ChapterRenderer({
           <InlineText text={subtitle} />
         </p>
       ) : null}
-      <div>{renderParagraphs(content, theme, chapterId, onEditImage)}</div>
+      <div className="select-text">{renderParagraphs(content, theme, chapterId, onEditImage, blockRange)}</div>
     </div>
   );
 }
@@ -281,13 +298,17 @@ export function renderSequenceItem(
   viewMode: ViewMode,
   state: AppState,
   pageHeightPx: number = Infinity,
-  onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void
+  onEditImage?: (chapterId: string, index: number, token: InlineImageToken) => void,
+  proofPage?: ProofPage,
 ): React.ReactNode {
   // Percentage padding/margins resolve against the container WIDTH, so all
   // vertical placement here is computed in pixels from the real page height.
   // Infinity (auto-height modes) falls back to 800px, matching the existing
   // fullscreen scale fallback.
   const pageH = Number.isFinite(pageHeightPx) ? pageHeightPx : 800;
+  if (proofPage?.isBlank) {
+    return <div style={{ minHeight: `${pageH}px` }} />;
+  }
   if (item.kind === 'half-title') {
     return (
       <div style={{ textAlign: 'center', paddingTop: `${pageH * 0.35}px`, minHeight: `${pageH}px` }}>
@@ -407,6 +428,12 @@ export function renderSequenceItem(
         onEditImage={onEditImage}
         headingImageId={item.chapter.headingImageId}
         headingImagePlacement={item.chapter.headingImagePlacement}
+        blockRange={
+          proofPage && proofPage.kind === 'chapter'
+            ? { start: proofPage.blockStart, end: proofPage.blockEnd }
+            : undefined
+        }
+        showHeading={!proofPage || proofPage.kind !== 'chapter' || proofPage.blockStart === 0}
       />
     );
   }
@@ -567,32 +594,48 @@ export default function PreviewPanel({
     pageNumberPosition: 'outside',
   };
 
-  const sequence = readingSequence(state);
-  const [pageIndex, setPageIndex] = useState(0);
-  const lastIndex = Math.max(sequence.length - 1, 0);
-  const safeIndex = Math.min(Math.max(pageIndex, 0), lastIndex);
-  const current = sequence[safeIndex] ?? null;
-  const nextItem = sequence[safeIndex + 1] ?? null;
+  const sequence = useMemo(() => readingSequence(state), [state]);
+  const [proofIndex, setProofIndex] = useState(0);
+  // True pagination: the flat proof-page list (paginator.ts). Content box is
+  // the device page minus theme margins, minus a 24px reserve when a running
+  // header/footer or page numbers are on. Auto-height devices paginate at an
+  // 800px page basis, matching renderSequenceItem's existing fallback.
+  const contentWidthPx =
+    dims.width - theme.marginLeft - theme.marginRight - (theme.gutterMargin ?? 0);
+  const pageHeightBasis = dims.height === 'auto' ? 800 : dims.height;
+  const headerFooterReserve =
+    theme.runningHeader || theme.runningFooter || theme.pageNumbers ? 24 : 0;
+  const contentHeightPx = Math.max(
+    100,
+    pageHeightBasis - theme.marginTop - theme.marginBottom - headerFooterReserve,
+  );
+  const pages = useMemo(
+    () => paginateSequence(sequence, theme, contentWidthPx, contentHeightPx),
+    [sequence, theme, contentWidthPx, contentHeightPx],
+  );
+  const lastProofIndex = Math.max(pages.length - 1, 0);
+  const safeProofIndex = Math.min(Math.max(proofIndex, 0), lastProofIndex);
+  const currentPage = pages[safeProofIndex] ?? null;
+  const current = currentPage ? (sequence[currentPage.sequenceIndex] ?? null) : null;
   const progressPercent =
-    sequence.length === 0
-      ? 0
-      : sequence.length === 1
-        ? 100
-        : Math.min(100, Math.max(0, Math.round((safeIndex / (sequence.length - 1)) * 100)));
-  const progressItemNumber = sequence.length === 0 ? 0 : safeIndex + 1;
-  const currentTitle = current ? readingItemLabel(current) : 'No items';
+    pages.length <= 1
+      ? 100
+      : Math.min(
+          100,
+          Math.max(0, Math.round((safeProofIndex / lastProofIndex) * 100)),
+        );
+  const displayPageNumber = safeProofIndex + 1;
+  const currentPageTitle = currentPage?.chapterTitle ?? 'No items';
 
   React.useEffect(() => {
-    onPositionChange?.(currentTitle, progressPercent);
-  }, [onPositionChange, currentTitle, progressPercent]);
+    onPositionChange?.(currentPageTitle, progressPercent);
+  }, [onPositionChange, currentPageTitle, progressPercent]);
 
   React.useEffect(() => {
-    if (pageIndex > lastIndex) setPageIndex(lastIndex);
-  }, [lastIndex, pageIndex]);
+    if (proofIndex > lastProofIndex) setProofIndex(lastProofIndex);
+  }, [lastProofIndex, proofIndex]);
 
-  // Determine if we can show a spread
-  const isSpreads = viewMode === 'spread' && dims.supportsSpreads;
-  const previewWidth = isSpreads ? dims.width * 2 : dims.width;
+  const previewWidth = dims.width;
   const previewHeight = dims.height;
   const naturalH = previewHeight === 'auto' ? Infinity : previewHeight;
 
@@ -612,11 +655,10 @@ export default function PreviewPanel({
     }
     function onKeyDownNav(e: KeyboardEvent) {
       if (proofOptionsOpen) return;
-      const step = isSpreads ? 2 : 1;
       if (e.key === 'ArrowLeft') {
-        setPageIndex((i) => Math.max(i - step, 0));
+        setProofIndex((i) => Math.max(i - 1, 0));
       } else if (e.key === 'ArrowRight') {
-        setPageIndex((i) => Math.min(i + step, lastIndex));
+        setProofIndex((i) => Math.min(i + 1, lastProofIndex));
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -625,7 +667,7 @@ export default function PreviewPanel({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keydown', onKeyDownNav);
     };
-  }, [fullscreen, proofOptionsOpen, isSpreads, lastIndex]);
+  }, [fullscreen, proofOptionsOpen, lastProofIndex]);
 
   // On open, focus moves to the first device button; on close it returns to
   // the options button (the Escape path focuses it directly; this covers the
@@ -666,9 +708,11 @@ export default function PreviewPanel({
   }, [fullscreen, previewWidth, previewHeight]);
 
   // ── Inline styles for the preview frame ────────────────────────────────────
+  // Fixed height = the trim height (800px basis for auto devices), overflow
+  // hidden: a proof page never scrolls internally.
   const frameStyle: React.CSSProperties = {
     width: `${previewWidth}px`,
-    ...(previewHeight !== 'auto' ? { height: `${previewHeight}px` } : {}),
+    height: `${pageHeightBasis}px`,
     backgroundColor: theme.backgroundColor,
     color: theme.textColor,
     fontFamily: theme.bodyFont,
@@ -678,17 +722,12 @@ export default function PreviewPanel({
     paddingBottom: `${theme.marginBottom}px`,
     paddingLeft: `${theme.marginLeft}px`,
     paddingRight: `${theme.marginRight}px`,
-    overflowY: 'auto',
+    overflow: 'hidden',
     boxSizing: 'border-box',
     position: 'relative',
     border: '2px solid #000000',
     borderRadius: 0,
   };
-
-  if (isSpreads) {
-    frameStyle.display = 'grid';
-    frameStyle.gridTemplateColumns = '1fr 1px 1fr';
-  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -752,18 +791,6 @@ export default function PreviewPanel({
     }`;
   }
 
-  function renderViewButtons(base: string): React.ReactNode {
-    return (['spread', 'scroll'] as ViewMode[]).map((mode) => (
-      <button
-        key={mode}
-        onClick={() => dispatch({ type: 'SET_VIEW_MODE', payload: { mode } })}
-        className={toggleClass(base, viewMode === mode)}
-      >
-        {mode === 'spread' ? 'Book spread' : 'Single scroll'}
-      </button>
-    ));
-  }
-
   function renderDeviceButtons(base: string): React.ReactNode {
     return (Object.keys(DEVICE_LABELS) as DeviceMode[]).map((mode) => (
       <button
@@ -779,12 +806,14 @@ export default function PreviewPanel({
   function renderPageJump(onJump?: () => void): React.ReactNode {
     return (
       <select
-        value={safeIndex}
+        value={currentPage ? currentPage.sequenceIndex : 0}
         onChange={(e) => {
-          setPageIndex(Number(e.target.value));
+          const chosenSeqIndex = Number(e.target.value);
+          const target = pages.findIndex((p) => p.sequenceIndex === chosenSeqIndex && !p.isBlank);
+          if (target >= 0) setProofIndex(target);
           onJump?.();
         }}
-        className="bg-white dark:bg-black text-black dark:text-white font-bold text-[14px] border border-black dark:border-white"
+        className="bg-white dark:bg-black text-black dark:text-white font-bold text-[16px] border border-black dark:border-white"
         style={{ borderRadius: 0, padding: '16px' }}
       >
         {sequence.map((item, i) => (
@@ -796,45 +825,72 @@ export default function PreviewPanel({
     );
   }
 
-  function renderPageNav(variant: 'panel' | 'bar' = 'panel'): React.ReactNode {
-    const step = isSpreads ? 2 : 1;
-    const atEnd = isSpreads ? safeIndex + 1 >= lastIndex : safeIndex >= lastIndex;
-    const navClass =
-      variant === 'bar'
-        ? 'border border-white bg-black text-white dark:bg-[#111111] font-bold text-[14px] disabled:opacity-40'
-        : 'bg-black dark:bg-white text-white dark:text-black font-bold text-[14px] border border-black dark:border-white disabled:opacity-40';
-    return (
-      <>
-        <button
-          type="button"
-          onClick={() => setPageIndex(Math.max(safeIndex - step, 0))}
-          disabled={safeIndex <= 0}
-          className={navClass}
-          style={{ borderRadius: 0, padding: '16px' }}
-        >
-          {variant === 'bar' ? '‹ Previous' : 'Previous'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setPageIndex(Math.min(safeIndex + step, lastIndex))}
-          disabled={atEnd}
-          className={navClass}
-          style={{ borderRadius: 0, padding: '16px' }}
-        >
-          {variant === 'bar' ? 'Next ›' : 'Next'}
-        </button>
-      </>
-    );
+  function currentChapterSeqIndex(): number {
+    const fromSeqIndex = currentPage?.sequenceIndex ?? 0;
+    for (let i = fromSeqIndex; i >= 0; i--) {
+      if (sequence[i]?.kind === 'chapter') return i;
+    }
+    return -1;
   }
 
-  function renderPageControls(): React.ReactNode {
-    return (
-      <>
-        {renderPageJump()}
-        {renderPageNav()}
-      </>
-    );
+  function goToPrevChapter(): void {
+    const fromSeqIndex = currentPage?.sequenceIndex ?? 0;
+    const curChapterSeqIndex = currentChapterSeqIndex();
+    let targetSeqIndex = -1;
+    if (sequence[fromSeqIndex]?.kind === 'chapter') {
+      const curChapterId = (sequence[curChapterSeqIndex] as { kind: 'chapter'; chapter: { id: string } }).chapter.id;
+      for (let i = curChapterSeqIndex - 1; i >= 0; i--) {
+        const item = sequence[i];
+        if (item?.kind === 'chapter' && item.chapter.id !== curChapterId) {
+          targetSeqIndex = i;
+          break;
+        }
+      }
+    } else {
+      targetSeqIndex = curChapterSeqIndex;
+    }
+    if (targetSeqIndex < 0) return;
+    const target = pages.findIndex((p) => p.sequenceIndex === targetSeqIndex && !p.isBlank);
+    if (target >= 0) setProofIndex(target);
   }
+
+  function goToNextChapter(): void {
+    const curChapterSeqIndex = currentChapterSeqIndex();
+    const curChapterId = curChapterSeqIndex >= 0 ? (sequence[curChapterSeqIndex] as { kind: 'chapter'; chapter: { id: string } }).chapter.id : null;
+    let targetSeqIndex = -1;
+    for (let i = curChapterSeqIndex + 1; i < sequence.length; i++) {
+      const item = sequence[i];
+      if (item?.kind === 'chapter' && item.chapter.id !== curChapterId) {
+        targetSeqIndex = i;
+        break;
+      }
+    }
+    if (targetSeqIndex < 0) return;
+    const target = pages.findIndex((p) => p.sequenceIndex === targetSeqIndex && !p.isBlank);
+    if (target >= 0) setProofIndex(target);
+  }
+
+  const atFirstChapter = (() => {
+    const fromSeqIndex = currentPage?.sequenceIndex ?? 0;
+    const curChapterSeqIndex = currentChapterSeqIndex();
+    if (sequence[fromSeqIndex]?.kind !== 'chapter') return curChapterSeqIndex < 0;
+    const curChapterId = (sequence[curChapterSeqIndex] as { kind: 'chapter'; chapter: { id: string } }).chapter.id;
+    for (let i = curChapterSeqIndex - 1; i >= 0; i--) {
+      const item = sequence[i];
+      if (item?.kind === 'chapter' && item.chapter.id !== curChapterId) return false;
+    }
+    return true;
+  })();
+
+  const atLastChapter = (() => {
+    const curChapterSeqIndex = currentChapterSeqIndex();
+    const curChapterId = curChapterSeqIndex >= 0 ? (sequence[curChapterSeqIndex] as { kind: 'chapter'; chapter: { id: string } }).chapter.id : null;
+    for (let i = curChapterSeqIndex + 1; i < sequence.length; i++) {
+      const item = sequence[i];
+      if (item?.kind === 'chapter' && item.chapter.id !== curChapterId) return false;
+    }
+    return true;
+  })();
 
   function onProofOptionsKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
     if (e.key === 'Escape') {
@@ -888,40 +944,8 @@ export default function PreviewPanel({
         )}
 
         {/* Chapter content */}
-        {isSpreads ? (
-          <>
-            {/* Left page */}
-            <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-              {current ? (
-                renderSequenceItem(current, theme, viewMode, state, naturalH, handleEditImage)
-              ) : (
-                <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
-                  No chapters yet. Import or write a manuscript first.
-                </p>
-              )}
-            </div>
-            {/* Gutter */}
-            <div style={{ background: '#000000', width: '1px' }} />
-            {/* Right page — empty for now */}
-            <div style={{ padding: '0 1em', overflowY: 'auto', height: '100%' }}>
-              {nextItem ? (
-                renderSequenceItem(nextItem, theme, viewMode, state, naturalH, handleEditImage)
-              ) : (
-                <p
-                  style={{
-                    color: theme.textColor,
-                    opacity: 0.3,
-                    fontFamily: theme.bodyFont,
-                    fontSize: `${theme.bodyFontSize}px`,
-                  }}
-                >
-                  &nbsp;
-                </p>
-              )}
-            </div>
-          </>
-        ) : current ? (
-          renderSequenceItem(current, theme, viewMode, state, naturalH, handleEditImage)
+        {current ? (
+          <div className="select-text">{renderSequenceItem(current, theme, viewMode, state, contentHeightPx, handleEditImage, currentPage ?? undefined)}</div>
         ) : (
           <p className="text-[15px] text-[rgba(0,0,0,0.6)]">
             No chapters yet. Import or write a manuscript first.
@@ -947,7 +971,7 @@ export default function PreviewPanel({
             {theme.runningFooter && (
               <span>{state.frontMatter.author || 'Author'}</span>
             )}
-            {theme.pageNumbers && <span>{safeIndex + 1}</span>}
+            {theme.pageNumbers && <span>{displayPageNumber}</span>}
           </div>
         )}
       </div>
@@ -956,21 +980,15 @@ export default function PreviewPanel({
 
   return (
     <div className="mx-auto flex max-w-[480px] min-h-full flex-col gap-4 p-4 pb-28 text-[15px] text-black dark:text-white">
-      <h2 className="text-[28px] font-bold">Preview</h2>
+      <h2 className="text-[28px] font-bold">Preview & Proofing</h2>
 
       <button
         type="button"
         onClick={() => setFullscreen(true)}
-        className="w-full border border-black dark:border-white bg-black dark:bg-white p-4 text-[15px] font-bold text-white dark:text-black hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid"
+        className="w-full border-2 border-black dark:border-white bg-black dark:bg-white p-5 text-[16px] font-bold text-white dark:text-black hover:opacity-70 active:scale-[0.99] transition-transform text-center focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
       >
-        [⛶ FULLSCREEN PROOFING]
+        [⛶ OPEN FULLSCREEN PROOFING]
       </button>
-
-      {/* View mode */}
-      <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
-        <h3 className="text-[18px] font-bold">View</h3>
-        <div className="grid grid-cols-2 gap-2">{renderViewButtons(toggleBase)}</div>
-      </section>
 
       {/* Device selector */}
       <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
@@ -982,37 +1000,6 @@ export default function PreviewPanel({
           <p>Width: {previewWidth}px</p>
           <p>Height: {previewHeight === 'auto' ? 'auto' : previewHeight + 'px'}</p>
         </div>
-      </section>
-
-      {/* Preview area — horizontally scrollable on small screens */}
-      <section className="sticky top-0 z-10 flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4 text-black dark:text-white">
-        <h3 className="text-[18px] font-bold">Page</h3>
-        <div className="flex flex-wrap items-center gap-2 mb-2">{renderPageControls()}</div>
-        <div className="w-full overflow-x-auto pb-4">
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'center',
-              minWidth: `${previewWidth + 32}px`,
-            }}
-          >
-            {renderFrame()}
-          </div>
-        </div>
-        <div className="flex flex-col gap-1 border-t border-black dark:border-white pt-3">
-          <p className="text-[12px] font-mono text-black dark:text-white">
-            ITEM {progressItemNumber} OF {sequence.length} · {progressPercent}% PROOFED
-          </p>
-          <div className="h-[2px] w-full bg-black/20 dark:bg-white/20">
-            <div className="h-[2px] bg-black dark:bg-white" style={{ width: `${progressPercent}%` }} />
-          </div>
-        </div>
-
-        {/* Approximation note */}
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-          Preview is approximate. Fonts, spacing, and layout may differ slightly in the exported
-          EPUB or PDF.
-        </p>
       </section>
 
       {/* Export */}
@@ -1080,7 +1067,7 @@ export default function PreviewPanel({
               type="button"
               aria-label="Exit fullscreen"
               onClick={() => setFullscreen(false)}
-              className="border border-white bg-white dark:bg-black p-2 text-[13px] font-bold text-black dark:text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-white focus:outline-solid"
+              className="min-h-[44px] border border-white bg-white dark:bg-black p-2 text-[13px] font-bold text-black dark:text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-white focus:outline-solid active:opacity-60"
             >
               [✕ EXIT FULLSCREEN]
             </button>
@@ -1097,7 +1084,7 @@ export default function PreviewPanel({
             </button>
             <div className="flex min-w-[160px] flex-1 flex-col gap-1 px-2">
               <p className="text-[12px] font-mono text-white">
-                ITEM {progressItemNumber} OF {sequence.length} · {progressPercent}% PROOFED
+                Page {displayPageNumber} of {pages.length} · {currentPageTitle} · {progressPercent}% PROOFED
               </p>
               <div className="h-[2px] w-full bg-white/20">
                 <div className="h-[2px] bg-white" style={{ width: `${progressPercent}%` }} />
@@ -1115,9 +1102,6 @@ export default function PreviewPanel({
             >
               <div className="flex flex-wrap items-center gap-2">
                 {renderDeviceButtons(barToggleBase)}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {renderViewButtons(barToggleBase)}
               </div>
               <div className="border-t border-white/30" />
               <div className="flex flex-wrap items-center gap-2">
@@ -1152,9 +1136,12 @@ export default function PreviewPanel({
           </div>
           <div
             data-testid="fullscreen-page-nav"
-            className="grid grid-cols-2 gap-2 border-t border-white bg-black dark:bg-[#111111] p-2"
+            className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 border-t border-white bg-black dark:bg-[#111111] p-2 items-center"
           >
-            {renderPageNav('bar')}
+            <button type="button" onClick={goToPrevChapter} disabled={atFirstChapter} aria-label="Previous chapter" className="px-3 py-3 text-[12px] font-bold border border-white text-white disabled:opacity-30" style={{ borderRadius: 0 }}>« Prev Chap</button>
+            <button type="button" onClick={() => setProofIndex(Math.max(safeProofIndex - 1, 0))} disabled={safeProofIndex <= 0} aria-label="Previous page" className="py-3 text-[14px] font-bold border border-white bg-white text-black dark:bg-white dark:text-black disabled:opacity-30" style={{ borderRadius: 0 }}>‹ Prev Page</button>
+            <button type="button" onClick={() => setProofIndex(Math.min(safeProofIndex + 1, lastProofIndex))} disabled={safeProofIndex >= lastProofIndex} aria-label="Next page" className="py-3 text-[14px] font-bold border border-white bg-white text-black dark:bg-white dark:text-black disabled:opacity-30" style={{ borderRadius: 0 }}>Next Page ›</button>
+            <button type="button" onClick={goToNextChapter} disabled={atLastChapter} aria-label="Next chapter" className="px-3 py-3 text-[12px] font-bold border border-white text-white disabled:opacity-30" style={{ borderRadius: 0 }}>Next Chap »</button>
           </div>
         </div>
       )}

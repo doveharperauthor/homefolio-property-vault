@@ -271,6 +271,9 @@ describe('Find & Replace manuscript sync', () => {
   });
 
   async function fill(user: ReturnType<typeof userEvent.setup>) {
+    // The modal now opens in Find-only mode (Round 24 D4) — switch to
+    // Find & Replace mode before typing a replacement.
+    await user.click(screen.getByRole('button', { name: 'Find & Replace' }));
     await user.type(screen.getByLabelText('Find'), 'cat');
     await user.type(screen.getByLabelText('Replace with'), 'dog');
   }
@@ -280,7 +283,7 @@ describe('Find & Replace manuscript sync', () => {
     renderApp(<FindReplaceModal onClose={() => {}} />);
     await fill(user);
     await user.click(screen.getByRole('button', { name: 'Replace All' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm Replace All' }));
 
     expect(contents()).toContain('The dog sat.');
     expect(contents()).toContain('A dog nap.');
@@ -302,7 +305,7 @@ describe('Find & Replace manuscript sync', () => {
     renderApp(<FindReplaceModal onClose={() => {}} />);
     await fill(user);
     await user.click(screen.getByRole('button', { name: 'Replace All' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm Replace All' }));
     expect(rawText()).not.toBe(original);
 
     await user.click(screen.getByRole('button', { name: 'Undo Last Replace' }));

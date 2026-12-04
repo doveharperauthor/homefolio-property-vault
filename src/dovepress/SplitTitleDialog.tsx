@@ -41,7 +41,7 @@ export const SplitTitleDialog: React.FC<SplitTitleDialogProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Enter') confirm();
             }}
-            className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[15px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+            className="w-full border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white p-4 text-[16px] focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
             aria-label="Title for new chapter"
           />
         </div>
