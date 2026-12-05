@@ -1,6 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { useAppState, useAppDispatch } from '../store';
-import { buildEpub, buildPdf, downloadBlob, slugify } from '../export';
 import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter, HeadingImagePlacement } from '../types';
 import { paginateSequence } from '../paginator';
 import type { ProofPage } from '../paginator';
@@ -1002,41 +1001,6 @@ export default function PreviewPanel({
         </div>
       </section>
 
-      {/* Export */}
-      <section className="flex flex-col gap-3 border border-black dark:border-white bg-white dark:bg-black p-4">
-        <h3 className="text-[18px] font-bold">Export</h3>
-        <button
-          onClick={async () => {
-            try {
-              const blob = await buildEpub(state);
-              await downloadBlob(blob, slugify(state.frontMatter.title || 'book') + '.epub');
-              showToast('EPUB exported.');
-            } catch (e) {
-              showToast('EPUB export failed: ' + (e as Error).message);
-            }
-          }}
-          className="w-full border border-black dark:border-white bg-black dark:bg-white p-4 text-[15px] font-bold text-white dark:text-black hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid"
-        >
-          Export EPUB
-        </button>
-        <button
-          onClick={async () => {
-            try {
-              const result = await buildPdf(state, '6x9');
-              await downloadBlob(result.blob, slugify(state.frontMatter.title || 'book') + '.pdf');
-              showToast('PDF exported — ' + result.pageCount + ' pages.');
-            } catch (e) {
-              showToast('PDF export failed: ' + (e as Error).message);
-            }
-          }}
-          className="w-full border border-black dark:border-white bg-white dark:bg-black p-4 text-[15px] font-bold text-black dark:text-white hover:opacity-70 focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white focus:outline-solid"
-        >
-          Export PDF
-        </button>
-        <p className="text-[15px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-          Full export options (page size, project backup, selling checklist) are on the Export tab.
-        </p>
-      </section>
 
       {/* CSS for drop-cap and small-caps */}
       <style>{`
