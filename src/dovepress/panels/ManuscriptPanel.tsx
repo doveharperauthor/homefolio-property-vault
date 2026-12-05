@@ -1479,7 +1479,26 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
 
       {showFindReplace && (
         <FindReplaceModal
-          onClose={() => setShowFindReplace(false)}
+          onClose={() => {
+            // Fix C (Round 25): blur the manuscript textarea the instant
+            // Find & Replace closes. "Go to match" focuses this textarea to
+            // show/scroll to the selection, which opens the iOS keyboard. If
+            // focus survives past modal-close and the user then switches
+            // tabs, this panel unmounts a still-focused, keyboard-owning
+            // textarea — iOS never fires a clean keyboard-dismiss event, so
+            // the visual viewport offset sticks and the fixed safe-area
+            // bleed strip / sticky header render at the wrong vertical
+            // position. Blurring here, before any unmount can happen, lets
+            // iOS dismiss the keyboard and recompute the viewport cleanly.
+            textareaRef.current?.blur();
+            // The Find input unmounts with the modal. If it holds the
+            // keyboard, blur it first so it is never removed while focused.
+            const active = document.activeElement;
+            if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+              active.blur();
+            }
+            setShowFindReplace(false);
+          }}
           onJumpToMatch={(chapterId, start, end) => {
             const map = getChapterRawMap(rawText, state.chapters, chapterId);
             if (!map) return;
