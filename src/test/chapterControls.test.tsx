@@ -288,16 +288,16 @@ describe('ChaptersPanel — include in table of contents', () => {
 
 describe('ChaptersPanel — delete', () => {
   it('removes the chapter row after confirming', () => {
-    vi.stubGlobal('confirm', vi.fn(() => true));
     renderPanel();
     expect(screen.getByRole('button', { name: 'Chapter Two' })).toBeTruthy();
 
     openSheetFor(1);
     fireEvent.click(screen.getByRole('button', { name: 'Delete chapter' }));
+    // Fix G (Round 25): delete now asks in an in-app popover, not window.confirm.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     expect(screen.queryByRole('button', { name: 'Chapter Two' })).toBeNull();
     expect(renderedTitles()).toEqual(['Chapter One', 'Chapter Three', 'Chapter Four']);
-    vi.unstubAllGlobals();
   });
 });
 

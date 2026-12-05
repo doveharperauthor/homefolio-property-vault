@@ -85,7 +85,11 @@ export type AppAction =
   | { type: 'LOAD_SAMPLE'; payload: Partial<AppState> }
   | { type: 'RESTORE_BACKUP'; payload: AppState }
   | { type: 'REFRESH_CUSTOM_FONTS' }
-  | { type: 'HISTORY_RESTORE'; payload: AppState };
+  | { type: 'HISTORY_RESTORE'; payload: AppState }
+  | {
+      type: 'REPLACE_ALL';
+      payload: { chapters: Chapter[]; rawText: string; from: string; to: string; count: number };
+    };
 
 // ---------------------------------------------------------------------------
 // Custom font helpers
@@ -307,6 +311,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'SET_CHAPTERS':
       return { ...state, chapters: action.payload };
+
+    case 'REPLACE_ALL':
+      return { ...state, chapters: action.payload.chapters, rawText: action.payload.rawText };
 
     case 'UPDATE_CHAPTER':
       return {
@@ -606,8 +613,9 @@ export function isTextAction(action: AppAction): boolean {
  * identifies one continuous gesture for coalescing.
  */
 function labelFamily(label: string): string {
-  const idx = label.lastIndexOf(' to ');
-  return idx === -1 ? label : label.slice(0, idx);
+  const withoutCount = label.replace(/ \(\d+\)$/, '');
+  const idx = withoutCount.lastIndexOf(' to ');
+  return idx === -1 ? withoutCount : withoutCount.slice(0, idx);
 }
 
 /** Human-readable description of an action. `null` means "do not record". */
@@ -623,6 +631,9 @@ export function labelForAction(action: AppAction, state: AppState): string | nul
 
     case 'SET_CHAPTERS':
       return 'Edited chapters';
+
+    case 'REPLACE_ALL':
+      return `Replaced '${action.payload.from}' with '${action.payload.to}' (${action.payload.count})`;
 
     case 'UPDATE_CHAPTER': {
       const current = state.chapters.find((ch) => ch.id === action.payload.id);
@@ -787,13 +798,20 @@ export function AppProvider({ children }: AppProviderProps) {
     const pending = pendingTextRef.current;
     if (!pending) return;
     pendingTextRef.current = null;
-    commitHistory((h) => ({
-      past: pushEntry(
-        h.past,
-        createHistoryEntry(pending.hadText ? 'Edited manuscript' : 'Edited chapters', pending.baseState),
-      ),
-      future: [],
-    }));
+    commitHistory((h) => {
+      // Same "Before going back" guard as the discrete path: a typing burst
+      // that lands after a jump-back must not wipe Redo for free.
+      // Redo tip = pre-jump state. pending.baseState is post-jump.
+      const tip = h.future[0];
+      const base = tip ? pushEntry(h.past, createHistoryEntry('Before going back', tip.state, tip.state.activePanel)) : h.past;
+      return {
+        past: pushEntry(
+          base,
+          createHistoryEntry(pending.hadText ? 'Edited manuscript' : 'Edited chapters', pending.baseState, pending.baseState.activePanel),
+        ),
+        future: [],
+      };
+    });
   }, [clearTextTimer, commitHistory]);
 
   /**
@@ -803,11 +821,14 @@ export function AppProvider({ children }: AppProviderProps) {
    */
   const dispatch = useCallback(
     (action: AppAction) => {
-      // Whole-library swaps start a fresh history.
+      // Whole-library swaps start a fresh history, but the state they
+      // overwrite is seeded back in as a single Undo row so it isn't
+      // silently lost — the swap itself is never directly undoable.
       if (action.type === 'LOAD_SAMPLE' || action.type === 'RESTORE_BACKUP') {
-        clearTextTimer();
-        pendingTextRef.current = null;
-        commitHistory(() => ({ past: [], future: [] }));
+        flushPendingText();
+        const preSwap = stateRef.current;
+        const label = action.type === 'RESTORE_BACKUP' ? 'Before restoring backup' : 'Before loading sample book';
+        commitHistory(() => ({ past: [createHistoryEntry(label, preSwap, preSwap.activePanel)], future: [] }));
         rawDispatch(action);
         return;
       }
@@ -853,9 +874,19 @@ export function AppProvider({ children }: AppProviderProps) {
           const top = h.past[h.past.length - 1];
           if (top && labelFamily(top.label) === labelFamily(label) && now - top.timestamp < 2000) {
             // Keep the original snapshot + timestamp: one entry per gesture.
-            return { past: [...h.past.slice(0, -1), { ...top, label }], future: [] };
+            // Never merge across a jump-back: fall through so the guard below
+            // saves the redo tip before Redo is wiped.
+            if (h.future.length === 0) {
+              return { past: [...h.past.slice(0, -1), { ...top, label }], future: [] };
+            }
           }
-          return { past: pushEntry(h.past, createHistoryEntry(label, snapshot)), future: [] };
+          // A fresh action after a jump-back would otherwise wipe Redo with
+          // no way to get the pre-jump state back. Preserve it as one Undo row.
+          // Save the redo tip (newest state reached, i.e. pre-jump), not
+          // `snapshot`, which is the post-jump state this action starts from.
+          const tip = h.future[0];
+          const base = tip ? pushEntry(h.past, createHistoryEntry('Before going back', tip.state, tip.state.activePanel)) : h.past;
+          return { past: pushEntry(base, createHistoryEntry(label, snapshot, snapshot.activePanel)), future: [] };
         });
         rawDispatch(action);
         return;
@@ -866,6 +897,12 @@ export function AppProvider({ children }: AppProviderProps) {
     [clearTextTimer, commitHistory, flushPendingText],
   );
 
+  /** Every HISTORY_RESTORE path keeps the tab the user is currently on. */
+  const restoreKeepingTab = useCallback((snapshot: AppState) => {
+    const activePanel = stateRef.current.activePanel;
+    rawDispatch({ type: 'HISTORY_RESTORE', payload: { ...snapshot, activePanel } });
+  }, []);
+
   const undo = useCallback(() => {
     flushPendingText();
     const top = historyRef.current.past[historyRef.current.past.length - 1];
@@ -874,21 +911,85 @@ export function AppProvider({ children }: AppProviderProps) {
     commitHistory((h) => ({
       past: h.past.slice(0, -1),
       // The future entry carries the CURRENT state so redo returns to it.
-      future: pushEntry(h.future, createHistoryEntry(top.label, current)),
+      future: pushEntry(h.future, createHistoryEntry(top.label, current, top.originPanel ?? top.state.activePanel)),
     }));
-    rawDispatch({ type: 'HISTORY_RESTORE', payload: top.state });
-  }, [commitHistory, flushPendingText]);
+    restoreKeepingTab(top.state);
+  }, [commitHistory, flushPendingText, restoreKeepingTab]);
 
   const redo = useCallback(() => {
+    // Typing after an undo is a new action: commit it (guarded) first so
+    // the restore below can't overwrite unsaved text.
+    flushPendingText();
     const top = historyRef.current.future[historyRef.current.future.length - 1];
     if (!top) return;
     const current = stateRef.current;
     commitHistory((h) => ({
-      past: pushEntry(h.past, createHistoryEntry(top.label, current)),
+      past: pushEntry(h.past, createHistoryEntry(top.label, current, top.originPanel ?? top.state.activePanel)),
       future: h.future.slice(0, -1),
     }));
-    rawDispatch({ type: 'HISTORY_RESTORE', payload: top.state });
-  }, [commitHistory]);
+    restoreKeepingTab(top.state);
+  }, [commitHistory, flushPendingText, restoreKeepingTab]);
+
+  /**
+   * Tapping a history row undoes it AND everything newer: that entry plus
+   * every entry after it (all of which are newer, since past is oldest-first)
+   * move to future, in order, so redo walks forward one step at a time.
+   */
+  const jumpToEntry = useCallback(
+    (entryId: string) => {
+      flushPendingText();
+      const idx = historyRef.current.past.findIndex((e) => e.id === entryId);
+      if (idx === -1) return;
+      const target = historyRef.current.past[idx];
+      if (!target) return;
+      const current = stateRef.current;
+      commitHistory((h) => {
+        const keep = h.past.slice(0, idx);
+        const moved = h.past.slice(idx); // target ... newest, oldest first
+        // Same result as pressing Undo moved.length times: walk newest to
+        // oldest. Each entry's redo-state is the state AFTER its action: the
+        // next-newer entry's pre-state, or the live state for the newest.
+        let future = h.future;
+        for (let j = moved.length - 1; j >= 0; j--) {
+          const entry = moved[j];
+          if (!entry) continue;
+          const next = moved[j + 1];
+          future = pushEntry(future, createHistoryEntry(entry.label, next ? next.state : current, entry.originPanel ?? entry.state.activePanel));
+        }
+        return { past: keep, future };
+      });
+      restoreKeepingTab(target.state);
+    },
+    [commitHistory, flushPendingText, restoreKeepingTab],
+  );
+
+  const jumpToFutureEntry = useCallback(
+    (entryId: string) => {
+      // Mirror of jumpToEntry, for the Redo side: redo is applied from the
+      // nearest (end of future) down to the target, each step pushing the
+      // live state to past with that entry's label — the same result as
+      // pressing Redo repeatedly until the target is reached.
+      flushPendingText();
+      const idx = historyRef.current.future.findIndex((e) => e.id === entryId);
+      if (idx === -1) return;
+      const target = historyRef.current.future[idx];
+      if (!target) return;
+      const current = stateRef.current;
+      commitHistory((h) => {
+        let past = h.past;
+        let live = current;
+        for (let j = h.future.length - 1; j >= idx; j--) {
+          const entry = h.future[j];
+          if (!entry) continue;
+          past = pushEntry(past, createHistoryEntry(entry.label, live, entry.originPanel ?? entry.state.activePanel));
+          live = entry.state;
+        }
+        return { past, future: h.future.slice(0, idx) };
+      });
+      restoreKeepingTab(target.state);
+    },
+    [commitHistory, flushPendingText, restoreKeepingTab],
+  );
 
   const restoreHistory = useCallback(
     (entries: HistoryEntry[]) => {
@@ -906,8 +1007,11 @@ export function AppProvider({ children }: AppProviderProps) {
       undo,
       redo,
       restoreHistory,
+      jumpToEntry,
+      jumpToFutureEntry,
+      flushHistory: flushPendingText,
     }),
-    [history, undo, redo, restoreHistory],
+    [history, undo, redo, restoreHistory, jumpToEntry, jumpToFutureEntry, flushPendingText],
   );
 
   // Sync dark mode to the document root. This drives app-interface styling only;
