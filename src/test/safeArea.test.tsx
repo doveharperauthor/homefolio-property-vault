@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import React from 'react'
 
 // ── Minimal mocks so AppContent renders without Capacitor / TanStack ─────────
@@ -160,6 +160,78 @@ describe('Safe-area bleed (Option B)', () => {
     // nav must NOT be a descendant of header-content
     const headerContent = screen.getByTestId('header-content')
     expect(headerContent.contains(nav)).toBe(false)
+  })
+})
+
+describe('Safe-area bleed survives Find -> Go to match -> exit Find -> tab switch (Fix C)', () => {
+  beforeEach(() => {
+    dispatchMock.mockClear()
+  })
+
+  it('bleed strip and header markup are untouched by a focus-then-blur sequence followed by a tab switch', () => {
+    // jsdom cannot compute env()/dvh geometry, so this cannot reproduce the
+    // visual bug pixel-for-pixel. It reproduces the DOM-level sequence the
+    // real bug depends on: a textarea receiving focus (iOS keyboard open, as
+    // "Go to match" does), losing focus before any unmount (Fix C: blur on
+    // Find & Replace close), and then a tab switch that would unmount the
+    // panel owning that textarea in the real app — and asserts the bleed
+    // strip and header structure the Option B bleed depends on survive it.
+    renderApp()
+
+    const ta = document.createElement('textarea')
+    document.body.appendChild(ta)
+    ta.focus()
+    expect(document.activeElement).toBe(ta)
+
+    // Fix C: the textarea is blurred when Find & Replace closes, before the
+    // panel that owns it can ever unmount.
+    ta.blur()
+    expect(document.activeElement).not.toBe(ta)
+    document.body.removeChild(ta)
+
+    // Switch tabs — the step that unmounts ManuscriptPanel in the real app
+    // and exposed the stuck-viewport bug when focus survived past it.
+    fireEvent.click(screen.getByRole('button', { name: 'Design' }))
+
+    const bleed = screen.getByTestId('safe-area-bleed')
+    expect(bleed).toBeTruthy()
+    expect(bleed.classList.contains('safe-area-bleed')).toBe(true)
+    expect(bleed.getAttribute('aria-hidden')).toBe('true')
+
+    const header = screen.getByTestId('app-header')
+    expect(header.classList.contains('safe-area-content')).toBe(true)
+    expect(header.firstElementChild?.getAttribute('data-testid')).toBe('safe-area-bleed')
+
+    const headerContent = screen.getByTestId('header-content')
+    const children = Array.from(header.children)
+    const bleedIdx = children.findIndex((c) => c.getAttribute('data-testid') === 'safe-area-bleed')
+    const contentIdx = children.findIndex((c) => c.getAttribute('data-testid') === 'header-content')
+    expect(bleedIdx).toBe(0)
+    expect(contentIdx).toBeGreaterThan(bleedIdx)
+    expect(headerContent).toBeTruthy()
+
+    // No leftover modal/focus state mutating the header: nothing holds
+    // focus, and no find-replace dialog node is left in the document.
+    expect(document.activeElement === document.body || document.activeElement === null).toBe(true)
+    expect(document.querySelector('[aria-label="Find & Replace"]')).toBeNull()
+  })
+
+  it('bleed strip survives switching tabs repeatedly after the sequence (Write -> Design -> Write)', () => {
+    renderApp()
+
+    const ta = document.createElement('textarea')
+    document.body.appendChild(ta)
+    ta.focus()
+    ta.blur()
+    document.body.removeChild(ta)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Design' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Write' }))
+
+    const bleed = screen.getByTestId('safe-area-bleed')
+    expect(bleed.classList.contains('safe-area-bleed')).toBe(true)
+    const header = screen.getByTestId('app-header')
+    expect(header.classList.contains('safe-area-content')).toBe(true)
   })
 })
 

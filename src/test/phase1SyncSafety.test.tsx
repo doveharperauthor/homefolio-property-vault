@@ -423,6 +423,8 @@ describe('chapter action undo', () => {
     // Delete lives in the chapter sheet now (Step 6).
     await user.click(screen.getAllByRole('button', { name: 'Edit chapter…' })[1]!);
     await user.click(screen.getByRole('button', { name: 'Delete chapter' }));
+    // Fix G (Round 25): delete now asks in an in-app popover, not window.confirm.
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
     expect(order()).toBe('Chapter One');
     expect(screen.getByRole('button', { name: 'Undo: Deleted "Chapter Two"' })).toBeTruthy();
 

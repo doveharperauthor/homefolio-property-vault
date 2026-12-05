@@ -114,12 +114,69 @@ describe('runPreflightInspection', () => {
     expect(issue!.recommendation).toContain('Gutter margin');
   });
 
+  it('gutter-margin recommendation is numbered steps naming the stepper, not a slider', () => {
+    const report = runPreflightInspection(makeState({ gutterMargin: 18 }), 250);
+    const issue = report.issues.find((i) => i.id === 'gutter-margin');
+    expect(issue).toBeDefined();
+    expect(issue!.steps).toEqual([
+      'Go to the Design tab.',
+      'Open the "Advanced Print & Geometry · Heading Image" drawer in the Design panel under Custom Theme Settings.',
+      'Move the Gutter margin stepper to at least 36 pt.',
+    ]);
+    expect(issue!.steps.join(' ')).not.toContain('slider');
+    expect(issue!.recommendation).toBe(issue!.steps.join(' '));
+  });
+
   it('missing-copyright recommendation names Edit details and Copyright page field', () => {
     const report = runPreflightInspection(makeState({ copyrightText: '' }), 100);
     const issue = report.issues.find((i) => i.id === 'missing-copyright');
     expect(issue).toBeDefined();
     expect(issue!.recommendation).toContain('Edit details');
     expect(issue!.recommendation).toContain('Copyright page');
+    expect(issue!.steps).toEqual([
+      'Tap the book-title button at the top left of the workspace ("Edit details").',
+      'Fill in the "Copyright page" field.',
+    ]);
+  });
+
+  it('every multi-step issue exposes a `steps` array whose joined text equals `recommendation` (no prose-wall regressions)', () => {
+    const report = runPreflightInspection(makeState({ gutterMargin: 18, copyrightText: '' }), 251);
+    expect(report.issues.length).toBeGreaterThan(0);
+    for (const issue of report.issues) {
+      expect(Array.isArray(issue.steps)).toBe(true);
+      expect(issue.steps.length).toBeGreaterThan(1);
+      for (const step of issue.steps) {
+        expect(typeof step).toBe('string');
+        expect(step.length).toBeGreaterThan(0);
+      }
+      expect(issue.recommendation).toBe(issue.steps.join(' '));
+    }
+  });
+
+  it('odd-page-count exposes numbered steps', () => {
+    const report = runPreflightInspection(makeState(), 101);
+    const issue = report.issues.find((i) => i.id === 'odd-page-count');
+    expect(issue).toBeDefined();
+    expect(issue!.steps).toEqual([
+      'Go to the Design tab.',
+      'Open the "Advanced Print & Geometry · Heading Image" drawer.',
+      'Tick or untick the "Chapters start on right-hand pages" checkbox (Recto Chapter Starts), or use the Gutter margin stepper in that same drawer, to shift the page count by one.',
+    ]);
+  });
+
+  it('markdown-headings exposes numbered steps', () => {
+    const state: AppState = {
+      ...makeState(),
+      chapters: [{ id: 'ch-1', title: '# Bad Title', content: 'Words.', order: 0 }],
+    };
+    const report = runPreflightInspection(state, 100);
+    const issue = report.issues.find((i) => i.id === 'markdown-headings');
+    expect(issue).toBeDefined();
+    expect(issue!.steps).toEqual([
+      'Go to the Chapters tab.',
+      "Open each chapter whose title starts with '#'.",
+      'Remove the leading hash characters from the chapter title field.',
+    ]);
   });
 
   it('markdown-headings recommendation names the Chapters tab', () => {
@@ -186,6 +243,11 @@ describe('runPreflightInspection', () => {
       expect(issue!.recommendation).toContain('Fonts section');
       expect(issue!.recommendation).toContain('.ttf or .otf');
       expect(issue!.recommendation).not.toContain('Fonts panel');
+      expect(issue!.steps).toEqual([
+        'Go to the Design tab and find the Fonts section (FontManager).',
+        `Import the .ttf or .otf version of ${family} there.`,
+        'Use the theme font pickers (body font / heading font) to select it.',
+      ]);
     } finally {
       unregisterCustomFontFamily(family);
     }
