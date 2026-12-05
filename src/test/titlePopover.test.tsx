@@ -212,42 +212,82 @@ describe('TitlePopover — first-run tooltip', () => {
     seedState()
   })
 
-  it('tooltip shows on first render (titleTooltipSeen = false)', async () => {
+  it('tooltip is NOT visible before the popover is ever opened', async () => {
     renderApp()
+    await screen.findByTestId('title-bar-button')
+    expect(screen.queryByTestId('title-tooltip')).toBeNull()
+  })
+
+  it('tooltip becomes visible the first time the popover opens', async () => {
+    renderApp()
+    const btn = await screen.findByTestId('title-bar-button')
+    fireEvent.click(btn)
+    await screen.findByTestId('title-popover')
     const tooltip = await screen.findByTestId('title-tooltip')
     expect(tooltip.textContent).toContain('Tap the title to edit project settings')
   })
 
-  it('tooltip disappears after the popover is opened once', async () => {
+  it('tooltip is gone after the popover is closed and reopened (one-shot)', async () => {
     renderApp()
-    // Tooltip visible before first open
-    await screen.findByTestId('title-tooltip')
-    // Open popover
-    const btn = screen.getByTestId('title-bar-button')
+    const btn = await screen.findByTestId('title-bar-button')
     fireEvent.click(btn)
     await screen.findByTestId('title-popover')
-    // Tooltip gone
+    await screen.findByTestId('title-tooltip')
+    // Close (title button toggles closed; this marks the tooltip seen)
+    fireEvent.click(btn)
+    expect(screen.queryByTestId('title-popover')).toBeNull()
+    // Reopen — tooltip must not reappear
+    fireEvent.click(btn)
+    await screen.findByTestId('title-popover')
     expect(screen.queryByTestId('title-tooltip')).toBeNull()
   })
 
-  it('tooltip never reappears after being dismissed', async () => {
+  it('closing via Escape also marks the tooltip seen', async () => {
     renderApp()
-    await screen.findByTestId('title-tooltip')
-    // Open and close popover
-    const btn = screen.getByTestId('title-bar-button')
+    const btn = await screen.findByTestId('title-bar-button')
     fireEvent.click(btn)
-    await screen.findByTestId('title-popover')
+    await screen.findByTestId('title-tooltip')
     fireEvent.keyDown(window, { key: 'Escape' })
-    // Still gone
+    expect(screen.queryByTestId('title-popover')).toBeNull()
+    fireEvent.click(btn)
+    await screen.findByTestId('title-popover')
     expect(screen.queryByTestId('title-tooltip')).toBeNull()
   })
 
-  it('tooltip does not block the title button tap', async () => {
+  it('closing via tap-outside also marks the tooltip seen', async () => {
     renderApp()
-    await screen.findByTestId('title-tooltip')
-    // The tooltip has pointer-events-none, so the button is still tappable
-    const btn = screen.getByTestId('title-bar-button')
+    const btn = await screen.findByTestId('title-bar-button')
     fireEvent.click(btn)
-    expect(await screen.findByTestId('title-popover')).toBeTruthy()
+    await screen.findByTestId('title-tooltip')
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByTestId('title-popover')).toBeNull()
+    fireEvent.click(btn)
+    await screen.findByTestId('title-popover')
+    expect(screen.queryByTestId('title-tooltip')).toBeNull()
+  })
+
+  it('Edit details closes the popover (close path marks the tooltip seen)', async () => {
+    renderApp()
+    const btn = await screen.findByTestId('title-bar-button')
+    fireEvent.click(btn)
+    await screen.findByTestId('title-tooltip')
+    // Edit details routes through the same close path (onClose) as every
+    // other close, so the tooltip-seen flag flips here too; it also leaves
+    // the workspace for project setup.
+    fireEvent.click(await screen.findByTestId('popover-edit-details-btn'))
+    expect(screen.queryByTestId('title-popover')).toBeNull()
+    expect(await screen.findByTestId('project-setup')).toBeTruthy()
+  })
+
+  it('tooltip does not block interaction with the popover title input', async () => {
+    renderApp()
+    const btn = await screen.findByTestId('title-bar-button')
+    fireEvent.click(btn)
+    await screen.findByTestId('title-tooltip')
+    // jsdom does not enforce pointer-events, so assert the class that does.
+    expect(screen.getByTestId('title-tooltip').classList.contains('pointer-events-none')).toBe(true)
+    const input = (await screen.findByTestId('popover-title-input')) as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'Tooltip did not block me' } })
+    expect(input.value).toBe('Tooltip did not block me')
   })
 })
