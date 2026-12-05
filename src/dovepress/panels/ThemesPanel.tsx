@@ -11,6 +11,7 @@ import { FLOURISH_CATALOG, getFlourishSvg } from '../flourishes';
 import { FlourishSceneBreak } from '../components/ThemeBlocks';
 import { ThemeSettings, ThemeId, type AppState } from '../types';
 import { FontPicker } from '../components/FontPicker';
+import { ConfirmPopover, PromptPopover } from '../components/ConfirmPopover';
 import { ChapterImageFigure } from '../components/ChapterImageFigure';
 import { uploadImageFile } from '../imageUpload';
 import { deleteImageRecord } from '../imageStorage';
@@ -125,6 +126,9 @@ export default function ThemesPanel() {
   const [expanded, setExpanded] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [savingName, setSavingName] = useState(false);
+  // Fix G (Round 25): in-app rename/delete popovers replace window.prompt/window.confirm.
+  const [renamingTheme, setRenamingTheme] = useState(false);
+  const [deletingTheme, setDeletingTheme] = useState(false);
   const [customName, setCustomName] = useState('');
   const [spacingText, setSpacingText] = useState(() =>
     (activeTheme?.lineSpacing ?? 1.6).toFixed(2),
@@ -270,6 +274,46 @@ export default function ThemesPanel() {
       const stateAfter: AppState = { ...state, themes: state.themes.map((t) => (t.id === activeTheme.id ? updatedTheme : t)) };
       void deleteHeadingImageIfUnreferenced(stateAfter, oldId);
     }
+  }
+
+  const [gutterText, setGutterText] = useState(() =>
+    String(activeTheme?.gutterMargin ?? 0),
+  );
+
+  // Re-sync the text field when the active theme or its stored gutter changes,
+  // so blur never commits a stale value onto a different theme.
+  const gutterSource = `${activeTheme?.id ?? ''}:${activeTheme?.gutterMargin ?? 0}`;
+  const [gutterSeen, setGutterSeen] = useState(gutterSource);
+  if (gutterSeen !== gutterSource) {
+    setGutterSeen(gutterSource);
+    setGutterText(String(activeTheme?.gutterMargin ?? 0));
+  }
+
+  function sanitizeGutterText(raw: string): string {
+    return raw.replace(/[^0-9]/g, '');
+  }
+
+  function clampGutter(v: number) {
+    return Math.min(54, Math.max(0, Math.round(v)));
+  }
+
+  function commitGutter(text: string) {
+    if (!activeTheme) return;
+    const parsed = parseInt(text, 10);
+    if (text.trim() === '' || Number.isNaN(parsed)) {
+      setGutterText(String(activeTheme.gutterMargin ?? 0));
+      return;
+    }
+    const clamped = clampGutter(parsed);
+    setGutterText(String(clamped));
+    update({ gutterMargin: clamped });
+  }
+
+  function stepGutter(delta: number) {
+    if (!activeTheme) return;
+    const next = clampGutter((activeTheme.gutterMargin ?? 0) + delta);
+    setGutterText(String(next));
+    update({ gutterMargin: next });
   }
 
   function clampSpacing(v: number) {
@@ -982,18 +1026,39 @@ export default function ThemesPanel() {
                 <div className="border-t border-black dark:border-white p-4 space-y-5 bg-[#FAFAFA] dark:bg-[#0A0A0A]">
                   {/* Gutter margin */}
                   <Row label={`Gutter margin — ${activeTheme.gutterMargin ?? 0} pt`}>
-                    <input
-                      type="range"
-                      min={0}
-                      max={54}
-                      step={1}
-                      value={activeTheme.gutterMargin ?? 0}
-                      onChange={(e) => {
-                        void hapticSelection();
-                        update({ gutterMargin: Number(e.target.value) });
-                      }}
-                      className="w-full rounded-none border border-black dark:border-white bg-white dark:bg-black accent-black dark:accent-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
-                    />
+                    <div className="flex items-stretch gap-2">
+                      <button
+                        type="button"
+                        aria-label="Decrease gutter margin"
+                        onClick={() => { void hapticTap(); stepGutter(-1); }}
+                        className="shrink-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 text-[15px] font-bold text-black dark:text-white transition-none hover:opacity-70 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                      >
+                        ◀
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Gutter margin"
+                        value={gutterText}
+                        onChange={(e) => setGutterText(sanitizeGutterText(e.target.value))}
+                        onBlur={() => commitGutter(gutterText)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commitGutter(gutterText);
+                          }
+                        }}
+                        className="w-full min-w-0 rounded-none border border-black dark:border-white bg-white dark:bg-black p-4 text-center text-[16px] text-black dark:text-white transition-none focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Increase gutter margin"
+                        onClick={() => { void hapticTap(); stepGutter(1); }}
+                        className="shrink-0 rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 text-[15px] font-bold text-black dark:text-white transition-none hover:opacity-70 focus:[outline:2px_solid_#000000] dark:focus:[outline:2px_solid_#FFFFFF] focus:outline-offset-2"
+                      >
+                        ▶
+                      </button>
+                    </div>
                   </Row>
 
                   {/* Page number position */}
@@ -1269,8 +1334,32 @@ export default function ThemesPanel() {
               )}
 
               {!DEFAULT_THEMES.some(t => t.id === activeTheme.id) && <>
-                <Button variant="outline" onClick={() => { const name = window.prompt('Rename theme', activeTheme.name); if (name?.trim()) update({ name: name.trim() }); }} className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"><Pencil/>Rename</Button>
-                <Button variant="outline" onClick={() => { if (window.confirm(`Delete “${activeTheme.name}”?`)) dispatch({ type: 'DELETE_THEME', payload: { id: activeTheme.id } }); }} className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"><Trash2/>Delete</Button>
+                <Button variant="outline" onClick={() => setRenamingTheme(true)} className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"><Pencil/>Rename</Button>
+                <Button variant="outline" onClick={() => setDeletingTheme(true)} className="h-auto w-full rounded-none border border-black dark:border-white bg-white dark:bg-black px-4 py-3 text-[15px] font-bold text-black dark:text-white shadow-none transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 disabled:opacity-40"><Trash2/>Delete</Button>
+                {renamingTheme && (
+                  <PromptPopover
+                    title="Rename theme"
+                    initialValue={activeTheme.name}
+                    confirmLabel="Save"
+                    onCancel={() => setRenamingTheme(false)}
+                    onConfirm={(name) => {
+                      setRenamingTheme(false);
+                      if (name.trim()) update({ name: name.trim() });
+                    }}
+                  />
+                )}
+                {deletingTheme && (
+                  <ConfirmPopover
+                    title="Delete theme"
+                    message={`Delete "${activeTheme.name}"?`}
+                    confirmLabel="Delete"
+                    onCancel={() => setDeletingTheme(false)}
+                    onConfirm={() => {
+                      setDeletingTheme(false);
+                      dispatch({ type: 'DELETE_THEME', payload: { id: activeTheme.id } });
+                    }}
+                  />
+                )}
               </>}
               {/* Reset to preset */}
               <Button

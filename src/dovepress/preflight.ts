@@ -9,6 +9,9 @@ export interface PreflightIssue {
   severity: PreflightStatus;
   title: string;
   description: string;
+  /** Numbered action steps the author should follow to resolve this issue. */
+  steps: string[];
+  /** Steps flattened to one string, for consumers that want a single summary. */
   recommendation: string;
 }
 
@@ -26,6 +29,11 @@ export function runPreflightInspection(
 
   // Rule 1 — IngramSpark parity.
   if (calculatedPageCount % 2 !== 0) {
+    const oddPageSteps = [
+      'Go to the Design tab.',
+      'Open the "Advanced Print & Geometry · Heading Image" drawer.',
+      'Tick or untick the "Chapters start on right-hand pages" checkbox (Recto Chapter Starts), or use the Gutter margin stepper in that same drawer, to shift the page count by one.',
+    ];
     issues.push({
       id: 'odd-page-count',
       severity: 'warning',
@@ -34,8 +42,8 @@ export function runPreflightInspection(
         'Total page count is ' +
         calculatedPageCount +
         '. IngramSpark requires an even page count.',
-      recommendation:
-        'To add or remove a page: go to the Design tab, open the "Advanced Print & Geometry · Heading Image" drawer, and tick or untick the "Chapters start on right-hand pages" checkbox (Recto Chapter Starts). Alternatively, adjust the Gutter margin slider in that same drawer to shift the page count.',
+      steps: oddPageSteps,
+      recommendation: oddPageSteps.join(' '),
     });
   }
 
@@ -52,6 +60,11 @@ export function runPreflightInspection(
             : 54;
     const activeGutter = theme.gutterMargin ?? 0;
     if (activeGutter < requiredThreshold) {
+      const gutterSteps = [
+        'Go to the Design tab.',
+        'Open the "Advanced Print & Geometry · Heading Image" drawer in the Design panel under Custom Theme Settings.',
+        'Move the Gutter margin stepper to at least ' + requiredThreshold + ' pt.',
+      ];
       issues.push({
         id: 'gutter-margin',
         severity: 'error',
@@ -64,35 +77,42 @@ export function runPreflightInspection(
           '-page book requires at least ' +
           requiredThreshold +
           ' pt for binding clearance.',
-        recommendation:
-          'Increase the gutter margin in the Design panel under Custom Theme Settings. Go to the Design tab, open the "Advanced Print & Geometry · Heading Image" drawer, and move the Gutter margin slider to at least ' +
-          requiredThreshold +
-          ' pt.',
+        steps: gutterSteps,
+        recommendation: gutterSteps.join(' '),
       });
     }
   }
 
   // Rule 3 — copyright / rights reservation text.
   if (!effectiveFrontMatter(state).copyrightText.trim()) {
+    const copyrightSteps = [
+      'Tap the book-title button at the top left of the workspace ("Edit details").',
+      'Fill in the "Copyright page" field.',
+    ];
     issues.push({
       id: 'missing-copyright',
       severity: 'warning',
       title: 'Missing Copyright Page',
       description: 'Your manuscript does not include copyright or rights reservation text.',
-      recommendation:
-        'Tap the book-title button at the top left of the workspace ("Edit details"), then fill in the "Copyright page" field.',
+      steps: copyrightSteps,
+      recommendation: copyrightSteps.join(' '),
     });
   }
 
   // Rule 4 — literal markdown headings left in chapter titles.
   if (state.chapters.some((ch) => ch.title.trimStart().startsWith('#'))) {
+    const markdownHeadingSteps = [
+      'Go to the Chapters tab.',
+      "Open each chapter whose title starts with '#'.",
+      'Remove the leading hash characters from the chapter title field.',
+    ];
     issues.push({
       id: 'markdown-headings',
       severity: 'warning',
       title: 'Unprocessed Markdown Headings',
       description: 'One or more chapter titles contain literal hash symbols.',
-      recommendation:
-        "Go to the Chapters tab, open each chapter whose title starts with '#', and remove the leading hash characters from the chapter title field.",
+      steps: markdownHeadingSteps,
+      recommendation: markdownHeadingSteps.join(' '),
     });
   }
 
@@ -104,12 +124,18 @@ export function runPreflightInspection(
       return format === 'woff' || format === 'woff2';
     });
     for (const font of offending) {
+      const fontSteps = [
+        'Go to the Design tab and find the Fonts section (FontManager).',
+        `Import the .ttf or .otf version of ${font} there.`,
+        'Use the theme font pickers (body font / heading font) to select it.',
+      ];
       issues.push({
         id: offending.length > 1 ? 'custom-font-woff-pdf-' + font : 'custom-font-woff-pdf',
         severity: 'warning',
         title: 'Custom Font Not Print-Ready',
         description: `Print PDF requires TTF or OTF font. Please import the .ttf version of ${font} for print readiness.`,
-        recommendation: `Go to the Design tab and find the Fonts section (FontManager). Import the .ttf or .otf version of ${font} there. Then use the theme font pickers (body font / heading font) to select it.`,
+        steps: fontSteps,
+        recommendation: fontSteps.join(' '),
       });
     }
   }
