@@ -8,13 +8,20 @@
  * effect keeps persisting AppState alone); it travels with `.dovepress` backups.
  */
 import { createContext, useContext } from 'react';
-import type { AppState } from './types';
+import type { ActivePanel, AppState } from './types';
 
 export interface HistoryEntry {
   id: string;
   timestamp: number;
   label: string; // e.g. "Changed line spacing to 1.8"
   state: AppState;
+  /**
+   * Tab the action happened on. Carried through undo/redo/jump so the
+   * cross-tab note ("Undid: ...") knows the action's real tab even after
+   * the entry's state has been re-saved by an undo from another tab.
+   * Older entries (backups) omit it; callers fall back to state.activePanel.
+   */
+  originPanel?: ActivePanel;
 }
 
 export interface HistoryState {
@@ -26,7 +33,7 @@ export interface HistoryState {
 export const HISTORY_MAX = 50;
 
 /** A snapshot of the author's work plus a human-readable description of the change. */
-export function createHistoryEntry(label: string, state: AppState): HistoryEntry {
+export function createHistoryEntry(label: string, state: AppState, originPanel?: ActivePanel): HistoryEntry {
   let id: string;
   try {
     id =
@@ -36,7 +43,7 @@ export function createHistoryEntry(label: string, state: AppState): HistoryEntry
   } catch {
     id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   }
-  return { id, timestamp: Date.now(), label, state };
+  return { id, timestamp: Date.now(), label, state, ...(originPanel ? { originPanel } : {}) };
 }
 
 /** Pure: append an entry, dropping the OLDEST entries while length exceeds max. */
@@ -62,6 +69,9 @@ export interface HistoryContextValue {
   undo: () => void;
   redo: () => void;
   restoreHistory: (entries: HistoryEntry[]) => void;
+  jumpToEntry: (entryId: string) => void;
+  jumpToFutureEntry: (entryId: string) => void;
+  flushHistory: () => void;
 }
 
 export const HistoryContext = createContext<HistoryContextValue | undefined>(undefined);
