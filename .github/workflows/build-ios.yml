@@ -1,3 +1,4 @@
+
 name: Build Sideloadable iOS IPA
 
 on:
@@ -5,6 +6,13 @@ on:
   push:
     branches:
       - main
+    # Skip the iOS build when a push touches only website files. A push that
+    # also changes any other file still builds.
+    paths-ignore:
+      - 'src/website/**'
+      - 'src/routes/index.tsx'
+      - 'src/routes/features.tsx'
+      - 'src/routes/pricing.tsx'
 
 jobs:
   build-ipa:
