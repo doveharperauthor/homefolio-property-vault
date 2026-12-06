@@ -1,3 +1,4 @@
+
 <!-- LOVABLE:BEGIN -->
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
@@ -38,5 +39,9 @@ use the editor.
 - The Themes tab uses DesignPreview for immediate feedback, and custom-theme creation/deletion is atomic in the app reducer so saved selections remain valid.
 - DovePress opens on a Standalone/Series setup screen (state.setupDone) before the workspace; series, front matter and custom pages are edited there, not in a workspace tab, so book type is decided first.
 - Series front matter lives on SeriesSettings.frontMatter; exports call withEffectiveFrontMatter so empty book fields fall back to the series value.
-- Website pages share src/website/Website.tsx and browser-safe content.ts; / is the website and /app redirects to /publisher, preserving the formatter's existing origin storage.
-- Scope website styling under .website, restoring workspace dark tokens under .publisher-app; this prevents saved workspace preferences from recoloring the website without altering app internals.
+- The website and the app are two separate sides of one project. The website is src/website/ (Website.tsx, browser-safe content.ts, head.ts) plus the routes index.tsx, features.tsx and pricing.tsx. / is the website and /app redirects to /publisher, preserving the formatter's existing origin storage (localStorage key dovepress-state). If a file is needed on both sides, keep one copy per side instead of sharing it.
+- Each side has its own stylesheet. Website pages load only src/website/website.css through websiteHead() in src/website/head.ts: plain CSS with its own small reset, no Tailwind, no Google Fonts, always light colours, and plain links with .site-button / .site-button-outline instead of the app's Button. The app uses src/styles.css (Tailwind), loaded with the Google Fonts links from the head() of src/routes/publisher.tsx; src/mobile-entry.tsx imports styles.css directly. src/routes/__root.tsx loads neither stylesheet nor Google Fonts, so its 404 and error pages use inline styles.
+- /publisher shows only the formatter, full-screen inside main.publisher-app, with no website header or footer around it.
+- src/test/boundaries.test.ts fails the test run if website code (src/website/** and the index, features and pricing routes) imports src/dovepress, src/components, src/hooks, src/lib/utils or styles.css, or if src/dovepress/** or publisher.tsx imports src/website. Fix the import rather than loosening the test.
+- The iOS workflow skips pushes that only touch website files (paths-ignore in .github/workflows/build-ios.yml). If you add a website route or file outside src/website/, add it to that list too.
+- The react-query wrapper was removed from the router and root route, but @tanstack/react-query stays in package.json: removing it without regenerating bun.lock breaks `bun install --frozen-lockfile` in the iOS job.

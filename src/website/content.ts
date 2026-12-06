@@ -1,3 +1,4 @@
+
 import chapters from '@/assets/dovepress-chapters.asset.json';
 import design from '@/assets/dovepress-design.asset.json';
 import read from '@/assets/dovepress-read.asset.json';
@@ -21,6 +22,3 @@ export const plans = [
   { id: 'removal', name: 'Remove the DovePress page', cents: 499, basis: 'Once per book', facts: ['DovePress page: Removed', 'With Book Pass: Included free'] },
 ] as const;
 export const priceLabel = (cents: number): string => cents === 0 ? '$0' : `$${(cents / 100).toFixed(2)}`;
-export function websiteHead(title: string, description: string) {
-  return { meta: [{ title }, { name: 'description', content: description }, { property: 'og:title', content: title }, { property: 'og:description', content: description }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary_large_image' }] };
-}

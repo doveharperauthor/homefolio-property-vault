@@ -1,0 +1,181 @@
+
+/*
+ * DovePress website stylesheet (/, /features, /pricing).
+ *
+ * Website-only. The formatter app at /publisher uses src/styles.css (Tailwind) and never
+ * loads this file; website pages never load styles.css. No Tailwind, no remote fonts:
+ * text uses the system sans-serif stack.
+ *
+ * The reset below only does things Tailwind's preflight also does, so if both sheets are
+ * briefly present during a client-side navigation, the app's look does not change.
+ *
+ * Colours are forced light. The app's saved dark-mode preference (html.dark) must never
+ * recolour the website.
+ */
+
+/* ---- Small reset ---- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+strong {
+  font-weight: bolder;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* ---- Forced light colours ---- */
+html:has(.website),
+html.dark:has(.website),
+html:has(.website) body,
+html.dark:has(.website) body {
+  background-color: #ffffff;
+  color: #000000;
+  color-scheme: light;
+}
+
+.website {
+  --site-bg: #ffffff;
+  --site-fg: #000000;
+  --site-border: #000000;
+  --site-muted: rgba(0, 0, 0, 0.6);
+  color-scheme: light;
+  background: var(--site-bg);
+  color: var(--site-fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  min-height: 100dvh;
+  letter-spacing: 0;
+}
+
+.website ::selection {
+  background-color: #000000;
+  color: #ffffff;
+}
+
+/* ---- Links and focus ---- */
+.website a {
+  color: var(--site-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.website a:hover {
+  opacity: 0.6;
+}
+.website :focus-visible {
+  outline: 2px solid var(--site-fg);
+  outline-offset: 2px;
+}
+
+/* ---- Plain-link buttons (replace the app's Button) ---- */
+.website .site-button,
+.website .site-button-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 47px;
+  padding: 12px 16px;
+  border: 1px solid var(--site-border);
+  border-radius: 0;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+  cursor: pointer;
+}
+.website .site-button {
+  background: var(--site-fg);
+  color: var(--site-bg);
+}
+.website .site-button:hover {
+  opacity: 0.8;
+}
+.website .site-button-outline {
+  background: var(--site-bg);
+  color: var(--site-fg);
+}
+.website .site-button-outline:hover {
+  opacity: 0.6;
+}
+
+/* ---- Page shell ---- */
+.site-column { width: 100%; max-width: 480px; margin-inline: auto; padding-inline: 16px; }
+.site-header { border-bottom: 1px solid var(--site-border); padding-top: env(safe-area-inset-top, 0px); }
+.site-header nav { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding-block: 16px; }
+.website .site-brand { font-size: 18px; font-weight: 700; text-decoration: none; }
+.site-nav-links { display: flex; gap: 16px; grid-column: 1 / -1; grid-row: 2; }
+
+/* ---- Main content ---- */
+.site-main { padding-block: 24px; display: flex; flex-direction: column; gap: 24px; }
+.site-main h1 { font-size: 28px; font-weight: 700; line-height: 1.2; }
+.site-main h2 { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.site-main h3 { font-size: 16px; font-weight: 700; line-height: 1.2; }
+.site-main p, .site-main h1, .site-main h2, .site-main h3 { margin: 0; overflow-wrap: anywhere; }
+.site-main section { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 16px; }
+.site-main section + section { border-top: 1px solid var(--site-border); padding-top: 24px; }
+.site-intro { padding-top: 8px; padding-bottom: 12px; }
+.site-intro h1 { max-width: 330px; }
+.site-small { font-size: 13px; line-height: 1.5; }
+.site-muted { color: var(--site-muted); }
+
+/* ---- Home: how it works ---- */
+.site-steps { display: flex; flex-direction: column; }
+.site-step { display: grid; grid-template-columns: 36px 1fr; gap: 12px; padding-block: 16px; border-bottom: 1px solid var(--site-border); }
+.site-step:last-child { border-bottom: 0; padding-bottom: 0; }
+.site-step-number { font-size: 28px; line-height: 1.2; font-weight: 700; }
+.site-step p { margin-top: 6px; }
+.site-section-heading { display: flex; justify-content: space-between; align-items: baseline; }
+
+/* ---- Features ---- */
+.site-feature-list { display: flex; flex-direction: column; gap: 24px; }
+.site-feature { display: flex; flex-direction: column; gap: 12px; }
+.site-feature + .site-feature { border-top: 1px solid var(--site-border); padding-top: 24px; }
+.site-feature img { width: 100%; height: auto; display: block; border: 1px solid var(--site-border); aspect-ratio: 390 / 844; object-fit: contain; }
+
+/* ---- Pricing ---- */
+.site-price-summary { padding-block: 12px; }
+.site-price-summary p + p { margin-top: 8px; }
+.site-plans { display: flex; flex-direction: column; gap: 12px; }
+.site-plan { border: 1px solid var(--site-border); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.site-plan .site-price { font-size: 28px; font-weight: 700; line-height: 1.2; }
+.site-facts { border-top: 1px solid var(--site-border); padding-top: 12px; }
+.site-facts p + p { margin-top: 6px; }
+.site-faq { border-bottom: 1px solid var(--site-border); padding-block: 12px; }
+.site-faq p { margin-top: 8px; }
+.site-final { padding-bottom: 12px; }
+
+/* ---- Footer ---- */
+.site-footer { border-top: 1px solid var(--site-border); padding-block: 24px; }
+.site-footer .site-column { display: flex; flex-direction: column; gap: 16px; }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+.site-socials { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }

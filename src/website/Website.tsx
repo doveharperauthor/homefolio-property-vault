@@ -1,19 +1,19 @@
+
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { Button } from '@/components/ui/button';
 import { features, paragraph, plans, priceLabel } from './content';
 
 export function OpenApp({ outline = false }: { outline?: boolean }) {
-  return <Button asChild variant={outline ? 'outline' : 'default'} className="site-button"><Link to="/publisher">Open App</Link></Button>;
+  return <Link to="/publisher" className={outline ? 'site-button-outline' : 'site-button'}>Open App</Link>;
 }
-export function WebsiteFrame({ children, publisher = false }: { children: ReactNode; publisher?: boolean }) {
+export function WebsiteFrame({ children }: { children: ReactNode }) {
   return <div className="website">
     <header className="site-header"><nav className="site-column" aria-label="Main navigation">
       <Link to="/" className="site-brand">DovePress</Link>
       <div className="site-nav-links"><Link to="/features">Features</Link><Link to="/pricing">Pricing</Link><Link to="/pricing" hash="faq">FAQ</Link></div>
       <OpenApp />
     </nav></header>
-    {publisher ? children : <main className="site-column site-main">{children}</main>}
+    <main className="site-column site-main">{children}</main>
     <footer className="site-footer"><div className="site-column">
       <Link to="/" className="site-brand">DovePress</Link>
       <nav aria-label="Footer navigation"><Link to="/">Home</Link><Link to="/publisher">Open App</Link><Link to="/pricing">Pricing</Link><Link to="/features">Features</Link><Link to="/pricing" hash="faq">FAQ</Link></nav>
@@ -38,10 +38,10 @@ export function FeatureRows({ detail = false }: { detail?: boolean }) {
 }
 export function HomePage() {
   return <WebsiteFrame>
-    <section className="site-intro"><span className="site-small site-muted">DovePress</span><h1>Lorem ipsum dolor sit amet.</h1><p className="site-muted">Consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p><OpenApp /><Button asChild variant="outline" className="site-button"><a href="#how-it-works">See how it works</a></Button></section>
+    <section className="site-intro"><span className="site-small site-muted">DovePress</span><h1>Lorem ipsum dolor sit amet.</h1><p className="site-muted">Consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p><OpenApp /><a href="#how-it-works" className="site-button-outline">See how it works</a></section>
     <section id="how-it-works"><h2>Lorem ipsum dolor sit amet.</h2><div className="site-steps">{['Lorem ipsum dolor sit amet.', 'Consectetur adipiscing elit.', 'Sed do eiusmod tempor.'].map((title, i) => <div className="site-step" key={title}><span className="site-step-number">{i + 1}</span><div><h3>{title}</h3><p className="site-muted">{i === 0 ? 'Lorem ipsum dolor sit amet, consectetur adipiscing elit.' : i === 1 ? 'Ut enim ad minim veniam, quis nostrud exercitation.' : 'Duis aute irure dolor in reprehenderit in voluptate.'}</p></div></div>)}</div></section>
     <section><div className="site-section-heading"><h2>Features</h2><Link to="/features">Features</Link></div><FeatureRows /></section>
-    <section><h2>Pricing</h2><p className="site-muted">Lorem ipsum dolor sit amet. Consectetur adipiscing elit.</p><div className="site-price-summary">{plans.slice(0, 3).map(plan => <p key={plan.id}>{plan.name}: <strong>{priceLabel(plan.cents)}</strong></p>)}</div><Button asChild variant="outline" className="site-button"><Link to="/pricing">Pricing</Link></Button></section>
+    <section><h2>Pricing</h2><p className="site-muted">Lorem ipsum dolor sit amet. Consectetur adipiscing elit.</p><div className="site-price-summary">{plans.slice(0, 3).map(plan => <p key={plan.id}>{plan.name}: <strong>{priceLabel(plan.cents)}</strong></p>)}</div><Link to="/pricing" className="site-button-outline">Pricing</Link></section>
     <section className="site-final"><h2>Lorem ipsum dolor sit amet.</h2><p className="site-muted">Ut enim ad minim veniam, quis nostrud exercitation.</p><OpenApp /></section>
   </WebsiteFrame>;
 }

@@ -1,32 +1,114 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
 import {
   Outlet,
   Link,
-  createRootRouteWithContext,
+  createRootRoute,
   useRouter,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 
-import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+
+// The root shell loads no stylesheet and no web fonts. Each side brings its own:
+// the website routes load src/website/website.css through websiteHead(), and
+// /publisher loads src/styles.css plus Google Fonts in its own head(). The 404 and
+// error screens below therefore style themselves inline, so they render correctly
+// on any route without depending on either stylesheet.
+
+const pageStyle: CSSProperties = {
+  display: "flex",
+  minHeight: "100dvh",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "0 16px",
+  margin: 0,
+  background: "#FFFFFF",
+  color: "#000000",
+  fontFamily:
+    'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  fontSize: "15px",
+  lineHeight: 1.5,
+};
+
+const cardStyle: CSSProperties = {
+  maxWidth: "28rem",
+  width: "100%",
+  textAlign: "center",
+};
+
+const codeStyle: CSSProperties = {
+  margin: 0,
+  fontSize: "72px",
+  fontWeight: 700,
+  lineHeight: 1,
+};
+
+const titleStyle: CSSProperties = {
+  margin: "16px 0 0",
+  fontSize: "20px",
+  fontWeight: 700,
+  lineHeight: 1.2,
+};
+
+const errorTitleStyle: CSSProperties = {
+  margin: 0,
+  fontSize: "20px",
+  fontWeight: 700,
+  lineHeight: 1.2,
+};
+
+const textStyle: CSSProperties = {
+  margin: "8px 0 0",
+  fontSize: "14px",
+  color: "rgba(0, 0, 0, 0.6)",
+};
+
+const actionsStyle: CSSProperties = {
+  marginTop: "24px",
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  gap: "8px",
+};
+
+const buttonBase: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "8px 16px",
+  border: "1px solid #000000",
+  borderRadius: 0,
+  font: "inherit",
+  fontSize: "14px",
+  fontWeight: 700,
+  textDecoration: "none",
+  cursor: "pointer",
+};
+
+const primaryButtonStyle: CSSProperties = {
+  ...buttonBase,
+  background: "#000000",
+  color: "#FFFFFF",
+};
+
+const secondaryButtonStyle: CSSProperties = {
+  ...buttonBase,
+  background: "#FFFFFF",
+  color: "#000000",
+};
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist or has been moved.
-        </p>
-        <div className="mt-6">
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
+    <div style={pageStyle}>
+      <div style={cardStyle}>
+        <h1 style={codeStyle}>404</h1>
+        <h2 style={titleStyle}>Page not found</h2>
+        <p style={textStyle}>The page you're looking for doesn't exist or has been moved.</p>
+        <div style={actionsStyle}>
+          <Link to="/" style={primaryButtonStyle}>
             Go home
           </Link>
         </div>
@@ -43,28 +125,24 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   }, [error]);
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
+    <div style={pageStyle}>
+      <div style={cardStyle}>
+        <h1 style={errorTitleStyle}>This page didn't load</h1>
+        <p style={textStyle}>
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <div style={actionsStyle}>
           <button
+            type="button"
             onClick={() => {
               router.invalidate();
               reset();
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            style={primaryButtonStyle}
           >
             Try again
           </button>
-          <a
-            href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-          >
+          <a href="/" style={secondaryButtonStyle}>
             Go home
           </a>
         </div>
@@ -73,11 +151,12 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
-export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+export const Route = createRootRoute({
   head: () => ({
     // Replace these placeholders with the app's name and description when first building the app.
     // Each content route, / included, must still set its own head(). Never add og:image or
     // twitter:image here: every page without its own would inherit the root's preview image.
+    // No stylesheets or font links here: the website and /publisher each load their own.
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" },
@@ -90,16 +169,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
     ],
-    links: [
-      {
-        rel: "stylesheet",
-        href: appCss,
-      },
-      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Lato:ital,wght@0,300;0,400;0,700;1,300;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300;1,400&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Crimson+Text:ital,wght@0,400;0,600;1,400;1,600&family=Lora:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Source+Serif+4:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" },
-    ],
+    links: [{ rel: "icon", href: "/favicon.svg", type: "image/svg+xml" }],
   }),
   shellComponent: RootShell,
   component: RootComponent,
@@ -122,12 +192,6 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
-  const { queryClient } = Route.useRouteContext();
-
-  return (
-    <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
-    </QueryClientProvider>
-  );
+  // Required: nested routes render here. Removing <Outlet /> breaks all child routes.
+  return <Outlet />;
 }
