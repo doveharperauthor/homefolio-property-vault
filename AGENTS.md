@@ -31,10 +31,12 @@ use the editor.
 
 ## DovePress
 - Legacy DOC import uses the lazy in-memory Word OLE reader; production Buffer/stream aliases and injection are client-only, while development uses optimizer aliases. Never import the filesystem/ZIP-based word-extractor entry point into the app or apply browser shims to production server builds, because browsers lack filesystem APIs and server dependencies require native Node exports.
-- The app lives in src/dovepress/ and renders client-only from src/routes/index.tsx (ClientOnly + lazy): it relies on localStorage, file parsing and in-browser PDF/EPUB export, with no server or accounts by design.
+- The app lives in src/dovepress/ and renders client-only from src/routes/publisher.tsx (ClientOnly + lazy): it relies on localStorage, file parsing and in-browser PDF/EPUB export, with no server or accounts by design; the separate mobile entry stays unchanged.
 - Some imported files carry @ts-nocheck because they predate the template's strict index-access flags; remove it when touching a file and fixing its guards.
 - PDF export fetches /fonts/*.ttf at runtime, so those fonts stay as real files in public/fonts.
 - Font selectors, previews, PDF and EPUB exports share fontCatalog.ts and bundled TTF files; keep font choices consistent and exports independent of remote font services.
 - The Themes tab uses DesignPreview for immediate feedback, and custom-theme creation/deletion is atomic in the app reducer so saved selections remain valid.
 - DovePress opens on a Standalone/Series setup screen (state.setupDone) before the workspace; series, front matter and custom pages are edited there, not in a workspace tab, so book type is decided first.
 - Series front matter lives on SeriesSettings.frontMatter; exports call withEffectiveFrontMatter so empty book fields fall back to the series value.
+- Website pages share src/website/Website.tsx and browser-safe content.ts; / is the website and /app redirects to /publisher, preserving the formatter's existing origin storage.
+- Scope website styling under .website, restoring workspace dark tokens under .publisher-app; this prevents saved workspace preferences from recoloring the website without altering app internals.
