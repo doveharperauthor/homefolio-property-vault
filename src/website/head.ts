@@ -1,4 +1,3 @@
-
 import websiteCss from './website.css?url';
 
 // Website pages only. No Google Fonts and no app stylesheet here:
@@ -11,7 +10,7 @@ export function websiteHead(title: string, description: string) {
       { property: 'og:title', content: title },
       { property: 'og:description', content: description },
       { property: 'og:type', content: 'website' },
-      { name: 'twitter:card', content: 'summary_large_image' },
+      { name: 'twitter:card', content: 'summary' },
     ],
     links: [{ rel: 'stylesheet', href: websiteCss }],
   };
