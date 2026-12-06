@@ -1,4 +1,3 @@
-
 /*
  * DovePress website stylesheet (/, /features, /pricing).
  *
@@ -148,15 +147,62 @@ html.dark:has(.website) body {
 .site-small { font-size: 13px; line-height: 1.5; }
 .site-muted { color: var(--site-muted); }
 
+/* ---- Home page ----
+ * .site-home wraps the home sections with display: contents, so the sections stay direct
+ * flex items of .site-main. Everything scoped here leaves /features and /pricing unchanged.
+ */
+.site-home { display: contents; }
+.site-home h2 { font-size: 22px; }
+.site-home h3 { font-size: 18px; }
+.site-home .site-lead { color: var(--site-fg); }
+
+/* Intro: tight text group, larger gap before the buttons, tight gap between buttons. */
+.site-home .site-intro { gap: 0; }
+.site-home .site-intro h1 + p { margin-top: 8px; }
+.site-intro-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+
 /* ---- Home: how it works ---- */
 .site-steps { display: flex; flex-direction: column; }
-.site-step { display: grid; grid-template-columns: 36px 1fr; gap: 12px; padding-block: 16px; border-bottom: 1px solid var(--site-border); }
+.site-step { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: baseline; padding-block: 16px; border-bottom: 1px solid var(--site-border); }
 .site-step:last-child { border-bottom: 0; padding-bottom: 0; }
-.site-step-number { font-size: 28px; line-height: 1.2; font-weight: 700; }
 .site-step p { margin-top: 6px; }
-.site-section-heading { display: flex; justify-content: space-between; align-items: baseline; }
+.site-step-number { font-size: 18px; line-height: 1.2; font-weight: 700; }
+.site-section-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 
-/* ---- Features ---- */
+/* ---- Home: features rows ----
+ * Rows are separated by space only; the 1px rule is reserved for page sections.
+ */
+.site-rows { display: flex; flex-direction: column; gap: 40px; }
+.site-row p { margin-top: 6px; }
+
+/* Screenshot crop window.
+ * The 780x1688 image is drawn at 106% of the frame width (3% trimmed from each side), so its
+ * height is 1.06 * 1688 / 780 = 2.294 frame widths. To show the band that starts at T of the
+ * image height and is W of the image height tall:
+ *   --shot-offset: -T          (translateY percentages are of the image's own height)
+ *   aspect-ratio: 1 / (2.294 * W)
+ * Default band: W = 0.38, so aspect-ratio 1000 / 872.
+ * The offsets below are starting values estimated from the audit's measurements; tune them
+ * against the real images so each window starts below the app chrome and headings and ends
+ * on a clean boundary. Reset a shot's values when its image is recaptured.
+ */
+.site-shot { position: relative; overflow: hidden; margin-top: 16px; border: 1px solid var(--site-border); aspect-ratio: 1000 / 872; }
+.site-shot img { position: absolute; top: 0; left: -3%; width: 106%; max-width: none; height: auto; transform: translateY(var(--shot-offset, 0%)); }
+.site-shot-1 { --shot-offset: -21%; }                          /* below chrome, tabs and "Chapters" heading; band 21-59% */
+.site-shot-2 { --shot-offset: -21%; }                          /* below chrome and tabs; ends above the cut theme cards; band 21-59% */
+.site-shot-3 { --shot-offset: -28%; aspect-ratio: 1000 / 918; } /* below "Preview & Proofing" and device buttons; above fullscreen and export buttons; band 28-68% */
+.site-shot-4 { --shot-offset: -21%; }                          /* below chrome and tabs; ends above the cut gutter input; band 21-59% */
+.site-shot-5 { --shot-offset: -18%; }                          /* below the captured site header; ends above the cut "About the author" field; band 18-56% */
+.site-shot-6 { --shot-offset: -14%; aspect-ratio: 1000 / 1147; } /* the book page; ends above the wrapped bottom buttons; band 14-64% */
+
+/* ---- Home: comparison ---- */
+.site-compare { display: flex; flex-direction: column; gap: 12px; }
+.site-compare-ours { border: 1px solid var(--site-border); padding: 12px; }
+
+/* ---- Home: closing ---- */
+.site-home .site-final h2 { font-size: 28px; }
+
+/* ---- Features page ---- */
 .site-feature-list { display: flex; flex-direction: column; gap: 24px; }
 .site-feature { display: flex; flex-direction: column; gap: 12px; }
 .site-feature + .site-feature { border-top: 1px solid var(--site-border); padding-top: 24px; }
@@ -175,7 +221,7 @@ html.dark:has(.website) body {
 .site-final { padding-bottom: 12px; }
 
 /* ---- Footer ---- */
-.site-footer { border-top: 1px solid var(--site-border); padding-block: 24px; }
+.site-footer { border-top: 1px solid var(--site-border); padding-top: 24px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
 .site-footer .site-column { display: flex; flex-direction: column; gap: 16px; }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: 12px 16px; }
-.site-socials { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.site-socials { font-size: 13px; line-height: 1.5; }
