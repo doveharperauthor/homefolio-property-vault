@@ -13,17 +13,17 @@ export const steps = [
 ];
 export const features = [
   { id: 'chapters', image: chapters.url, alt: 'Chapters that move: DovePress chapter editor', title: 'Chapters in the wrong place? Move them.', description: 'See every chapter in one list and put them in the order your book needs.', detail: 'The order you set is the order in your exported book.' },
-  { id: 'themes', image: design.url, alt: 'Change the whole look in one tap: DovePress design settings', title: 'Same book. Three completely different books.', description: 'Pick a theme and the type and spacing change on every page.', detail: 'Free includes Basic, fiction and romance. Book Pass unlocks every theme and custom theming for that book.' },
+  { id: 'themes', image: design.url, alt: 'Change the whole look in one tap: DovePress design settings', title: 'Change the whole look in one tap.', description: 'Pick a theme — the fonts and spacing change on every page.', detail: 'Free includes Basic, fiction and romance. Book Pass unlocks every theme and custom theming for that book.' },
   { id: 'reader', image: read.url, alt: 'See it like a reader will: DovePress reader device options', title: 'This is what your reader actually sees.', description: 'Preview your book on different reader devices before you export.', detail: 'Switch devices and check the pages, then export when it reads right.' },
-  { id: 'export', image: exports.url, alt: 'Export it and it is yours: DovePress EPUB and PDF export', title: 'From manuscript to finished book in one export.', description: 'One export gives you an EPUB 3 file and a PDF.', detail: 'The files are yours. Change something later and export again for free.' },
+  { id: 'export', image: exports.url, alt: 'Export it and it is yours: DovePress EPUB and PDF export', title: 'From manuscript to finished book in one export.', description: 'One export gives you an ebook file (EPUB) and a PDF, ready to upload.', detail: 'The files are yours. Change something later and export again for free.' },
   { id: 'series', image: series.url, alt: 'A series that stays consistent: DovePress series settings', title: 'Book 2 should look like Book 1. Automatically.', description: 'Keep the same look across every book in a series.', detail: 'One Series Pass covers every book in the series, forever.' },
-  { id: 'proof', image: proof.url, alt: 'Proof it like a real book: DovePress fullscreen proofing', title: 'Read it like a reader would, before anyone else does.', description: 'Proof the whole book fullscreen, page by page.', detail: 'Fix what you find with Find and Replace. Auto-save keeps every change.' },
+  { id: 'proof', image: proof.url, alt: 'Proof it like a real book: DovePress fullscreen proofing', title: 'Read it like a reader would, before anyone else does.', description: 'Read the whole book page by page, full screen, like a printed book.', detail: 'Fix what you find with Find and Replace. Auto-save keeps every change.' },
 ];
 export const comparison = [
-  { name: 'Reedsy Studio', line: 'Free, but you get 3 templates and no custom type.' },
+  { name: 'Reedsy Studio', line: "Free, but only 3 themes, and you can't change the fonts." },
   { name: 'Vellum', line: 'Starts at $199.99, and only runs on a Mac.' },
-  { name: 'Scrivener', line: '$59.99 per desktop platform, and learning Compile takes two chapters of its own manual.' },
-  { name: 'DovePress', line: 'Simple. Free in beta, and there will always be a free plan.' },
+  { name: 'Scrivener', line: '$59.99, paid again for each computer type, and its export step (called Compile) takes real learning.' },
+  { name: 'DovePress', line: 'Simple, and free. Every feature included.' },
 ];
 export const plans = [
   { id: 'free', name: 'Free', cents: 0, basis: '$0', facts: ['Export: EPUB 3 and PDF', 'Themes: 3 free themes', 'Theme choices: Basic, fiction, romance', 'Cover upload: Included', 'Proofing: Included', 'Find and Replace: Included', 'Auto-save: Included', 'Re-exports: Free, forever', 'DovePress page: At the back, visible in preview'] },
