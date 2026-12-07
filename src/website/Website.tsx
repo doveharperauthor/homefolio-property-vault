@@ -43,7 +43,7 @@ export function HomePage() {
     <section id="how-it-works"><h2>How it works</h2><div className="site-steps">{steps.map((step, i) => <div className="site-step" key={step.title}><span className="site-step-number">{i + 1}</span><div><h3>{step.title}</h3><p className="site-muted">{step.text}</p></div></div>)}</div></section>
     <section><div className="site-section-heading"><h2>Features</h2><Link to="/features">All features</Link></div><HomeFeatureRows /></section>
     <section><h2>How DovePress compares</h2><div className="site-compare">{comparison.map(row => <p key={row.name} className={row.name === 'DovePress' ? 'site-compare-ours' : undefined}><strong>{row.name}:</strong> {row.line}</p>)}</div></section>
-    <section><div className="site-section-heading"><h2>Pricing</h2><Link to="/pricing">Pricing details</Link></div><p className="site-lead">Every feature in DovePress is free during the beta.</p><p className="site-muted">That includes EPUB and PDF export. There will always be a free plan.</p></section>
+    <section><div className="site-section-heading"><h2>Pricing</h2><Link to="/pricing">Pricing details</Link></div><p className="site-lead">Every feature in DovePress is free.</p><p className="site-muted">That includes EPUB and PDF export.</p></section>
     <section className="site-final"><h2>Your book is written. Now make it look like one.</h2><p className="site-lead">Free. No account. Nothing to install.</p><OpenApp /></section>
   </div></WebsiteFrame>;
 }
