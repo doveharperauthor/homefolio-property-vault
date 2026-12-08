@@ -1,0 +1,19 @@
+<SectionTypes>
+        <TypeDefinitions>
+            <Type ID="51FDC6F7-AF40-4A06-B95C-CD4E0005BD56">Heading</Type>
+            <Type ID="149EB533-8F24-4D6B-852E-B7DC4395E9D0">Frontmatter</Type>
+            <Type ID="FE16C4D2-6556-4F53-9CCA-6CABBFE8E713">Sub-Heading</Type>
+            <Type ID="1570434A-07E4-41CE-A301-66D4F8861A0B">Section</Type>
+        </TypeDefinitions>
+        <LevelTypes>
+            <Folders>
+                <Type>51FDC6F7-AF40-4A06-B95C-CD4E0005BD56</Type>
+            </Folders>
+            <Containers>
+                <Type>1570434A-07E4-41CE-A301-66D4F8861A0B</Type>
+            </Containers>
+            <Files>
+                <Type>1570434A-07E4-41CE-A301-66D4F8861A0B</Type>
+            </Files>
+        </LevelTypes>
+    </SectionTypes>

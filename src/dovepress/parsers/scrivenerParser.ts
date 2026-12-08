@@ -116,6 +116,7 @@ interface ImportCounts {
   tableCount: number;
   listCount: number;
   skippedImageCount: number;
+  externalImageCount: number;
 }
 
 interface ParseContext {
@@ -320,18 +321,31 @@ function parseLevel(value: string | null): number | null {
 
 const FULL_UUID = /^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$/;
 
+function typeDefinitionId(el: Element): string {
+  return (el.getAttribute('UUID') || el.getAttribute('ID') || el.getAttribute('Id') || '').trim();
+}
+
 function parseTypeDefinitions(root: Element): Map<string, string> {
   const map = new Map<string, string>();
   try {
     const holders = descendants(root).filter((el) => el.tagName === 'TypeDefinitions');
+    // Real Scrivener 3 writes <Type ID="UUID">Name</Type>; older invented
+    // layouts used <TypeDefinition>. LevelTypes entries are also <Type> but
+    // carry no attributes, so requiring an id keeps them out of definitions.
     const defs =
       holders.length > 0
-        ? holders.flatMap((holder) => descendants(holder).filter((el) => el.tagName === 'TypeDefinition'))
-        : descendants(root).filter((el) => el.tagName === 'TypeDefinition');
+        ? holders.flatMap((holder) =>
+            descendants(holder).filter((el) => el.tagName === 'TypeDefinition' || el.tagName === 'Type'),
+          )
+        : descendants(root).filter(
+            (el) => el.tagName === 'TypeDefinition' || (el.tagName === 'Type' && typeDefinitionId(el) !== ''),
+          );
     for (const def of defs) {
       try {
-        const id = (def.getAttribute('UUID') ?? def.getAttribute('ID') ?? def.getAttribute('Id') ?? '').trim();
-        const name = (def.getAttribute('Name') ?? childText(def, 'Name')).trim();
+        const id = typeDefinitionId(def);
+        const name = (
+          def.tagName === 'Type' ? (def.textContent ?? '') : (def.getAttribute('Name') ?? childText(def, 'Name'))
+        ).trim();
         if (id === '' || name === '') continue;
         map.set(id.toLowerCase(), name);
       } catch {
@@ -455,9 +469,22 @@ function hasPhrase(words: string[], phrase: string[]): boolean {
 }
 
 // Whole-word keyword matching: "Party Scene" is a Scene, "Flashback" matches nothing.
+const MATTER_WORDS = new Set(['appendix', 'appendices', 'frontmatter', 'backmatter']);
+const BELOW_CHAPTER_WORDS = new Set(['subsection', 'subsections', 'subheading', 'subheadings', 'subchapter', 'subchapters']);
+const BELOW_CHAPTER_TAILS = ['section', 'sections', 'heading', 'headings', 'chapter', 'chapters'];
+
 function classFromTypeName(name: string): ScrivenerSectionClass | null {
   const words = typeNameWords(name);
+  // Below-chapter types win over every other word: "Appendix Subsection" and
+  // "Subsection with Chapter Return Link" are both subsections.
+  if (
+    words.some((w) => BELOW_CHAPTER_WORDS.has(w)) ||
+    BELOW_CHAPTER_TAILS.some((tail) => hasPhrase(words, ['sub', tail]))
+  ) {
+    return 'scene';
+  }
   if (TYPE_MATTER_PHRASES.some((phrase) => hasPhrase(words, phrase))) return 'matter';
+  if (words.some((w) => MATTER_WORDS.has(w))) return 'matter';
   if (words.includes('part')) return 'part';
   if (words.includes('chapter')) return 'chapter';
   if (words.includes('scene')) return 'scene';
@@ -563,7 +590,164 @@ function resolveSectionClass(
 // ---------------------------------------------------------------------------
 
 function zeroCounts(): ImportCounts {
-  return { footnoteCount: 0, annotationCount: 0, linkCount: 0, tableCount: 0, listCount: 0, skippedImageCount: 0 };
+  return { footnoteCount: 0, annotationCount: 0, linkCount: 0, tableCount: 0, listCount: 0, skippedImageCount: 0, externalImageCount: 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Linked images: {$SCRImageLink[w:..;h:..]=target} placeholders in RTF text.
+// $PROJECT://<UUID>.<ext> resolves to Files/Data/<UUID>/content.<ext> in the
+// bundle; anything else is an external file that is not in the zip.
+// ---------------------------------------------------------------------------
+
+const SCR_IMAGE_LINK_SOURCE = String.raw`\{\$SCRImageLink(\[[^\]\n]*\])?=([^}\n]+)\}`;
+const PROJECT_IMAGE_TARGET = /^\$PROJECT:\/\/([^/\\]+)\.([A-Za-z0-9]+)$/i;
+const LINKED_IMAGE_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+};
+
+function findProjectImageEntry(
+  zip: JSZip,
+  uuid: string,
+  ext: string,
+): { entry: JSZip.JSZipObject; ext: string } | null {
+  const dir = `files/data/${uuid.toLowerCase()}/`;
+  const exact = `${dir}content.${ext.toLowerCase()}`;
+  let fallback: { entry: JSZip.JSZipObject; ext: string } | null = null;
+  for (const name of Object.keys(zip.files)) {
+    const entry = zip.files[name]!;
+    if (entry.dir) continue;
+    const lower = name.toLowerCase();
+    if (lower === exact || lower.endsWith('/' + exact)) return { entry, ext: ext.toLowerCase() };
+    if (fallback === null) {
+      const at = lower.startsWith(dir) ? 0 : lower.indexOf('/' + dir) + 1;
+      if (at > 0 || lower.startsWith(dir)) {
+        const rest = lower.slice(at + dir.length);
+        const fileExt = /\.([a-z0-9]+)$/.exec(rest)?.[1];
+        if (fileExt && LINKED_IMAGE_MIME[fileExt]) fallback = { entry, ext: fileExt };
+      }
+    }
+  }
+  return fallback;
+}
+
+const PROJECT_TARGET_PREFIX = /^\$PROJECT:\/\//i;
+
+type LinkedImage =
+  | { kind: 'loaded'; bytes: ArrayBuffer; mimeType: string; ext: string }
+  | { kind: 'external' } // file outside the bundle
+  | { kind: 'skipped' }; // in the bundle, but missing, empty, or an unsupported format
+
+async function loadProjectImage(target: string, zip: JSZip): Promise<LinkedImage> {
+  const m = PROJECT_IMAGE_TARGET.exec(target);
+  if (!m) return PROJECT_TARGET_PREFIX.test(target) ? { kind: 'skipped' } : { kind: 'external' };
+  const requestedExt = m[2]!.toLowerCase();
+  if (!LINKED_IMAGE_MIME[requestedExt]) return { kind: 'skipped' };
+  const found = findProjectImageEntry(zip, m[1]!, requestedExt);
+  if (!found) return { kind: 'skipped' };
+  try {
+    const bytes = await found.entry.async('arraybuffer');
+    if (bytes.byteLength === 0) return { kind: 'skipped' };
+    return { kind: 'loaded', bytes, mimeType: LINKED_IMAGE_MIME[found.ext]!, ext: found.ext };
+  } catch {
+    return { kind: 'skipped' };
+  }
+}
+
+// Unicode noncharacters mark placeholder sites; they never occur in interchanged text.
+const REMOVED = '\uFDD0';
+const BLOCK = '\uFDD1';
+
+// Close up whitespace only where a placeholder was, so hard line breaks, code
+// indentation and blank lines elsewhere in the document survive.
+function closeSeams(text: string): string {
+  return text
+    .replace(/[ \t]*\n*[ \t]*\uFDD1([^\uFDD1]*)\uFDD1[ \t]*\n*/g, (_s: string, ref: string, offset: number) =>
+      `${offset === 0 ? '' : '\n\n'}${ref}\n\n`,
+    )
+    .replace(
+      /(\n*)[ \t]*(?:\uFDD0[ \t]*)+(\n*)/g,
+      (s: string, before: string, after: string, offset: number, whole: string) => {
+        const newlines = Math.min(2, Math.max(before.length, after.length));
+        if (newlines > 0) return '\n'.repeat(newlines);
+        return offset === 0 || offset + s.length === whole.length ? '' : ' ';
+      },
+    );
+}
+
+// A blank-line image block on these lines would split a table row, list item,
+// blockquote or heading, so the reference goes inline instead.
+const STRUCTURAL_LINE = /^[ \t]*(?:\||>|#{1,6}[ \t]|[-*+][ \t]|\d+[.)][ \t])/;
+
+function lineContaining(text: string, index: number): string {
+  const start = text.lastIndexOf('\n', index - 1) + 1;
+  const end = text.indexOf('\n', index);
+  return text.slice(start, end === -1 ? undefined : end);
+}
+
+async function resolveImageLinks(
+  markdown: string,
+  footnotes: string[],
+  ctx: ParseContext,
+): Promise<{
+  markdown: string;
+  footnotes: string[];
+  pendingImages: PendingImage[];
+  externalImageCount: number;
+  skippedImageCount: number;
+}> {
+  const pendingImages: PendingImage[] = [];
+  let externalImageCount = 0;
+  let skippedImageCount = 0;
+
+  const re = new RegExp(SCR_IMAGE_LINK_SOURCE, 'g');
+  let out = '';
+  let cursor = 0;
+  let touched = false;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(markdown)) !== null) {
+    touched = true;
+    out += markdown.slice(cursor, m.index);
+    cursor = m.index + m[0].length;
+    const image = await loadProjectImage(m[2]!.trim(), ctx.zip);
+    if (image.kind === 'loaded') {
+      const n = ++ctx.imageCounter.next;
+      const placeholderId = `pending-${n}`;
+      pendingImages.push({
+        placeholderId,
+        bytes: new Uint8Array(image.bytes),
+        mimeType: image.mimeType,
+        fileName: `scrivener-image-${n}.${image.ext}`,
+        altText: 'Image',
+      });
+      const ref = `![Image](image:${placeholderId})`;
+      out += STRUCTURAL_LINE.test(lineContaining(markdown, m.index)) ? ref : `${BLOCK}${ref}${BLOCK}`;
+    } else {
+      if (image.kind === 'external') externalImageCount++;
+      else skippedImageCount++;
+      out += REMOVED;
+    }
+  }
+  out = touched ? closeSeams(out + markdown.slice(cursor)) : markdown;
+
+  // Images cannot render inside footnote text: strip placeholders, count them.
+  const cleanedFootnotes = footnotes.map((note) => {
+    let removed = 0;
+    const stripped = note.replace(
+      new RegExp(SCR_IMAGE_LINK_SOURCE, 'g'),
+      (_all: string, _size: string | undefined, target: string) => {
+        removed++;
+        if (PROJECT_TARGET_PREFIX.test(target.trim())) skippedImageCount++;
+        else externalImageCount++;
+        return REMOVED;
+      },
+    );
+    return removed === 0 ? note : closeSeams(stripped);
+  });
+
+  return { markdown: out, footnotes: cleanedFootnotes, pendingImages, externalImageCount, skippedImageCount };
 }
 
 function emptyDocument(): ReadDocumentResult {
@@ -761,7 +945,9 @@ async function readDocument(id: string, title: string, ctx: ParseContext): Promi
       imageCounter: ctx.imageCounter,
     };
     const result = parseScrivenerRtf(buffer, rtfContext);
-    const markdown = normalizeImportedText(result.markdown);
+    const normalized = normalizeImportedText(result.markdown);
+    const links = await resolveImageLinks(normalized, result.footnotes, ctx);
+    const markdown = links.markdown;
     if (result.encodingFallback) {
       ctx.warnings.push(
         `Document "${title || 'Untitled'}" uses a text encoding DovePress does not support; some characters may be wrong.`,
@@ -774,10 +960,16 @@ async function readDocument(id: string, title: string, ctx: ParseContext): Promi
       linkCount: result.linkCount,
       tableCount: result.tableCount,
       listCount: result.listCount,
-      skippedImageCount: result.skippedImageCount,
+      skippedImageCount: result.skippedImageCount + links.skippedImageCount,
+      externalImageCount: links.externalImageCount,
     };
 
-    return { markdown, footnotes: result.footnotes, pendingImages: result.pendingImages, counts };
+    return {
+      markdown,
+      footnotes: links.footnotes,
+      pendingImages: [...result.pendingImages, ...links.pendingImages],
+      counts,
+    };
   } catch {
     return fail();
   }
@@ -933,7 +1125,7 @@ async function readCompileMatter(
 
 function aggregateWarnings(counts: ImportCounts): string[] {
   const out: string[] = [];
-  const { footnoteCount: f, annotationCount: a, linkCount: l, tableCount: t, listCount: li, skippedImageCount: s } = counts;
+  const { footnoteCount: f, annotationCount: a, linkCount: l, tableCount: t, listCount: li, skippedImageCount: s, externalImageCount: x } = counts;
   if (f > 0) out.push(f === 1 ? '1 footnote was imported.' : `${f} footnotes were imported.`);
   if (a > 0) out.push(a === 1 ? '1 annotation or comment was dropped.' : `${a} annotations and comments were dropped.`);
   if (l > 0) out.push(l === 1 ? '1 link was imported as plain text.' : `${l} links were imported as plain text.`);
@@ -941,6 +1133,9 @@ function aggregateWarnings(counts: ImportCounts): string[] {
   if (li > 0) out.push(li === 1 ? '1 list was flattened to paragraphs.' : `${li} lists were flattened to paragraphs.`);
   if (s > 0) {
     out.push(s === 1 ? '1 image could not be imported and was skipped.' : `${s} images could not be imported and were skipped.`);
+  }
+  if (x > 0) {
+    out.push(x === 1 ? '1 image referenced outside the project could not be imported.' : `${x} images referenced outside the project could not be imported.`);
   }
   return out;
 }
@@ -1179,6 +1374,9 @@ function collectDraftsA(docs: ScrivenerDocument[], includeExcluded: boolean, mat
 interface WalkState {
   currentPart: BookPart | null;
   openDraft: ChapterDraft | null;
+  // Inside a matter container (e.g. an Appendices folder): chapters created
+  // here stay out of the contents page.
+  matterScope: boolean;
 }
 
 // Option C: keep the binder structure (parts, chapters, scenes).
@@ -1206,7 +1404,7 @@ function walkDraftsC(
       state.currentPart = part;
       state.openDraft = null;
       if (hasText(doc)) {
-        const draft: ChapterDraft = { ...newDraft(doc), partId: part.id };
+        const draft: ChapterDraft = { ...newDraft(doc), partId: part.id, ...(state.matterScope ? { includeInToc: false } : {}) };
         drafts.push(draft);
         state.openDraft = draft;
       }
@@ -1214,25 +1412,53 @@ function walkDraftsC(
       state.currentPart = outerPart;
       state.openDraft = outerDraft;
     } else if (doc.sectionClass === 'chapter') {
-      const draft: ChapterDraft = { ...newDraft(doc), partId: state.currentPart?.id ?? null };
+      const draft: ChapterDraft = {
+        ...newDraft(doc),
+        partId: state.currentPart?.id ?? null,
+        ...(state.matterScope ? { includeInToc: false } : {}),
+      };
       drafts.push(draft);
       state.openDraft = draft;
       walkDraftsC(doc.children, includeExcluded, drafts, parts, state);
     } else if (doc.sectionClass === 'scene') {
       if (state.openDraft) {
         appendToDraft(state.openDraft, doc);
+        walkDraftsC(doc.children, includeExcluded, drafts, parts, state);
       } else {
-        const draft: ChapterDraft = { ...newDraft(doc), partId: state.currentPart?.id ?? null };
+        // Inside a matter container with no chapter open, each top-level
+        // document is its own matter chapter. Its descendants stitch into it;
+        // its next sibling does not.
+        const isolated = state.matterScope;
+        const draft: ChapterDraft = {
+          ...newDraft(doc),
+          partId: state.currentPart?.id ?? null,
+          ...(isolated ? { includeInToc: false } : {}),
+        };
+        drafts.push(draft);
+        state.openDraft = draft;
+        walkDraftsC(doc.children, includeExcluded, drafts, parts, state);
+        if (isolated) state.openDraft = null;
+      }
+    } else {
+      // Matter leaf or container (e.g. an Appendices folder). Its own text is a
+      // matter chapter kept out of the contents page, and scene children stitch
+      // into it like any parent. Descendants keep their classes; chapters under
+      // it stay out of the contents page. Flattening the subtree per-document
+      // would explode a large appendix into a thousand chapters.
+      const hasIncludedChildren = doc.children.some((c) => includeExcluded || c.includeInCompile);
+      state.openDraft = null;
+      if (!hasIncludedChildren || hasText(doc)) {
+        const draft: ChapterDraft = { ...newDraft(doc), partId: state.currentPart?.id ?? null, includeInToc: false };
         drafts.push(draft);
         state.openDraft = draft;
       }
-      walkDraftsC(doc.children, includeExcluded, drafts, parts, state);
-    } else {
-      // Matter inside the Draft: the document and each descendant become their
-      // own chapters (Option B semantics), never one stitched draft.
-      const matterDrafts: ChapterDraft[] = [];
-      collectDraftsB([doc], includeExcluded, true, matterDrafts);
-      for (const draft of matterDrafts) drafts.push({ ...draft, partId: state.currentPart?.id ?? null });
+      if (hasIncludedChildren) {
+        const outerScope = state.matterScope;
+        state.matterScope = true;
+        walkDraftsC(doc.children, includeExcluded, drafts, parts, state);
+        state.matterScope = outerScope;
+      }
+      // Binder order: nothing after this matter may stitch into text before it.
       state.openDraft = null;
     }
   }
@@ -1380,7 +1606,7 @@ export function buildScrivenerProjection(
     if (includeMatter) collectDraftsB(project.matterBack, includeExcluded, true, drafts);
   } else {
     if (includeMatter) drafts.push(...matterDraftsC(project.matterFront, includeExcluded));
-    walkDraftsC(project.draftChildren, includeExcluded, drafts, parts, { currentPart: null, openDraft: null });
+    walkDraftsC(project.draftChildren, includeExcluded, drafts, parts, { currentPart: null, openDraft: null, matterScope: false });
     if (includeMatter) drafts.push(...matterDraftsC(project.matterBack, includeExcluded));
   }
 
@@ -1415,6 +1641,7 @@ function addIncludedCounts(
     sum.tableCount += c.tableCount;
     sum.listCount += c.listCount;
     sum.skippedImageCount += c.skippedImageCount;
+    sum.externalImageCount += c.externalImageCount ?? 0;
     addIncludedCounts(doc.children, includeExcluded, sum);
   }
 }

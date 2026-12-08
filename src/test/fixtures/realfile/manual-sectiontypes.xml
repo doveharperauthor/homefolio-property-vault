@@ -1,0 +1,47 @@
+<SectionTypes>
+        <TypeDefinitions>
+            <Type ID="C7FB0637-6945-425A-A02E-2F688DC73C48">Section</Type>
+            <Type ID="044C885C-9E06-4584-956C-59B08655C136">Part</Type>
+            <Type ID="9A2A9BF1-24A9-4FC1-B186-9A5D360B7514">Appendix</Type>
+            <Type ID="A3EDA0E1-7E9F-495D-A698-CB0B7B5C940D">Chapter + ToC</Type>
+            <Type ID="59B29AD1-F808-44C5-B20B-D69AEEA1B315">Subsection with Chapter Return Link</Type>
+            <Type ID="4C4DCCED-D6D9-49CC-96C6-941E50A854B6">Unnumbered Subsection</Type>
+            <Type ID="391FAFAD-73AD-4BFA-8677-CB7081E08D5D">Unlabeled Section</Type>
+            <Type ID="906D6FD0-1E63-4E3A-A3BF-3A51FE774B5F">Minor Subsection</Type>
+            <Type ID="B764B076-912D-47AD-BC5F-D3CC649300AA">Interface Description</Type>
+            <Type ID="9CAB7844-D404-45B1-BDC0-18D89D51AD82">Menu Item</Type>
+            <Type ID="4939413E-0BE8-4F4B-8F39-51CC643FE855">Submenu Heading</Type>
+            <Type ID="047CB294-D60A-4392-AF56-7067DF9E2A0E">See Also block</Type>
+            <Type ID="8DCEF030-D0BE-4D67-B94C-65A8EBDD9355">Table</Type>
+            <Type ID="6ACEF71B-E2FA-4C7B-A14C-F46B56A4A8F3">Figure</Type>
+            <Type ID="BFE962F8-9B2D-4733-B581-C4318B275B3F">Verbatim</Type>
+            <Type ID="096D9E42-56C7-4FF4-B28B-270536B3E83B">Glossary Entry</Type>
+        </TypeDefinitions>
+        <LevelTypes>
+            <Folders>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>044C885C-9E06-4584-956C-59B08655C136</Type>
+                <Type>A3EDA0E1-7E9F-495D-A698-CB0B7B5C940D</Type>
+                <Type>59B29AD1-F808-44C5-B20B-D69AEEA1B315</Type>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+            </Folders>
+            <Containers>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>A3EDA0E1-7E9F-495D-A698-CB0B7B5C940D</Type>
+                <Type>59B29AD1-F808-44C5-B20B-D69AEEA1B315</Type>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>906D6FD0-1E63-4E3A-A3BF-3A51FE774B5F</Type>
+            </Containers>
+            <Files>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>59B29AD1-F808-44C5-B20B-D69AEEA1B315</Type>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>C7FB0637-6945-425A-A02E-2F688DC73C48</Type>
+                <Type>906D6FD0-1E63-4E3A-A3BF-3A51FE774B5F</Type>
+            </Files>
+        </LevelTypes>
+    </SectionTypes>

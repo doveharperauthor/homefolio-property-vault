@@ -139,6 +139,19 @@ function scanRtf(
   if (scr) {
     // Rewrite Scrivener's custom control words into letters-only words the scanner can read.
     src = src
+      // Windows form: escaped braces are text-level markers, not groups
+      // (\{\\Scrv_fn=...\\end_Scrv_fn\}). Rewrite complete pairs only: a lone
+      // literal opener in prose (a manuscript documenting the markup) must
+      // not capture the text after it. Must run before the rules below, or
+      // they match the second backslash of \\ and leave the marker as text.
+      .replace(
+        /\\\{\\\\Scrv_fn=?((?:(?!\\\{\\\\Scrv_fn)[\s\S])*?)\\\\end_Scrv_fn\\\}/gi,
+        (_m, body: string) => '{\\scrvfn ' + body + '\\scrvfnend }',
+      )
+      .replace(
+        /\\\{\\\\Scrv_annot((?:(?!\\\{\\\\Scrv_annot)[\s\S])*?)\\\\end_Scrv_annot\\\}/gi,
+        (_m, body: string) => '{\\scrvannot ' + body + '\\scrvannotend }',
+      )
       .replace(/\\end_scrv_fn/gi, '\\scrvfnend ')
       .replace(/\\end_scrv_annot/gi, '\\scrvannotend ')
       .replace(/\\scrv_fn=?/gi, '\\scrvfn ')
@@ -234,6 +247,16 @@ function scanRtf(
     else if (cellSep) { cellSep = false; brk = true; }
     else if (!brk && hasText()) { closeAll(); brk = true; }
   };
+  // \par semantics: paragraph break plus list/table run tracking (Scrivener mode).
+  const parBreak = () => {
+    paraBreak();
+    if (scr && footnoteBuf === null) {
+      if (listPara && !prevList) listCount++;
+      prevList = listPara; listPara = false;
+      if (!intblPara) tableRun = false;
+      intblPara = false;
+    }
+  };
   const endPict = () => {
     pict = false;
     const ok = (pictFmt === 'png' || pictFmt === 'jpeg') && pictHex.length >= 2 && pictHex.length % 2 === 0;
@@ -290,6 +313,9 @@ function scanRtf(
       i++;
       if (skip || annotSkip) continue;
       if (pict && n !== '*') continue;
+      // RTF defines \<newline> as \par; Cocoa (Mac Scrivener) ends most
+      // paragraphs this way, emitting \pard only when attributes change.
+      if (scr && (n === '\n' || n === '\r')) { parBreak(); continue; }
       if (n === "'") {
         const v = parseInt(src.slice(i, i + 2), 16); i += 2;
         if (!Number.isNaN(v)) byteRun.push(v & 0xff);
@@ -336,15 +362,8 @@ function scanRtf(
     const v = num === '' || num === '+' || num === '-' ? 1 : parseInt(num, 10);
     if (w === 'b') set(v !== 0, italic);
     else if (w === 'i') set(bold, v !== 0);
-    else if (w === 'par' || w === 'line') {
-      paraBreak();
-      if (scr && w === 'par' && footnoteBuf === null) { // run tracking for lists and tables
-        if (listPara && !prevList) listCount++;
-        prevList = listPara; listPara = false;
-        if (!intblPara) tableRun = false;
-        intblPara = false;
-      }
-    } else if (w === 'tab') put(' ');
+    else if (w === 'par') parBreak();
+    else if (w === 'line') paraBreak(); else if (w === 'tab') put(' ');
     else if (w === 'u') {
       put(String.fromCodePoint(v < 0 ? v + 65536 : v));
       for (let k = scr ? uc : 1; k > 0; k--) { // skip the fallback units (\ucN in Scrivener mode, 1 otherwise)
