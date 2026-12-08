@@ -348,21 +348,12 @@ describe('parseContentBlocks edge cases and round-trip', () => {
     expect(parse('>').map((block) => block.kind)).toEqual(['paragraph']);
   });
 
-  it('returns an unknown python fence as paragraph text', () => {
+  it('returns a python fence as a literal code block', () => {
     const content = ['```python', 'print("hello")', '```'].join('\n');
 
     const blocks = parseContentBlocks(content);
 
-    expect(blocks.length).toBeGreaterThan(0);
-    expect(blocks.every((block) => block.kind === 'paragraph')).toBe(true);
-
-    const text = blocks
-      .filter((block): block is { kind: 'paragraph'; text: string } => block.kind === 'paragraph')
-      .map((block) => block.text)
-      .join('\n');
-
-    expect(text).toContain('```python');
-    expect(text).toContain('print("hello")');
+    expect(blocks).toEqual([{ kind: 'code', text: 'print("hello")' }]);
   });
 
   it('parses paragraph, verse, paragraph and chat in order with the right kinds', () => {

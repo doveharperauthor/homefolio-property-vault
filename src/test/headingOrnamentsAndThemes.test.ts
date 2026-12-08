@@ -267,17 +267,19 @@ describe('heading, ornament, and theme behavior', () => {
     expect(extractSubheadings(FIXTURE_A, 0)).toEqual([{ text: 'Section One', anchor: 'ch1-h1' }]);
   });
 
-  it('10. EPUB chapter XHTML for Fixture A has correct h2/h3 and 7 body paragraphs', async () => {
+  it('10. EPUB chapter XHTML for Fixture A has correct h2/h3, 6 body paragraphs and the js fence as code', async () => {
     const { zip } = await buildAndReadZip([{ id: 'c1', title: 'One', content: FIXTURE_A, order: 0 }]);
     const chapterXhtml = await zip.file('OEBPS/chapter-1.xhtml')!.async('string');
     expect(chapterXhtml).toContain('<h2 class="subhead" id="ch1-h1">');
     expect(chapterXhtml).toContain('<h3 class="subhead-3" id="ch1-h3-1">');
     // Body paragraphs only: total <p minus the chapter-number paragraph
-    // (title 'One' with words-upper gives a 2-line heading).
+    // (title 'One' with words-upper gives a 2-line heading). The ```js fence
+    // renders as <pre class="code"> (Round 28), not a paragraph.
     const hasChapterNumber = chapterXhtml.includes('class="chapter-number"');
     expect(hasChapterNumber).toBe(true);
     const pCount = (chapterXhtml.match(/<p/g) ?? []).length;
-    expect(pCount - (hasChapterNumber ? 1 : 0)).toBe(7);
+    expect(pCount - (hasChapterNumber ? 1 : 0)).toBe(6);
+    expect(chapterXhtml).toContain('<pre class="code">## code\n\n## still code</pre>');
   });
 
   it('11. EPUB CSS applies headingFontSize ratio to h2.subhead and h3.subhead-3 when subheadFontSize is unset', async () => {
