@@ -153,7 +153,11 @@ export function ScrivenerImportModal({ project, onImport, onCancel }: ScrivenerI
 
         <div className="flex-1 min-h-0 overflow-y-auto border-t border-b border-black dark:border-white">
           {isEmpty ? (
-            <p className="p-4 text-[14px]">No chapters with these settings.</p>
+            <p className="p-4 text-[14px]">
+              {projection.skippedEmpty > 0
+                ? 'All chapters with these settings are empty.'
+                : 'No chapters with these settings.'}
+            </p>
           ) : (
             projection.outline.map((entry, index) => {
               const previousPart = index > 0 ? (projection.outline[index - 1]?.partTitle ?? null) : null;

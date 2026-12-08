@@ -117,6 +117,31 @@ export function ChatBlock({ block, theme }: NarrativeElementProps) {
   );
 }
 
+export function CodeBlock({ block, theme }: NarrativeElementProps) {
+  if (block.kind !== 'code') return null;
+
+  return (
+    <pre
+      style={{
+        margin: '1.5em 0',
+        padding: '0.7em 0.9em',
+        border: `1px solid ${theme.textColor}`,
+        color: theme.textColor,
+        background: 'transparent',
+        fontFamily: '"Courier New", Courier, monospace',
+        fontSize: `${theme.bodyFontSize * 0.85}px`,
+        lineHeight: 1.4,
+        whiteSpace: 'pre-wrap',
+        overflowWrap: 'anywhere',
+        textAlign: 'left',
+        textIndent: 0,
+      }}
+    >
+      {block.text}
+    </pre>
+  );
+}
+
 export function BlockquoteBlock({ block, theme }: NarrativeElementProps) {
   if (block.kind !== 'blockquote') return null;
 

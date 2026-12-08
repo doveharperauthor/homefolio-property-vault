@@ -5,7 +5,7 @@ import { chapterHeadingLines, plainTitle } from '../chapterFormat';
 import { parseContentBlocks } from '../narrativeBlocks';
 import { InlineText } from './InlineMarkdown';
 import { ChapterImageFigure } from './ChapterImageFigure';
-import { VerseBlock, LetterBlock, ChatBlock, BlockquoteBlock } from './NarrativeElements';
+import { VerseBlock, LetterBlock, ChatBlock, BlockquoteBlock, CodeBlock } from './NarrativeElements';
 import { FlourishSceneBreak } from './ThemeBlocks';
 import { getFlourishSvg } from '../flourishes';
 import { SubheadBlock } from './ThemeBlocks';
@@ -35,6 +35,7 @@ export function DesignPreview({ theme, chapter, title, author }: { theme: ThemeS
       if (block.kind === 'letter') return <LetterBlock key={i} block={block} theme={theme} />;
       if (block.kind === 'chat') return <ChatBlock key={i} block={block} theme={theme} />;
       if (block.kind === 'blockquote') return <BlockquoteBlock key={i} block={block} theme={theme} />;
+      if (block.kind === 'code') return <CodeBlock key={i} block={block} theme={theme} />;
       if (block.subhead) return <SubheadBlock key={i} level={block.subhead.level} text={block.subhead.text} theme={theme} />;
       const isFirst = first; first = false;
       return <p key={i} className={`${isFirst && theme.dropCaps ? 'drop-cap' : ''} ${isFirst && theme.firstLineSmallCaps ? 'small-caps-first-line' : ''}`} style={{ textIndent: theme.paragraphIndent && !isFirst ? '1.5em' : 0, marginBottom: theme.paragraphIndent ? 0 : '0.75em', ...(theme.justifyText === false ? { textAlign: 'left' } : {}) }}><InlineText text={block.text} /></p>;

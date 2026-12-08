@@ -258,6 +258,17 @@ export function ERR_IMPORT_ZERO_CHAPTERS(wordCount: number): AppError {
   );
 }
 
+export function ERR_IMPORT_NO_CONTENT(): AppError {
+  return new AppError(
+    'ERR_IMPORT_NO_CONTENT',
+    'Nothing to import',
+    'Every chapter in this file is empty, so there is no manuscript text to import.',
+    "Add text to the file's chapters, then import again.",
+    'IMPORT',
+    'recoverable',
+  );
+}
+
 export function ERR_EXPORT_NO_CONTENT(): AppError {
   return new AppError(
     'ERR_EXPORT_NO_CONTENT',

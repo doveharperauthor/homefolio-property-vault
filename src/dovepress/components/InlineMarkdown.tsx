@@ -9,6 +9,7 @@ function renderSpan(span: FormattedSpan, key: number): ReactNode {
   if (span.style === 'italic') inner = <em>{text}</em>;
   else if (span.style === 'bold') inner = <strong>{text}</strong>;
   else if (span.style === 'bolditalic') inner = <strong><em>{text}</em></strong>;
+  else if (span.style === 'code') inner = <code style={{ fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: '0.9em' }}>{text}</code>;
   if (span.url !== undefined) {
     return (
       <a key={key} href={span.url} target="_blank" rel="noopener noreferrer">

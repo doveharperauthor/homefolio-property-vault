@@ -18,8 +18,112 @@ const HEADING_RE =
 // ---------------------------------------------------------------------------
 export const SCENE_BREAK_LINE_RE = /^([*]{1,3}|\* \* \*|#{1,3}|-{3,4}|❧)$/;
 
+// Fence helpers shared with narrativeBlocks.parseContentBlocks. Both take a
+// trimmed line. An opener is a run of 3+ backticks plus an optional info
+// string without backticks; fenceOpenRun returns the run length, or 0. A
+// closer is a bare run of at least `minRun` backticks (default 3).
+const FENCE_OPEN_RE = /^(`{3,})[^`]*$/;
+const FENCE_CLOSE_RE = /^`+$/;
+
+export function fenceOpenRun(trimmed: string): number {
+  const m = FENCE_OPEN_RE.exec(trimmed);
+  return m ? (m[1] ?? '').length : 0;
+}
+
+export function isFenceCloseLine(trimmed: string, minRun = 3): boolean {
+  return FENCE_CLOSE_RE.test(trimmed) && trimmed.length >= minRun;
+}
+
+// Index of the first bare closer (run >= openRun) after openIndex, or -1 when
+// there is none. An opener with an info string (```text, ```verse) met first,
+// or EOF, also gives -1: the fence is unclosed and its opener is plain text.
+// A shorter run inside a longer fence is content.
+export function findFenceClose(lines: readonly string[], openIndex: number, openRun: number): number {
+  for (let k = openIndex + 1; k < lines.length; k++) {
+    const t = (lines[k] ?? '').trim();
+    if (isFenceCloseLine(t, openRun)) return k;
+    const run = fenceOpenRun(t);
+    if (run >= openRun && t.length > run) return -1;
+  }
+  return -1;
+}
+
+// Per-line flags: true for every line of a paired fence (opener, body, closer).
+// Unclosed openers flag nothing, matching detectChapters.
+export function fencedLineFlags(lines: readonly string[]): boolean[] {
+  const flags = lines.map(() => false);
+  let openRun = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const t = (lines[i] ?? '').trim();
+    if (openRun > 0) {
+      flags[i] = true;
+      if (isFenceCloseLine(t, openRun)) openRun = 0;
+    } else {
+      const run = fenceOpenRun(t);
+      if (run > 0 && findFenceClose(lines, i, run) !== -1) {
+        openRun = run;
+        flags[i] = true;
+      }
+    }
+  }
+  return flags;
+}
+
 export function isSceneBreakLine(line: string): boolean {
   return SCENE_BREAK_LINE_RE.test(line.trim());
+}
+
+// ---------------------------------------------------------------------------
+// Empty-chapter skipping
+// ---------------------------------------------------------------------------
+// A chapter is empty when, after scene-break lines are removed, only whitespace
+// is left. An image token or a Footnotes block is made of non-whitespace lines
+// that are not scene breaks, so it counts as content without this code needing
+// to know either format.
+export function isEmptyChapterContent(content: string): boolean {
+  return content.split(/\r?\n/).every((line) => line.trim() === '' || isSceneBreakLine(line));
+}
+
+// A chapter with an epigraph or subtitle still shows text on its page, so it
+// is not empty even when its body is.
+function isEmptyChapter(chapter: Chapter): boolean {
+  return (
+    isEmptyChapterContent(chapter.content) &&
+    !(chapter.epigraph ?? '').trim() &&
+    !(chapter.subtitle ?? '').trim()
+  );
+}
+
+export function emptyChaptersWarning(count: number): string {
+  return count === 1 ? '1 empty chapter was skipped.' : `${count} empty chapters were skipped.`;
+}
+
+export interface DropEmptyChaptersResult {
+  chapters: Chapter[];
+  parts: BookPart[];
+  skipped: number;
+}
+
+// Removes empty chapters, then parts that lost all their chapters to the skip.
+// With nothing to skip the inputs come back untouched (same references).
+export function dropEmptyChapters(chapters: Chapter[], parts: BookPart[]): DropEmptyChaptersResult {
+  const kept = chapters.filter((chapter) => !isEmptyChapter(chapter));
+  const skipped = chapters.length - kept.length;
+  if (skipped === 0) return { chapters, parts, skipped: 0 };
+
+  const partsBefore = new Set(chapters.map((chapter) => chapter.partId));
+  const partsAfter = new Set(kept.map((chapter) => chapter.partId));
+  const keptParts = parts.filter((part) => !partsBefore.has(part.id) || partsAfter.has(part.id));
+  const renumberedParts =
+    keptParts.length === parts.length
+      ? parts
+      : keptParts.map((part, index) => ({ ...part, order: index }));
+
+  return {
+    chapters: kept.map((chapter, index) => ({ ...chapter, order: index })),
+    parts: renumberedParts,
+    skipped,
+  };
 }
 
 // Mirrors detectChapters' own heading test (see MD_HEADING_RE below).
@@ -89,13 +193,34 @@ export function detectChapters(text: string): Chapter[] {
   const lines = text.split('\n');
 
   // Collect segments: each segment = { heading, lines[] }
-  const segments: Array<{ heading: string; lines: string[] }> = [];
-  let current: { heading: string; lines: string[] } | null = null;
+  // firstFence = index in lines[] of the first real code fence opener, or -1.
+  type Segment = { heading: string; lines: string[]; firstFence: number };
+  const segments: Segment[] = [];
+  let current: Segment | null = null;
 
-  for (const line of lines) {
+  // A fence opens only if findFenceClose pairs it with a closer. An unclosed
+  // opener is ordinary text, so it cannot suppress heading detection.
+  let openRun = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
     const t = line.trim();
+    // Lines of a fence (opener, body, closer) are never headings.
+    let fenceLine = openRun > 0;
+    let fenceStart = false;
+    if (openRun > 0) {
+      if (isFenceCloseLine(t, openRun)) openRun = 0;
+    } else {
+      const run = fenceOpenRun(t);
+      if (run > 0 && findFenceClose(lines, i, run) !== -1) {
+        openRun = run;
+        fenceLine = true;
+        fenceStart = true;
+      }
+    }
     // Scene breaks are never headings; "Dedication:" labels are not either.
     const isHeading =
+      !fenceLine &&
       !isSceneBreakLine(t) &&
       ((HEADING_RE.test(t) && !t.endsWith(':')) || MD_HEADING_RE.test(t));
     if (isHeading) {
@@ -103,12 +228,13 @@ export function detectChapters(text: string): Chapter[] {
       if (current !== null) {
         segments.push(current);
       }
-      current = { heading: stripHeadingMarkers(t), lines: [] };
+      current = { heading: stripHeadingMarkers(t), lines: [], firstFence: -1 };
     } else {
       if (current === null) {
         // Text before first heading
-        current = { heading: '', lines: [] };
+        current = { heading: '', lines: [], firstFence: -1 };
       }
+      if (fenceStart && current.firstFence < 0) current.firstFence = current.lines.length;
       current.lines.push(line);
     }
   }
@@ -154,8 +280,13 @@ export function detectChapters(text: string): Chapter[] {
       if (contentStr) pendingPreHeading = contentStr;
       continue;
     }
-    const { epigraph, subtitle, rest } = extractFrontMatter(seg.lines);
-    const body = (pendingPreHeading ? pendingPreHeading + '\n\n' : '') + rest.join('\n').trim();
+    // Front matter is read only from the lines before the first code fence, so
+    // fenced text can never be lifted as epigraph or subtitle.
+    const head = seg.firstFence < 0 ? seg.lines : seg.lines.slice(0, seg.firstFence);
+    const tail = seg.firstFence < 0 ? [] : seg.lines.slice(seg.firstFence);
+    const { epigraph, subtitle, rest } = extractFrontMatter(head);
+    const body =
+      (pendingPreHeading ? pendingPreHeading + '\n\n' : '') + [...rest, ...tail].join('\n').trim();
     pendingPreHeading = '';
     const chapter: Chapter = {
       id: makeId(),

@@ -11,6 +11,7 @@ import { logger } from './logger'
 import { SettingsDrawer } from './components/SettingsDrawer'
 import { TitlePopover } from './components/TitlePopover'
 import { HistoryPopover } from './components/HistoryPopover'
+import gearUrl from './assets/settings-gear.png'
 
 let handlersInstalled = false
 
@@ -239,9 +240,30 @@ export function AppContent(): React.ReactElement {
                 aria-controls="settings-drawer"
                 onClick={() => { void hapticTap(); setSettingsOpen((v) => !v); }}
                 data-testid="settings-gear-button"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-none border border-black bg-white px-2 py-2 text-[18px] font-bold text-black hover:opacity-60 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-none border border-black bg-white px-2 py-2 font-bold text-black hover:opacity-60 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
               >
-                ⚙
+                <span
+                  aria-hidden="true"
+                  data-testid="settings-gear-icon"
+                  style={{
+                    display: 'block',
+                    flexShrink: 0,
+                    // 27px matches the old 18px glyph's line box (18 x 1.5),
+                    // so the button keeps its exact previous height.
+                    width: 27,
+                    height: 27,
+                    backgroundColor: 'currentColor',
+                    WebkitMaskImage: `url("${gearUrl}")`,
+                    maskImage: `url("${gearUrl}")`,
+                    WebkitMaskSize: 'contain',
+                    maskSize: 'contain',
+                    WebkitMaskRepeat: 'no-repeat',
+                    maskRepeat: 'no-repeat',
+                    WebkitMaskPosition: 'center',
+                    maskPosition: 'center',
+                    maskMode: 'alpha',
+                  }}
+                />
               </button>
             </div>
           </div>{/* end header-content */}
