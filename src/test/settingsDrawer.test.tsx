@@ -206,3 +206,32 @@ describe('SettingsDrawer', () => {
     })
   })
 })
+
+describe('settings gear icon (Round 28)', () => {
+  // jsdom's CSSStyleDeclaration may not serialise mask properties into the
+  // style attribute, so read the property and the attribute.
+  function maskSource(el: HTMLElement): string {
+    const s = el.style as unknown as Record<string, string | undefined>
+    return [s['maskImage'], s['webkitMaskImage'], el.getAttribute('style')].join('|')
+  }
+
+  it("renders David's PNG as a currentColor mask with no emoji", async () => {
+    renderApp()
+    const button = await screen.findByTestId('settings-gear-button')
+    const icon = screen.getByTestId('settings-gear-icon')
+
+    expect(button.contains(icon)).toBe(true)
+    expect(icon.getAttribute('aria-hidden')).toBe('true')
+    expect(maskSource(icon)).toContain('settings-gear')
+    expect(icon.style.backgroundColor.toLowerCase()).toBe('currentcolor')
+    expect(button.textContent).not.toContain('⚙')
+    expect(button.textContent).toBe('')
+  })
+
+  it('keeps the accessible name and 44px hit target classes', async () => {
+    renderApp()
+    const button = await screen.findByRole('button', { name: 'Settings' })
+    expect(button.className).toContain('min-h-[44px]')
+    expect(button.className).toContain('min-w-[44px]')
+  })
+})
