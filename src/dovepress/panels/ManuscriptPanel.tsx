@@ -19,6 +19,15 @@ import { splitChapter } from '../chapterOps';
 import { contentToRawOffset, getChapterRawMap, rawToContentOffset } from '../splitOffset';
 import { splitPreview, type SplitMode } from '../splitMode';
 import { SplitTitleDialog } from '../SplitTitleDialog';
+import { mergeDerivedChapterMetadata } from '../chapterMerge';
+import {
+  buildScrivenerProjection,
+  commitScrivenerProjection,
+  type ScrivenerProject,
+  type ScrivenerProjection,
+} from '../parsers/scrivenerParser';
+import { ScrivenerImportModal } from '../components/ScrivenerImportModal';
+import type { BookPart } from '../types';
 
 type ChapterList = ReturnType<typeof detectChapters>;
 
@@ -27,6 +36,13 @@ interface PendingImport {
   format: string;
   warnings: string[];
   chapters: ChapterList;
+  parts: BookPart[];
+}
+
+// Scrivener and Kindle Create files are binary containers, so there is no text
+// encoding to choose and re-decoding does not apply.
+function isBinaryImportFormat(format: string | null | undefined): boolean {
+  return format === 'Scrivener' || format === 'Kindle Create' || format === 'KindleCreate';
 }
 
 interface ImportSummary {
@@ -121,12 +137,17 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
   const lastBufferRef = useRef<ArrayBuffer | null>(null);
   const lastFormatRef = useRef<string>('TXT');
   const lastWarningsRef = useRef<string[]>([]);
-  const snapshotRef = useRef<{ rawText: string; chapters: ChapterList } | null>(null);
+  const snapshotRef = useRef<{ rawText: string; chapters: ChapterList; parts: BookPart[] } | null>(null);
+  // Latest state chapters, read when typing, inserting or undoing an insert
+  // re-derives chapters from text and must carry their metadata over.
+  const chaptersRef = useRef(state.chapters);
+  chaptersRef.current = state.chapters;
 
   const [loading, setLoading] = useState<string | null>(null);
   const [importError, setImportErrorState] = useState<AppError | null>(null);
   const [importFormat, setImportFormat] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingImport | null>(null);
+  const [scrivenerProject, setScrivenerProject] = useState<ScrivenerProject | null>(null);
 
   // D2: opening-quote (epigraph) line for the chapter the cursor sits in.
   const [epigraphEditId, setEpigraphEditId] = useState<string | null>(null);
@@ -502,7 +523,10 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         insertSnapshotRef.current = { preText: live, postText: result.text, label };
         setUndoStripLabel(label);
         dispatch({ type: 'SET_RAW_TEXT', payload: result.text });
-        dispatch({ type: 'SET_CHAPTERS', payload: detectChapters(result.text) });
+        dispatch({
+          type: 'SET_CHAPTERS',
+          payload: mergeDerivedChapterMetadata(detectChapters(result.text), chaptersRef.current),
+        });
       }
     },
     [dispatch]
@@ -517,7 +541,10 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       return;
     }
     dispatch({ type: 'SET_RAW_TEXT', payload: snap.preText });
-    dispatch({ type: 'SET_CHAPTERS', payload: detectChapters(snap.preText) });
+    dispatch({
+      type: 'SET_CHAPTERS',
+      payload: mergeDerivedChapterMetadata(detectChapters(snap.preText), chaptersRef.current),
+    });
     insertSnapshotRef.current = null;
   }, [dispatch]);
 
@@ -759,7 +786,9 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         return;
       }
       dispatch({ type: 'SET_RAW_TEXT', payload: text });
-      const chapters = detectChapters(text);
+      // detectChapters only knows what is encoded in the text, so partId, heading
+      // image and includeInToc are carried over from the chapters already in state.
+      const chapters = mergeDerivedChapterMetadata(detectChapters(text), chaptersRef.current);
       dispatch({ type: 'SET_CHAPTERS', payload: chapters });
     },
     [dispatch, rawText, showMarkerMsg, splitMode, cursorPos],
@@ -823,12 +852,24 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
 
   const applyImport = useCallback(
     (next: PendingImport) => {
-      const previous = { rawText, chapters: state.chapters };
+      // Read the live text, not the render-time closure: a Scrivener commit
+      // awaits image uploads, and the user can type during that await.
+      const previous = { rawText: liveRawTextRef.current, chapters: state.chapters, parts: state.parts ?? [] };
       snapshotRef.current = previous;
       setCanUndo(previous.rawText.trim().length > 0);
 
-      dispatch({ type: 'SET_RAW_TEXT', payload: next.markdown });
-      dispatch({ type: 'SET_CHAPTERS', payload: next.chapters });
+      const label =
+        next.format === 'Scrivener'
+          ? 'Imported Scrivener project'
+          : next.format === 'Kindle Create'
+            ? 'Imported Kindle Create file'
+            : `Imported ${next.format} file`;
+
+      // One action, so the whole import is a single history entry.
+      dispatch({
+        type: 'IMPORT_MANUSCRIPT',
+        payload: { rawText: next.markdown, chapters: next.chapters, parts: next.parts, label },
+      });
 
       setImportFormat(next.format);
       setSummary({
@@ -840,19 +881,48 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       setPending(null);
       setImportError(null);
     },
-    [dispatch, rawText, state.chapters]
+    [dispatch, state.chapters, state.parts]
   );
 
   const finishImport = useCallback(
     (next: PendingImport) => {
-      if (rawText.trim()) {
+      if (liveRawTextRef.current.trim()) {
         setPending(next);
       } else {
         applyImport(next);
       }
     },
-    [rawText, applyImport]
+    [applyImport]
   );
+
+  const handleScrivenerImport = useCallback(
+    async (projection: ScrivenerProjection) => {
+      const project = scrivenerProject;
+      setScrivenerProject(null);
+      if (!project) return;
+      try {
+        setLoading('Importing Scrivener project...');
+        await tick();
+        const committed = await commitScrivenerProjection(projection);
+        finishImport({
+          markdown: committed.markdown,
+          format: 'Scrivener',
+          warnings: [...project.warnings, ...committed.warnings],
+          chapters: committed.chapters,
+          parts: committed.parts,
+        });
+      } catch (err) {
+        setImportError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(null);
+      }
+    },
+    [scrivenerProject, finishImport]
+  );
+
+  const handleScrivenerCancel = useCallback(() => {
+    setScrivenerProject(null);
+  }, []);
 
   const handleFileUpload = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -861,6 +931,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
 
       setImportError(null);
       setPending(null);
+      setScrivenerProject(null);
 
       try {
         setLoading('Reading file data...');
@@ -870,6 +941,39 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         const parsed = await parseManuscriptFile(file, { autoCleanTypography });
         lastFormatRef.current = parsed.format;
         lastWarningsRef.current = parsed.warnings;
+
+        if (parsed.scrivener) {
+          if (parsed.scrivener.needsModal) {
+            setScrivenerProject(parsed.scrivener);
+            return;
+          }
+          setLoading('Building chapters from the Scrivener binder...');
+          await tick();
+          const projection = buildScrivenerProjection(parsed.scrivener, 'B', {
+            includeExcluded: false,
+            includeMatter: true,
+          });
+          const committed = await commitScrivenerProjection(projection);
+          finishImport({
+            markdown: committed.markdown,
+            format: 'Scrivener',
+            warnings: [...parsed.warnings, ...committed.warnings],
+            chapters: committed.chapters,
+            parts: committed.parts,
+          });
+          return;
+        }
+
+        if (parsed.chapters) {
+          finishImport({
+            markdown: parsed.markdown,
+            format: parsed.format === 'KindleCreate' ? 'Kindle Create' : parsed.format,
+            warnings: parsed.warnings,
+            chapters: parsed.chapters,
+            parts: parsed.parts ?? [],
+          });
+          return;
+        }
 
         setLoading('Decoding styles and structure...');
         await tick();
@@ -891,6 +995,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
           format: parsed.format,
           warnings,
           chapters,
+          parts: [],
         });
       } catch (err) {
         setImportError(err instanceof Error ? err.message : String(err));
@@ -916,8 +1021,15 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
     const snapshot = snapshotRef.current;
     if (!snapshot) return;
 
-    dispatch({ type: 'SET_RAW_TEXT', payload: snapshot.rawText });
-    dispatch({ type: 'SET_CHAPTERS', payload: snapshot.chapters });
+    dispatch({
+      type: 'IMPORT_MANUSCRIPT',
+      payload: {
+        rawText: snapshot.rawText,
+        chapters: snapshot.chapters,
+        parts: snapshot.parts,
+        label: 'Undid import',
+      },
+    });
 
     snapshotRef.current = null;
     setCanUndo(false);
@@ -929,6 +1041,12 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
   }, [dispatch, resetInput]);
 
   const handleRedecode = useCallback(async () => {
+    if (isBinaryImportFormat(lastFormatRef.current)) {
+      setImportError(
+        'Encoding re-decode is not available for this file format. Upload the file again if you need to re-import.'
+      );
+      return;
+    }
     const buffer = lastBufferRef.current;
     if (!buffer) {
       setImportError('No file data kept for re-decoding. Please upload the file again.');
@@ -966,6 +1084,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         format: lastFormatRef.current,
         warnings,
         chapters,
+        parts: [],
       });
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
@@ -1059,7 +1178,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".docx,.doc,.rtf,.md,.markdown,.html,.htm,.txt,text/plain,text/markdown,text/rtf,application/rtf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          accept=".docx,.doc,.rtf,.md,.markdown,.html,.htm,.txt,.zip,.scriv.zip,.kpf,.kcb,.scrivx,text/plain,text/markdown,text/rtf,application/rtf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip"
           onChange={handleFileUpload}
           className="hidden"
           id="manuscript-file-upload"
@@ -1108,6 +1227,13 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
           <ErrorAlert error={importError} />
         )}
 
+        {scrivenerProject && (
+          <ScrivenerImportModal
+            project={scrivenerProject}
+            onImport={handleScrivenerImport}
+            onCancel={handleScrivenerCancel}
+          />
+        )}
         {pending && (
           <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-3">
             <p className="text-[15px] font-bold text-black dark:text-white">Replace current manuscript?</p>
@@ -1142,33 +1268,37 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
               </p>
             ))}
 
-            <label
-              htmlFor="manuscript-encoding"
-              className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]"
-            >
-              Text looks wrong? Choose encoding
-            </label>
-            <div className="flex gap-2">
-              <select
-                id="manuscript-encoding"
-                value={encoding}
-                onChange={(e) => setEncoding(e.target.value)}
-                className="flex-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
-              >
-                {ENCODINGS.map((enc) => (
-                  <option key={enc} value={enc}>
-                    {ENCODING_LABELS[enc] ?? enc}
-                  </option>
-                ))}
-              </select>
-              <button
-                onClick={handleRedecode}
-                disabled={!!loading}
-                className="min-h-[44px] border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
-              >
-                Re-decode
-              </button>
-            </div>
+            {!isBinaryImportFormat(summary.format) && (
+              <>
+                <label
+                  htmlFor="manuscript-encoding"
+                  className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]"
+                >
+                  Text looks wrong? Choose encoding
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    id="manuscript-encoding"
+                    value={encoding}
+                    onChange={(e) => setEncoding(e.target.value)}
+                    className="flex-1 border border-black dark:border-white rounded-none bg-white dark:bg-black text-black dark:text-white text-[16px] px-2 py-2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white"
+                  >
+                    {ENCODINGS.map((enc) => (
+                      <option key={enc} value={enc}>
+                        {ENCODING_LABELS[enc] ?? enc}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={handleRedecode}
+                    disabled={!!loading}
+                    className="min-h-[44px] border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 disabled:opacity-50 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
+                  >
+                    Re-decode
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1191,7 +1321,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         )}
 
         <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-          Formats: .docx, .doc, .rtf, .md, .html, .txt
+          Formats: .docx, .doc, .rtf, .md, .html, .txt, Scrivener (.scriv.zip), Kindle Create (.kpf)
         </p>
 
         <button
@@ -1479,7 +1609,26 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
 
       {showFindReplace && (
         <FindReplaceModal
-          onClose={() => setShowFindReplace(false)}
+          onClose={() => {
+            // Fix C (Round 25): blur the manuscript textarea the instant
+            // Find & Replace closes. "Go to match" focuses this textarea to
+            // show/scroll to the selection, which opens the iOS keyboard. If
+            // focus survives past modal-close and the user then switches
+            // tabs, this panel unmounts a still-focused, keyboard-owning
+            // textarea — iOS never fires a clean keyboard-dismiss event, so
+            // the visual viewport offset sticks and the fixed safe-area
+            // bleed strip / sticky header render at the wrong vertical
+            // position. Blurring here, before any unmount can happen, lets
+            // iOS dismiss the keyboard and recompute the viewport cleanly.
+            textareaRef.current?.blur();
+            // The Find input unmounts with the modal. If it holds the
+            // keyboard, blur it first so it is never removed while focused.
+            const active = document.activeElement;
+            if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+              active.blur();
+            }
+            setShowFindReplace(false);
+          }}
           onJumpToMatch={(chapterId, start, end) => {
             const map = getChapterRawMap(rawText, state.chapters, chapterId);
             if (!map) return;

@@ -16,6 +16,7 @@ import {
 import { activeSeries } from '../frontMatter';
 import { exportProjectBackup } from '../backup';
 import { runPreflightInspection, type PreflightReport } from '../preflight';
+import { formatPreflightErrorBannerText } from '../preflightBannerText';
 import type { ThemeSettings } from '../types';
 import { ERR_BACKUP_CORRUPT, toAppError, type AppError } from '../errors';
 import { saveImageRecord } from '../imageStorage';
@@ -386,7 +387,8 @@ export default function OutputPanel() {
         </div>
       </section>
 
-      <section className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4">
+      {/* Fix G (Round 25): preflight text/buttons are display-only — suppress the iOS Copy/Look Up callout here. The manuscript textarea keeps select-text. */}
+      <section className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-4 select-none [-webkit-touch-callout:none]">
         <h2 className="text-[16px] font-bold text-black dark:text-white">Preflight Inspection</h2>
         {preflight === null ? (
           <div className="flex flex-col gap-2">
@@ -416,13 +418,11 @@ export default function OutputPanel() {
               </p>
             ) : (
               <p className="rounded-none bg-red-700 px-2 py-1 font-bold text-white">
-                ✕ Preflight Errors (
                 {(() => {
                   const ec = preflight.issues.filter((issue) => issue.severity === 'error').length;
                   const wc = preflight.issues.filter((issue) => issue.severity === 'warning').length;
-                  return `${ec} ${ec === 1 ? 'error' : 'errors'}, ${wc} ${wc === 1 ? 'warning' : 'warnings'}) — Print Rejection Likely`;
+                  return formatPreflightErrorBannerText(ec, wc);
                 })()}
---- END ---
               </p>
             )}
             <div className="flex flex-wrap gap-2">
@@ -451,7 +451,11 @@ export default function OutputPanel() {
                   <li key={issue.id} className="flex flex-col gap-1 border border-black dark:border-white p-2">
                     <p className="font-bold">{issue.title}</p>
                     <p>{issue.description}</p>
-                    <p>{issue.recommendation}</p>
+                    <ol className="list-decimal space-y-1 pl-5">
+                      {issue.steps.map((step, index) => (
+                        <li key={index}>{step}</li>
+                      ))}
+                    </ol>
                   </li>
                 ))}
               </ul>
