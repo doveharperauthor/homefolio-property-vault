@@ -4,6 +4,7 @@ const word = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}
 const styleOf = (n: number): TextStyle => (n >= 3 ? 'bolditalic' : n === 2 ? 'bold' : 'italic');
 
 const mix = (a: TextStyle, b: TextStyle): TextStyle => {
+  if (a === 'code' || b === 'code') return 'code';
   const bold = a.includes('bold') || b.includes('bold');
   const ital = a.includes('italic') || b.includes('italic');
   return bold ? (ital ? 'bolditalic' : 'bold') : ital ? 'italic' : 'normal';
@@ -16,12 +17,33 @@ function push(out: FormattedSpan[], s: FormattedSpan): void {
   else out.push(s);
 }
 
+// index of a closing backtick run of exactly `n` backticks at or after `from`, or -1
+function findCodeClose(text: string, from: number, n: number): number {
+  let j = from;
+  while (j < text.length) {
+    if (text[j] !== '`') { j++; continue; }
+    let m = 1;
+    while (text[j + m] === '`') m++;
+    if (m === n) return j;
+    j += m;
+  }
+  return -1;
+}
+
 // longest-first search for a closing run of `c` with valid (non-space-edged) content
 function findClose(text: string, from: number, c: string, run: number): { len: number; at: number } | null {
   for (let len = Math.min(run, 3); len >= 1; len--) {
     let j = from;
     while (j < text.length) {
       if (text[j] === '\\') { j += 2; continue; }
+      if (text[j] === '`') {
+        // a code span hides its content from emphasis matching
+        let n = 1;
+        while (text[j + n] === '`') n++;
+        const k = findCodeClose(text, j + n, n);
+        j = k === -1 ? j + n : k + n;
+        continue;
+      }
       if (text[j] !== c) { j++; continue; }
       let n = 1;
       while (text[j + n] === c) n++;
@@ -41,7 +63,7 @@ function scan(text: string, base: TextStyle, out: FormattedSpan[]): void {
   while (i < text.length) {
     const c = text[i]!;
     // escaped markers are literal
-    if (c === '\\' && (text[i + 1] === '*' || text[i + 1] === '_' || text[i + 1] === '#')) { buf += text[i + 1]!; i += 2; continue; }
+    if (c === '\\' && (text[i + 1] === '*' || text[i + 1] === '_' || text[i + 1] === '#' || text[i + 1] === '`')) { buf += text[i + 1]!; i += 2; continue; }
     // bare URLs
     if (c === 'h' && !word(text[i - 1]) && /^https?:\/\//.test(text.slice(i))) {
       let j = i;
@@ -55,6 +77,21 @@ function scan(text: string, base: TextStyle, out: FormattedSpan[]): void {
         i = end;
         continue;
       }
+    }
+    // backtick run: code span with literal content; the closer must be a run of the same length
+    if (c === '`') {
+      let run = 1;
+      while (text[i + run] === '`') run++;
+      const close = findCodeClose(text, i + run, run);
+      if (close !== -1) {
+        flush();
+        push(out, { text: text.slice(i + run, close), style: mix(base, 'code') });
+        i = close + run;
+        continue;
+      }
+      buf += text.slice(i, i + run); // unmatched: literal
+      i += run;
+      continue;
     }
     if (c === '*' || c === '_') {
       let run = 1;
@@ -92,6 +129,7 @@ export function markdownToHtmlInline(text: string): string {
   return parseInlineFormatting(text)
     .map((s) => {
       const body = escHtml(s.text);
+      if (s.style === 'code') return `<code>${body}</code>`;
       const core = s.url !== undefined ? `<a href="${escHtml(s.url)}">${body}</a>` : body;
       const b = s.style.includes('bold');
       const i = s.style.includes('italic');

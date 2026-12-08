@@ -1,6 +1,6 @@
 import type { InlineImageToken } from './types';
 import { parseInlineImageToken, parseSubheadLine } from './markdownInline';
-import { isSceneBreakLine } from './chapterDetector';
+import { fenceOpenRun, findFenceClose, isSceneBreakLine } from './chapterDetector';
 
 export type NarrativeBlock =
   | { kind: 'paragraph'; text: string; subhead?: { level: 2 | 3; text: string } | undefined }
@@ -9,7 +9,8 @@ export type NarrativeBlock =
   | { kind: 'verse'; lines: string[]; stanzas: string[][] }
   | { kind: 'letter'; text: string; paragraphs: string[] }
   | { kind: 'chat'; messages: Array<{ sender: 'left' | 'right' | 'neutral'; text: string }> }
-  | { kind: 'blockquote'; text: string; attribution?: string };
+  | { kind: 'blockquote'; text: string; attribution?: string }
+  | { kind: 'code'; text: string };
 
 type ChatMessage = { sender: 'left' | 'right' | 'neutral'; text: string };
 type NarrativeFence = 'verse' | 'letter' | 'chat';
@@ -149,6 +150,21 @@ function classifySegment(segment: string): NarrativeBlock {
   return { kind: 'paragraph', text: segment };
 }
 
+// Display-level unescape for code fence bodies. Removes the backslash from a
+// line-start `\#` (our heading-line escape, optionally indented) and from
+// Scrivener's placeholder escape `\<$`. Other `\<` (e.g. regex `\<word\>`),
+// mid-line `\#`, and `\\<$` are genuine code and left alone, which also keeps
+// this idempotent. Stored content is never rewritten. Accepted trade-off: a
+// genuine code line starting with `\#` (e.g. LaTeX) also loses its backslash;
+// that is the price of repairing books imported before the import-side fix.
+function unescapeCodeFenceText(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => line.replace(/^(\s*)\\#/, '$1#'))
+    .join('\n')
+    .replace(/\\<\$/g, (m: string, offset: number, s: string) => (s[offset - 1] === '\\' ? m : '<$'));
+}
+
 function buildFencedBlock(fence: NarrativeFence, body: string): NarrativeBlock {
   switch (fence) {
     case 'verse': {
@@ -229,6 +245,21 @@ export function parseContentBlocks(content: string): NarrativeBlock[] {
       blocks.push(buildFencedBlock(fence, body));
       index = closingIndex + 1;
       continue;
+    }
+
+    // A plain ``` fence (optional language tag) with a closer is a code block:
+    // the body is literal and never reaches the markdown classifiers. Without
+    // a closer the opener falls through as ordinary paragraph text, so an
+    // unclosed fence cannot swallow the chapter.
+    const openRun = fenceOpenRun(trimmedLine);
+    if (openRun > 0) {
+      const codeClose = findFenceClose(lines, index, openRun);
+      if (codeClose !== -1) {
+        flushBuffer();
+        blocks.push({ kind: 'code', text: unescapeCodeFenceText(lines.slice(index + 1, codeClose).join('\n')) });
+        index = codeClose + 1;
+        continue;
+      }
     }
 
     if (trimmedLine === '') {

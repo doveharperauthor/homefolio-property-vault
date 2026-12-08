@@ -40,6 +40,10 @@ export function estimateBlockLines(block: NarrativeBlock, metrics: LineMetrics):
     }
     case 'blockquote':
       return wrappedLines(block.text, charsPerLine) + (paragraphIndent ? 0 : 1);
+    case 'code':
+      return (
+        block.text.split('\n').reduce((sum, line) => sum + wrappedLines(line, charsPerLine), 0) + 1
+      );
     case 'verse':
       return (
         block.lines.reduce((sum, line) => sum + wrappedLines(line, charsPerLine), 0) + 1

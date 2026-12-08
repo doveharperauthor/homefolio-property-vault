@@ -3,12 +3,13 @@ import { insertAtCursor, chapterIndexAtCursor, chapterSpanAtCursor } from '../na
 import { InsertNarrativeModal } from '../components/InsertNarrativeModal';
 import { UndoStrip } from './ChaptersPanel';
 import { useAppState, useAppDispatch } from '../store';
-import { detectChapters, detectChaptersWithFallback, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
+import { useHistory } from '../historyStore';
+import { detectChapters, detectChaptersWithFallback, dropEmptyChapters, emptyChaptersWarning, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
 import { splitEpigraph, joinEpigraph } from '../narrativeInsert';
 import { findUnclosedFences, unclosedFenceWarning } from '../narrativeInsert';
 import { parseContentBlocks } from '../narrativeBlocks';
-import { ERR_IMPORT_ZERO_CHAPTERS, toAppError, type AppError } from '../errors';
+import { ERR_IMPORT_NO_CONTENT, ERR_IMPORT_ZERO_CHAPTERS, toAppError, type AppError } from '../errors';
 import { ErrorAlert } from '../components/ErrorDialog';
 import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../sample';
 import { toast } from 'sonner';
@@ -27,16 +28,72 @@ import {
   type ScrivenerProjection,
 } from '../parsers/scrivenerParser';
 import { ScrivenerImportModal } from '../components/ScrivenerImportModal';
+import { ReplaceManuscriptModal } from '../components/ReplaceManuscriptModal';
+import {
+  ImportDetailsModal,
+  type ImportDetailsSummary,
+  type ImportDetailsValues,
+} from '../components/ImportDetailsModal';
+import { countImportDetails } from '../components/importCounts';
+import { deleteImageRecord } from '../imageStorage';
 import type { BookPart } from '../types';
 
 type ChapterList = ReturnType<typeof detectChapters>;
 
+const DETAIL_KEYS: (keyof ImportDetailsValues)[] = [
+  'title',
+  'author',
+  'penName',
+  'dedication',
+  'copyrightText',
+  'aboutAuthor',
+];
+
+// Looser than the import-side pattern on purpose: a false "still used" only
+// keeps a record, a false "unused" deletes live data.
+const IMAGE_REF = /image:([A-Za-z0-9_-]+)/g;
+
+function addImageIds(text: unknown, into: Set<string>): void {
+  if (typeof text !== 'string' || !text.includes('image:')) return;
+  for (const m of text.matchAll(IMAGE_REF)) if (m[1]) into.add(m[1]);
+}
+
+// Scans every string value of a plain object (frontMatter, cover).
+function addValueImageIds(obj: unknown, into: Set<string>): void {
+  if (obj && typeof obj === 'object') for (const v of Object.values(obj)) addImageIds(v, into);
+}
+
+// Collects image ids from a state-like object: rawText, every string field of
+// every chapter, frontMatter and cover values, and (one level deep) every book.
+function addStateImageIds(source: unknown, into: Set<string>, nested = false): void {
+  if (!source || typeof source !== 'object') return;
+  const s = source as {
+    rawText?: unknown;
+    chapters?: unknown;
+    books?: unknown;
+    frontMatter?: unknown;
+    cover?: unknown;
+  };
+  addImageIds(s.rawText, into);
+  addValueImageIds(s.frontMatter, into);
+  addValueImageIds(s.cover, into);
+  if (Array.isArray(s.chapters)) {
+    for (const ch of s.chapters) {
+      if (ch && typeof ch === 'object') for (const v of Object.values(ch)) addImageIds(v, into);
+    }
+  }
+  if (!nested && Array.isArray(s.books)) for (const b of s.books) addStateImageIds(b, into, true);
+}
+
 interface PendingImport {
   markdown: string;
   format: string;
+  fileName: string;
   warnings: string[];
   chapters: ChapterList;
   parts: BookPart[];
+  /** True when this import re-reads the file already imported (encoding re-decode). */
+  isRerun?: boolean;
 }
 
 // Scrivener and Kindle Create files are binary containers, so there is no text
@@ -133,15 +190,26 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
 }) => {
   const state = useAppState();
   const dispatch = useAppDispatch();
+  const history = useHistory();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lastBufferRef = useRef<ArrayBuffer | null>(null);
   const lastFormatRef = useRef<string>('TXT');
+  const lastFileNameRef = useRef<string>('');
   const lastWarningsRef = useRef<string[]>([]);
-  const snapshotRef = useRef<{ rawText: string; chapters: ChapterList; parts: BookPart[] } | null>(null);
+  const snapshotRef = useRef<{
+    rawText: string;
+    chapters: ChapterList;
+    parts: BookPart[];
+    frontMatter: typeof state.frontMatter;
+    bookTitle: string | undefined;
+  } | null>(null);
   // Latest state chapters, read when typing, inserting or undoing an insert
   // re-derives chapters from text and must carry their metadata over.
   const chaptersRef = useRef(state.chapters);
   chaptersRef.current = state.chapters;
+  // Latest state and history for async paths (Cancel, Undo, Scrivener commit).
+  const latestRef = useRef({ state, history });
+  latestRef.current = { state, history };
 
   const [loading, setLoading] = useState<string | null>(null);
   const [importError, setImportErrorState] = useState<AppError | null>(null);
@@ -785,6 +853,9 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         showMarkerMsg("Marker lines can't be deleted — edit the lines inside the block instead.");
         return;
       }
+      // Unchanged text (an iOS composition or autocorrect event that
+      // restores the same value) has nothing to record or re-derive.
+      if (text === liveRawTextRef.current) return;
       dispatch({ type: 'SET_RAW_TEXT', payload: text });
       // detectChapters only knows what is encoded in the text, so partId, heading
       // image and includeInToc are carried over from the chapters already in state.
@@ -827,6 +898,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
     letter: 'LETTER',
     chat: 'TEXT MESSAGES',
     blockquote: 'QUOTATION',
+    code: 'CODE',
     'scene-break': 'SCENE BREAK',
   };
   const listedBlocks = parseContentBlocks(chapterContentAtCursor(rawText, cursorPos))
@@ -850,13 +922,48 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
     });
   const unclosedFences = findUnclosedFences(rawText);
 
+  // One details popover per committed replace-import. Set only in applyImport.
+  const [detailsPrompt, setDetailsPrompt] = useState<ImportDetailsSummary | null>(null);
+
+  // Deletes images stored for an import that will not be applied, except any
+  // id the app still references: current text, every book, the undo snapshot,
+  // and every history entry (a re-imported .md can carry tokens for live images).
+  const discardImportImages = useCallback((markdown: string) => {
+    const candidates = new Set<string>();
+    for (const m of markdown.matchAll(/\(image:([A-Za-z0-9_-]+)/g)) if (m[1]) candidates.add(m[1]);
+    if (candidates.size === 0) return;
+
+    const { state: latest, history: hist } = latestRef.current;
+    const protectedIds = new Set<string>();
+    addImageIds(liveRawTextRef.current, protectedIds);
+    addStateImageIds(latest, protectedIds);
+    addStateImageIds(snapshotRef.current, protectedIds);
+    for (const entry of [...hist.past, ...hist.future]) {
+      addStateImageIds(entry.state, protectedIds);
+    }
+    for (const id of candidates) {
+      if (!protectedIds.has(id)) void deleteImageRecord(id).catch(() => undefined);
+    }
+  }, []);
+
   const applyImport = useCallback(
     (next: PendingImport) => {
       // Read the live text, not the render-time closure: a Scrivener commit
       // awaits image uploads, and the user can type during that await.
-      const previous = { rawText: liveRawTextRef.current, chapters: state.chapters, parts: state.parts ?? [] };
-      snapshotRef.current = previous;
-      setCanUndo(previous.rawText.trim().length > 0);
+      const latest = latestRef.current.state;
+      const previous = {
+        rawText: liveRawTextRef.current,
+        chapters: latest.chapters,
+        parts: latest.parts ?? [],
+        frontMatter: latest.frontMatter,
+        bookTitle: latest.books.find((b) => b.id === latest.activeBookId)?.title,
+      };
+      const replacedExisting = previous.rawText.trim().length > 0;
+      // A re-decode must not overwrite the snapshot of the pre-import book.
+      if (!next.isRerun) {
+        snapshotRef.current = previous;
+        setCanUndo(replacedExisting);
+      }
 
       const label =
         next.format === 'Scrivener'
@@ -880,19 +987,79 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       });
       setPending(null);
       setImportError(null);
+      if (replacedExisting && !next.isRerun) {
+        setDetailsPrompt({
+          fileName: next.fileName || 'unnamed file',
+          ...countImportDetails(next.chapters, next.parts, next.warnings),
+        });
+      }
     },
     [dispatch, state.chapters, state.parts]
   );
 
+  const handleSaveImportDetails = useCallback(
+    (values: ImportDetailsValues) => {
+      const trimmed = {} as ImportDetailsValues;
+      for (const key of DETAIL_KEYS) trimmed[key] = values[key].trim();
+      if (trimmed.title === '') return;
+      const current = state.frontMatter;
+      const changed: Partial<ImportDetailsValues> = {};
+      // Compare against the trimmed old value so untouched fields that
+      // happen to carry stray whitespace are not rewritten.
+      for (const key of DETAIL_KEYS) {
+        if (trimmed[key] !== (current[key] ?? '').trim()) changed[key] = trimmed[key];
+      }
+      // Nothing edited: close without touching state.
+      if (Object.keys(changed).length > 0) {
+        dispatch({ type: 'SET_FRONT_MATTER', payload: changed });
+        const book = state.books.find((b) => b.id === state.activeBookId);
+        if (changed.title !== undefined && book) {
+          dispatch({ type: 'UPDATE_BOOK', payload: { id: book.id, title: changed.title } });
+        }
+      }
+      setDetailsPrompt(null);
+    },
+    [dispatch, state.frontMatter, state.books, state.activeBookId]
+  );
+
+  const closeImportDetails = useCallback(() => setDetailsPrompt(null), []);
+
   const finishImport = useCallback(
-    (next: PendingImport) => {
+    (incoming: PendingImport) => {
+      // Filter before anything is dispatched, stored or shown on the takeover.
+      // Scrivener chapters arrive already filtered, so for them this finds nothing to skip.
+      const { chapters, parts, skipped } = dropEmptyChapters(incoming.chapters, incoming.parts);
+      if (chapters.length === 0) {
+        discardImportImages(incoming.markdown);
+        setImportError(ERR_IMPORT_NO_CONTENT());
+        return;
+      }
+      let next = incoming;
+      if (skipped > 0) {
+        // Re-serialize so the skipped headings cannot come back on re-derivation.
+        // One combined skip warning: the Scrivener projection may already have
+        // skipped some (and warned); commit-time image stripping can empty more.
+        let priorSkipped = 0;
+        const warnings = incoming.warnings.filter((w) => {
+          const m = /^(\d+) empty chapters? (?:was|were) skipped\.$/.exec(w);
+          if (m) priorSkipped += Number(m[1]);
+          return !m;
+        });
+        next = {
+          ...incoming,
+          markdown: serializeChaptersToMarkdown(chapters),
+          chapters,
+          parts,
+          warnings: [...warnings, emptyChaptersWarning(priorSkipped + skipped)],
+        };
+      }
       if (liveRawTextRef.current.trim()) {
         setPending(next);
       } else {
         applyImport(next);
       }
     },
-    [applyImport]
+    [applyImport, discardImportImages]
   );
 
   const handleScrivenerImport = useCallback(
@@ -907,6 +1074,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         finishImport({
           markdown: committed.markdown,
           format: 'Scrivener',
+          fileName: project.fileName,
           warnings: [...project.warnings, ...committed.warnings],
           chapters: committed.chapters,
           parts: committed.parts,
@@ -937,6 +1105,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         setLoading('Reading file data...');
         await tick();
         lastBufferRef.current = await file.arrayBuffer();
+        lastFileNameRef.current = file.name;
 
         const parsed = await parseManuscriptFile(file, { autoCleanTypography });
         lastFormatRef.current = parsed.format;
@@ -957,6 +1126,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
           finishImport({
             markdown: committed.markdown,
             format: 'Scrivener',
+            fileName: parsed.scrivener.fileName,
             warnings: [...parsed.warnings, ...committed.warnings],
             chapters: committed.chapters,
             parts: committed.parts,
@@ -968,6 +1138,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
           finishImport({
             markdown: parsed.markdown,
             format: parsed.format === 'KindleCreate' ? 'Kindle Create' : parsed.format,
+            fileName: file.name,
             warnings: parsed.warnings,
             chapters: parsed.chapters,
             parts: parsed.parts ?? [],
@@ -993,6 +1164,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         finishImport({
           markdown: parsed.markdown,
           format: parsed.format,
+          fileName: file.name,
           warnings,
           chapters,
           parts: [],
@@ -1008,18 +1180,30 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
   );
 
   const handleReplace = useCallback(() => {
-    if (pending) applyImport(pending);
+    if (pending) {
+      try {
+        applyImport(pending);
+      } catch (err) {
+        // Never leave the takeover armed after a failed commit.
+        setPending(null);
+        setImportError(err);
+      }
+    }
     resetInput();
   }, [pending, applyImport, resetInput]);
 
   const handleKeepCurrent = useCallback(() => {
+    // Cancel purity: delete images stored for this import, but never ones the
+    // app still references (see discardImportImages).
+    if (pending) discardImportImages(pending.markdown);
     setPending(null);
     resetInput();
-  }, [resetInput]);
+  }, [pending, resetInput, discardImportImages]);
 
   const handleUndo = useCallback(() => {
     const snapshot = snapshotRef.current;
     if (!snapshot) return;
+    const current = latestRef.current.state;
 
     dispatch({
       type: 'IMPORT_MANUSCRIPT',
@@ -1030,6 +1214,20 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
         label: 'Undid import',
       },
     });
+
+    // "Save details" after the import edited the book details; restore the old book's.
+    const before = snapshot.frontMatter as unknown as Record<string, unknown>;
+    const now = current.frontMatter as unknown as Record<string, unknown>;
+    if (Object.keys({ ...before, ...now }).some((k) => before[k] !== now[k])) {
+      const payload: Record<string, unknown> = { ...before };
+      // Keys the old book never had must be cleared, since the reducer merges.
+      for (const k of DETAIL_KEYS) if (before[k] === undefined && now[k] !== undefined) payload[k] = '';
+      dispatch({ type: 'SET_FRONT_MATTER', payload: payload as unknown as typeof snapshot.frontMatter });
+    }
+    const book = current.books.find((b) => b.id === current.activeBookId);
+    if (book && snapshot.bookTitle !== undefined && book.title !== snapshot.bookTitle) {
+      dispatch({ type: 'UPDATE_BOOK', payload: { id: book.id, title: snapshot.bookTitle } });
+    }
 
     snapshotRef.current = null;
     setCanUndo(false);
@@ -1082,9 +1280,11 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       finishImport({
         markdown,
         format: lastFormatRef.current,
+        fileName: lastFileNameRef.current,
         warnings,
         chapters,
         parts: [],
+        isRerun: true,
       });
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
@@ -1235,23 +1435,26 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
           />
         )}
         {pending && (
-          <div className="flex flex-col gap-2 border border-black dark:border-white bg-white dark:bg-black p-3">
-            <p className="text-[15px] font-bold text-black dark:text-white">Replace current manuscript?</p>
-            <div className="flex gap-2">
-              <button
-                onClick={handleReplace}
-                className="min-h-[44px] flex-1 border border-black dark:border-white bg-black dark:bg-white text-white dark:text-black text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
-              >
-                Replace
-              </button>
-              <button
-                onClick={handleKeepCurrent}
-                className="min-h-[44px] flex-1 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[15px] font-bold px-4 py-2 text-center hover:opacity-60 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-black dark:focus:outline-white active:opacity-60"
-              >
-                Keep current
-              </button>
-            </div>
-          </div>
+          <ReplaceManuscriptModal
+            fileName={pending.fileName}
+            onReplace={handleReplace}
+            onCancel={handleKeepCurrent}
+          />
+        )}
+        {detailsPrompt && (
+          <ImportDetailsModal
+            summary={detailsPrompt}
+            initial={{
+              title: state.frontMatter.title ?? '',
+              author: state.frontMatter.author ?? '',
+              penName: state.frontMatter.penName ?? '',
+              dedication: state.frontMatter.dedication ?? '',
+              copyrightText: state.frontMatter.copyrightText ?? '',
+              aboutAuthor: state.frontMatter.aboutAuthor ?? '',
+            }}
+            onSave={handleSaveImportDetails}
+            onKeep={closeImportDetails}
+          />
         )}
 
         {summary && (

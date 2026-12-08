@@ -1,7 +1,7 @@
 // Pure helpers that build narrative snippets (poem, letter, text messages, quote, scene break)
 // in the fence formats parsed by narrativeBlocks.ts, plus cursor insertion and fence checks.
 
-import { isChapterHeadingLine } from './chapterDetector';
+import { fencedLineFlags, isChapterHeadingLine } from './chapterDetector';
 
 export type FenceKind = 'verse' | 'letter' | 'chat';
 
@@ -111,11 +111,13 @@ export function splitEpigraph(value: string): { quote: string; attribution: stri
 // Text is split on '\n' only, so a trailing '\r' stays part of the offsets.
 function headingLineStarts(text: string): number[] {
   const starts: number[] = [];
+  const lines = text.split('\n');
+  const fenced = fencedLineFlags(lines);
   let offset = 0;
-  for (const line of text.split('\n')) {
-    if (isChapterHeadingLine(line)) starts.push(offset);
+  lines.forEach((line, i) => {
+    if (!fenced[i] && isChapterHeadingLine(line)) starts.push(offset);
     offset += line.length + 1;
-  }
+  });
   return starts;
 }
 
