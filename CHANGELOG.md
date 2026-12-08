@@ -2,6 +2,16 @@
 
 Release notes for every DovePress build, in App Store style. Newest first.
 
+## Round 27 — Real-File Scrivener Fixes — 2026-12-08
+
+Build: run #40 (GitHub Actions), commit `f5860757`. Tested against two real Scrivener 3 projects: Literature & Latte's user manual project (Windows) and the Scrivomatic sample (Mac).
+
+Fixed:
+- Scrivener section types are read properly now — parts, chapters, and appendices land where Scrivener put them instead of being guessed from folder depth
+- Footnotes from Windows Scrivener projects collect at the end of their chapter (194 in the manual test) instead of sitting loose in the text
+- Paragraphs from Mac Scrivener projects no longer run together
+- Pictures stored inside a Scrivener project import in place; pictures the project only references from outside are skipped with a warning that says how many
+
 ## Round 26 — Scrivener + Kindle Create Import — 2026-12-08
 
 Build: run #39 (GitHub Actions), commit `56e02c6d`. Includes Round 25, which was never merged to main on its own.
