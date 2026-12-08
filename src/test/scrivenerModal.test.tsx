@@ -1,7 +1,7 @@
 // fake-indexeddb FIRST so the real image store works in the Cancel test.
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AppProvider, useAppState } from '../dovepress/store';
 import ManuscriptPanel from '../dovepress/panels/ManuscriptPanel';
 import { DEFAULT_THEMES } from '../dovepress/themes';
@@ -474,13 +474,17 @@ describe('Scrivener import modal', () => {
     expect(getState(probe).parts?.[0]?.title).toBe('Part One');
   });
 
-  it('discards the import when Keep current is chosen', async () => {
+  it('discards the import when Cancel is chosen on the takeover', async () => {
     const { probe } = await openModal(await nestedFixture(), RAW);
 
     fireEvent.click(screen.getByRole('button', { name: 'Import with this structure' }));
     await screen.findByText('Replace current manuscript?');
 
-    fireEvent.click(screen.getByRole('button', { name: /keep current/i }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Replace current manuscript?' })).getByRole('button', {
+        name: 'Cancel',
+      }),
+    );
 
     await waitFor(() => expect(screen.queryByText('Replace current manuscript?')).toBeNull());
     expect(getState(probe).rawText).toBe(RAW);

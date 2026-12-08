@@ -254,10 +254,11 @@ describe('Scrivener possibly-incomplete project warning (F5)', () => {
   it('warns when a Text item has notes but no content file', async () => {
     const parsed = await parseFixture({ 'notes.rtf': rtf('Remember the letter.') });
     expect(completenessLines(parsed)).toEqual([
-      '1 document had notes but no readable text file, so they imported empty. The project copy may be incomplete; zip the whole .scriv folder and import again.',
+      '1 document had notes but no readable text file, so their text is missing. The project copy may be incomplete; zip the whole .scriv folder and import again.',
     ]);
+    // Round 28: the empty chapter is skipped, not imported blank.
     const lost = buildScrivenerProjection(parsed, 'B', PROJECTION_OPTS).chapters.find((c) => c.title === 'Lost Scene');
-    expect(lost?.content.trim()).toBe('');
+    expect(lost).toBeUndefined();
   });
 
   it('does not warn when the Text item has content and notes', async () => {

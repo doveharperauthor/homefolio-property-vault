@@ -96,7 +96,7 @@ describe('Scrivener 2 import: .rtfd packages', () => {
     expect(projection.chapters[0]!.content).toContain('Mac chapter text.');
   });
 
-  it('warns and imports an empty chapter when the .rtfd has no TXT.rtf', async () => {
+  it('warns and skips the empty chapter when the .rtfd has no TXT.rtf', async () => {
     const zip = await scrivener2Zip({
       'Files/Docs/7.rtfd/attachment.png': new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
       'Files/Docs/8.rtf': rtf('Readable text.'),
@@ -105,9 +105,10 @@ describe('Scrivener 2 import: .rtfd packages', () => {
 
     expect(project.warnings.some((w) => /Mac Chapter/.test(w) && /could not be read/.test(w))).toBe(true);
     const projection = buildScrivenerProjection(project, 'B', PROJECTION_OPTS);
-    expect(projection.chapters.map((c) => c.title)).toEqual(['Mac Chapter', 'Readable Chapter']);
-    expect(projection.chapters[0]!.content.trim()).toBe('');
-    expect(projection.chapters[1]!.content).toContain('Readable text.');
+    // Round 28: the unreadable document's empty chapter is skipped, not imported blank.
+    expect(projection.chapters.map((c) => c.title)).toEqual(['Readable Chapter']);
+    expect(projection.chapters[0]!.content).toContain('Readable text.');
+    expect(projection.warnings).toContain('1 empty chapter was skipped.');
   });
 });
 import type { AppError } from '../dovepress/errors';
