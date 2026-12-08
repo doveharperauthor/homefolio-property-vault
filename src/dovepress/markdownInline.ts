@@ -41,7 +41,7 @@ function scan(text: string, base: TextStyle, out: FormattedSpan[]): void {
   while (i < text.length) {
     const c = text[i]!;
     // escaped markers are literal
-    if (c === '\\' && (text[i + 1] === '*' || text[i + 1] === '_')) { buf += text[i + 1]!; i += 2; continue; }
+    if (c === '\\' && (text[i + 1] === '*' || text[i + 1] === '_' || text[i + 1] === '#')) { buf += text[i + 1]!; i += 2; continue; }
     // bare URLs
     if (c === 'h' && !word(text[i - 1]) && /^https?:\/\//.test(text.slice(i))) {
       let j = i;

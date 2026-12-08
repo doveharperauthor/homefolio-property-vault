@@ -10,6 +10,7 @@ import { extractInlineImageTokens, appendImageTokenToChapter, parseInlineImageTo
 import { getImageUrl } from '../imageStorage';
 import { logger } from '../logger';
 import PolishConfirmModal from '../components/PolishConfirmModal';
+import { ConfirmPopover } from '../components/ConfirmPopover';
 import InsertImageModal from '../components/InsertImageModal';
 import { InsertNarrativeModal } from '../components/InsertNarrativeModal';
 import { replaceChapterImageToken, removeChapterImageToken } from '../imageEdit';
@@ -118,6 +119,10 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
   const split = splitAttribution(attribution);
   const [author, setAuthor] = useState(split.author);
   const [source, setSource] = useState(split.source);
+  // Fix G (Round 25): must sit with the other hooks above the `if (!chapter)
+  // return null` early return — a useState below it breaks hook order when
+  // the chapter is deleted from outside the sheet.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const lastAttributionRef = useRef(attribution);
   if (lastAttributionRef.current !== attribution) {
     lastAttributionRef.current = attribution;
@@ -212,10 +217,13 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
   };
 
   const handleDeleteClick = () => {
-    if (window.confirm(`Delete chapter "${chapter.title}"? This cannot be undone.`)) {
-      flushPendingEpigraph();
-      onDelete(chapterId);
-    }
+    setConfirmingDelete(true);
+  };
+
+  const confirmDelete = () => {
+    setConfirmingDelete(false);
+    flushPendingEpigraph();
+    onDelete(chapterId);
   };
 
   const quoteText = quote.trim();
@@ -223,6 +231,15 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
 
   return (
     <>
+      {confirmingDelete && (
+        <ConfirmPopover
+          title="Delete chapter"
+          message={`Delete chapter "${chapter.title}"? You can undo this.`}
+          confirmLabel="Delete"
+          onCancel={() => setConfirmingDelete(false)}
+          onConfirm={confirmDelete}
+        />
+      )}
       <div
         role="presentation"
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(0,0,0,0.4)]"
