@@ -134,19 +134,19 @@ describe('tabs + shell redesign (Steps 3-4)', () => {
     expect(screen.getByText('Preflight Inspection')).toBeTruthy();
   });
 
-  it('undo/redo buttons live on Write only, with the empty-stack labels', async () => {
+  it('undo/redo buttons live on every tab, with the empty-stack labels', async () => {
     seed('chapters');
     renderWorkspace();
     await workspaceReady();
-    expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Redo/ })).toBeNull();
-    fireEvent.click(tab('Write'));
-    const undo = screen.getByRole('button', { name: /^Undo/ });
-    const redo = screen.getByRole('button', { name: /^Redo/ });
-    expect(undo.getAttribute('aria-label')).toBe('Undo — Nothing to undo yet');
-    expect(redo.getAttribute('aria-label')).toBe('Redo — Nothing to redo yet');
-    expect(undo.textContent).toContain('Nothing to undo yet');
-    expect(undo.hasAttribute('disabled')).toBe(true);
+    for (const name of ['Write', 'Chapters', 'Design', 'Read', 'Export']) {
+      fireEvent.click(tab(name));
+      const undo = screen.getByRole('button', { name: /^Undo/ });
+      const redo = screen.getByRole('button', { name: /^Redo/ });
+      expect(undo.getAttribute('aria-label')).toBe('Undo — Nothing to undo yet');
+      expect(redo.getAttribute('aria-label')).toBe('Redo — Nothing to redo yet');
+      expect(undo.textContent).toContain('Nothing to undo yet');
+      expect(undo.hasAttribute('disabled')).toBe(true);
+    }
   });
 
   it('book title renders in full, never truncated', async () => {

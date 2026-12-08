@@ -103,7 +103,7 @@ describe('error catalog', () => {
       code: 'ERR_IMPORT_INVALID_FORMAT',
       title: 'Unsupported file format',
       message: 'Expected DOCX file format, but detected Non-Zip Binary.',
-      remediation: 'Convert the file to .docx, .rtf, .md, or .txt and try again.',
+      remediation: 'Convert the file to .docx, .doc, .rtf, .md, .html, or .txt — or upload a Scrivener project zip (.scriv.zip) or a Kindle Create file (.kpf or .kcb) — and try again.',
       subsystem: 'IMPORT',
       severity: 'recoverable',
     },
