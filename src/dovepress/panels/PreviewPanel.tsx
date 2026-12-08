@@ -10,7 +10,7 @@ import type { ReadingItem } from '../frontMatter';
 import { plainTitle } from '../chapterFormat';
 import { InlineText } from '../components/InlineMarkdown';
 import { parseContentBlocks } from '../narrativeBlocks';
-import { VerseBlock, LetterBlock, ChatBlock, BlockquoteBlock } from '../components/NarrativeElements';
+import { VerseBlock, LetterBlock, ChatBlock, BlockquoteBlock, CodeBlock } from '../components/NarrativeElements';
 import { SubheadBlock, FlourishSceneBreak } from '../components/ThemeBlocks';
 import { getFlourishSvg } from '../flourishes';
 import { resolveHeadingImage } from '../themes';
@@ -144,6 +144,11 @@ function renderParagraphs(content: string, theme: ThemeSettings, chapterId?: str
 
     if (block.kind === 'blockquote') {
       nodes.push(<BlockquoteBlock key={`quote-${i}`} block={block} theme={theme} />);
+      continue;
+    }
+
+    if (block.kind === 'code') {
+      nodes.push(<CodeBlock key={`code-${i}`} block={block} theme={theme} />);
       continue;
     }
 

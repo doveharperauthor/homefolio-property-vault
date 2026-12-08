@@ -109,7 +109,7 @@ export function parseRtfText(buffer: ArrayBuffer): string {
 }
 
 export function parseScrivenerRtf(buffer: ArrayBuffer, ctx: ScrivenerRtfContext): ScrivenerRtfResult {
-  const r = scanRtf(buffer, 'scrivener', ctx.comments);
+  const r = scanRtf(buffer, 'scrivener', ctx.comments, (index, kind) => ctx.resolveStyle(index, kind));
   const images = renumberImages(r.text, r.pendingImages, ctx.imageCounter ?? { next: 0 });
   return {
     markdown: postProcess(images.text, ctx),
@@ -126,12 +126,20 @@ export function parseScrivenerRtf(buffer: ArrayBuffer, ctx: ScrivenerRtfContext)
   };
 }
 
+type StyleResolver = (index: number, kind: 'para' | 'char') => ScrivenerStyleKind;
+
+/** True for a numbered Ps opener whose style resolves to 'code'. Closers and bare markers never do. */
+function isCodeOpener(closer: string, num: string | undefined, resolve: StyleResolver): boolean {
+  return closer === '' && num !== undefined && resolve(Number(num), 'para') === 'code';
+}
+
 // Shared scanner. 'plain' keeps the original behavior; 'scrivener' adds footnotes,
 // annotations, images, tables, lists and \ucN handling.
 function scanRtf(
   buffer: ArrayBuffer,
   mode: 'plain' | 'scrivener',
   comments?: Map<string, ScrivenerCommentEntry>,
+  resolveStyle?: StyleResolver,
 ): ScanResult {
   const scr = mode === 'scrivener';
   let src = new TextDecoder('windows-1252').decode(new Uint8Array(buffer));
@@ -209,6 +217,8 @@ function scanRtf(
   let fnOrder: string[] = [];
   let pict = false, pictDepth = 0, pictFmt = '', pictHex = '';
   let tableRun = false, intblPara = false, listPara = false, prevList = false;
+  let codePara = false, sawCode = false; // inside a code-style paragraph run (Scrivener mode)
+  const psRe = /<(!?)\$Scr_Ps(?:::(\d+))?>/y;
   const footnotes: string[] = [];
   const pendingImages: PendingImage[] = [];
   const stack: [boolean, boolean, number][] = []; // bold, italic, \ucN
@@ -278,7 +288,68 @@ function scanRtf(
     brk = true; cellSep = false;
     pictHex = '';
   };
+  // Ps marker positions, found once. Closers have a '!' before '$Scr_Ps'.
+  const psMarkers: { index: number; closer: boolean; style: number | null }[] = [];
+  for (const m of src.matchAll(/<(!?)\$Scr_Ps(?:::(\d+))?>/g)) {
+    psMarkers.push({
+      index: m.index ?? 0,
+      closer: m[1] === '!',
+      style: m[2] === undefined ? null : Number(m[2]),
+    });
+  }
+  // First real \par control word in [from, to): a \par preceded by an even
+  // number of backslashes is literal text (\\par), not a control word.
+  const parBetween = (from: number, to: number): boolean => {
+    const re = /\\par(?![a-zA-Z])/g;
+    re.lastIndex = from;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(src)) !== null && m.index < to) {
+      let backslashes = 0;
+      for (let k = m.index - 1; k >= 0 && src.charAt(k) === '\\'; k--) backslashes++;
+      if (backslashes % 2 === 0) return true;
+    }
+    return false;
+  };
+  // At a \par inside a code run: the first Ps marker at or after `from` decides.
+  // A closer continues the run at any distance. A code opener continues it only
+  // when no real \par lies between here and that marker. A non-code opener or
+  // no marker ends the run.
+  const codeRunContinues = (from: number): boolean => {
+    let lo = 0;
+    let hi = psMarkers.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((psMarkers[mid]?.index ?? Infinity) < from) lo = mid + 1;
+      else hi = mid;
+    }
+    const marker = psMarkers[lo];
+    if (!marker) return false;
+    if (marker.closer) return true;
+    if (marker.style === null || !resolveStyle || resolveStyle(marker.style, 'para') !== 'code') return false;
+    return !parBetween(from, marker.index);
+  };
+  // A Ps marker arrives as literal text. It starts or ends a code run; the text is still emitted.
+  const markPs = (next: boolean, text: string) => {
+    if (next && !codePara) {
+      if (!brk && !cellSep) closeAll();
+      order.length = 0;
+      codePara = sawCode = true;
+    } else if (!next && codePara) {
+      let e = out.length;
+      while (e > 0 && out.charCodeAt(e - 1) === 10) e--;
+      out = out.slice(0, e);
+      // Rebuild the emphasis order from the tracked state so following prose
+      // reopens live bold/italic instead of losing it.
+      order.length = 0;
+      if (bold) order.push('b');
+      if (italic) order.push('i');
+      codePara = false; brk = true; cellSep = false;
+    }
+    put(text);
+  };
   const set = (nb: boolean, ni: boolean) => {
+    // Code paragraphs track the state but never write or reorder markers.
+    if (codePara && footnoteBuf === null) { bold = nb; italic = ni; return; }
     for (const [k, on] of [['b', nb], ['i', ni]] as [string, boolean][]) {
       if ((k === 'b' ? bold : italic) === on) continue;
       if (k === 'b') bold = on; else italic = on;
@@ -301,6 +372,15 @@ function scanRtf(
       if (st) uc = st[2]; // \ucN is group-scoped
       i++; continue;
     }
+    if (c === '<' && resolveStyle && footnoteBuf === null && !skip && !annotSkip && !pict) {
+      psRe.lastIndex = i;
+      const m = psRe.exec(src);
+      if (m) {
+        i += m[0].length;
+        markPs(isCodeOpener(m[1] ?? '', m[2], resolveStyle), m[0]);
+        continue;
+      }
+    }
     if (c !== '\\') {
       i++;
       if (pict) { if (!skip && /[0-9a-fA-F]/.test(c)) pictHex += c; continue; } // image hex is data, not text
@@ -315,7 +395,7 @@ function scanRtf(
       if (pict && n !== '*') continue;
       // RTF defines \<newline> as \par; Cocoa (Mac Scrivener) ends most
       // paragraphs this way, emitting \pard only when attributes change.
-      if (scr && (n === '\n' || n === '\r')) { parBreak(); continue; }
+      if (scr && (n === '\n' || n === '\r')) { if (codePara && footnoteBuf === null) put('\n'); else parBreak(); continue; }
       if (n === "'") {
         const v = parseInt(src.slice(i, i + 2), 16); i += 2;
         if (!Number.isNaN(v)) byteRun.push(v & 0xff);
@@ -362,8 +442,23 @@ function scanRtf(
     const v = num === '' || num === '+' || num === '-' ? 1 : parseInt(num, 10);
     if (w === 'b') set(v !== 0, italic);
     else if (w === 'i') set(bold, v !== 0);
-    else if (w === 'par') parBreak();
-    else if (w === 'line') paraBreak(); else if (w === 'tab') put(' ');
+    else if (w === 'par') {
+      if (codePara && footnoteBuf === null && codeRunContinues(i)) {
+        // A paragraph break inside a continuing code run is one line break,
+        // not a blank line. List/table tracking still resets like parBreak.
+        put('\n');
+        if (listPara && !prevList) listCount++;
+        prevList = listPara; listPara = false;
+        if (!intblPara) tableRun = false;
+        intblPara = false;
+      } else {
+        if (codePara && footnoteBuf === null) {
+          markPs(false, '<!$Scr_Ps>'); // synthetic closer: postProcess ends the run here
+          brk = true;
+        }
+        parBreak();
+      }
+    } else if (w === 'line') { if (codePara && footnoteBuf === null) put('\n'); else paraBreak(); } else if (w === 'tab') put(codePara && footnoteBuf === null ? '\t' : ' ');
     else if (w === 'u') {
       put(String.fromCodePoint(v < 0 ? v + 65536 : v));
       for (let k = scr ? uc : 1; k > 0; k--) { // skip the fallback units (\ucN in Scrivener mode, 1 otherwise)
@@ -425,7 +520,8 @@ function scanRtf(
   if (footnoteBuf !== null) finishFootnote();
   flushBytes();
   if (!brk) closeAll();
-  return { text: out.replace(/\n{3,}/g, '\n\n').trim(), footnotes, pendingImages, annotationCount, linkCount, tableCount, listCount, skippedImageCount, encodingFallback };
+  // Code runs keep their blank lines; postProcess collapses the prose.
+  return { text: (sawCode ? out : out.replace(/\n{3,}/g, '\n\n')).trim(), footnotes, pendingImages, annotationCount, linkCount, tableCount, listCount, skippedImageCount, encodingFallback };
 }
 
 /**
@@ -472,7 +568,7 @@ function fillPlaceholders(text: string, ctx: PlaceholderCtx): string {
 }
 
 function wrapKind(s: string, kind: ScrivenerStyleKind): string {
-  const mark = kind === 'emphasis' ? '*' : kind === 'strong' ? '**' : '';
+  const mark = kind === 'emphasis' ? '*' : kind === 'strong' ? '**' : kind === 'code' ? '`' : '';
   if (!mark) return s;
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
   if (!m || !m[2] || m[2].includes(mark)) return s;
@@ -495,7 +591,65 @@ function stripTrailingStars(body: string, count: number): string | null {
   return (body.slice(0, body.length - run.length) + kept).trimEnd();
 }
 
+const PS_MARK = /<(!?)\$Scr_Ps(?:::(\d+))?>/g;
+
+/** Lines of one code run: markers removed, text literal, outer blank lines dropped. */
+function codeLines(run: string): string[] {
+  const lines = run
+    .replace(/\n\n(?=<\$Scr_Ps::\d+>)/g, '\n') // \par between code paragraphs joins them
+    .replace(/<!?\$Scr_(?:Ps|Cs|H)(?:::\d+)?>/g, '')
+    .split('\n');
+  while (lines.length && !(lines[0] ?? '').trim()) lines.shift();
+  while (lines.length && !(lines[lines.length - 1] ?? '').trim()) lines.pop();
+  return lines;
+}
+
+function fence(lines: string[]): string {
+  let longest = 0;
+  for (const l of lines) for (const m of l.matchAll(/`+/g)) longest = Math.max(longest, m[0].length);
+  const ticks = '`'.repeat(Math.max(3, longest + 1));
+  // The info string marks this opener, so a deleted closer can never pair
+  // this fence with a later one (see findFenceClose).
+  return `${ticks}text\n${lines.join('\n')}\n${ticks}`;
+}
+
 function postProcess(text: string, ctx: PlaceholderCtx): string {
+  const resolve: StyleResolver = (index, kind) => ctx.resolveStyle(index, kind);
+  // Split into prose and code runs at Ps markers (same lifecycle as the scanner's codePara).
+  const runs: { code: boolean; text: string }[] = [];
+  let code = false, from = 0;
+  for (const m of text.matchAll(PS_MARK)) {
+    const next = isCodeOpener(m[1] ?? '', m[2], resolve);
+    if (next === code) continue;
+    const at = m.index ?? 0;
+    const head = text.slice(from, at);
+    // Reopened emphasis markers can precede a code opener; drop them.
+    runs.push({ code, text: code ? head : head.replace(/(^|\n\n)[* \t]+$/, '$1') });
+    code = next;
+    from = at;
+  }
+  runs.push({ code, text: text.slice(from) });
+
+  const blocks: (string | string[])[] = [];
+  let pendingBlank = false; // empty prose paragraph seen between code runs
+  for (const run of runs) {
+    if (!run.code) {
+      const md = renderProse(run.text.replace(/\n{3,}/g, '\n\n'), ctx);
+      if (md) { blocks.push(md); pendingBlank = false; }
+      else if (run.text.includes('\n\n')) pendingBlank = true;
+      continue;
+    }
+    const lines = codeLines(run.text);
+    if (!lines.length) continue;
+    const prev = blocks[blocks.length - 1];
+    if (Array.isArray(prev)) blocks[blocks.length - 1] = pendingBlank ? prev.concat('', lines) : prev.concat(lines); // adjacent runs merge
+    else blocks.push(lines);
+    pendingBlank = false;
+  }
+  return blocks.map((b) => (typeof b === 'string' ? b : fence(b))).join('\n\n');
+}
+
+function renderProse(text: string, ctx: PlaceholderCtx): string {
   const paras = text.split('\n\n').map((para) => {
     // Paragraph-style and highlight closers carry no information once the opener is read.
     let p = para.replace(/<!\$Scr_(?:Ps|H)(?:::\d+)?>/g, '');
