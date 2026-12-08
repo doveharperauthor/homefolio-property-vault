@@ -22,6 +22,7 @@
 import {
   detectChapters,
   extractFrontMatter,
+  fencedLineFlags,
   isChapterHeadingLine,
   stripHeadingMarkers,
 } from './chapterDetector';
@@ -86,16 +87,17 @@ export function buildChapterRawMaps(rawText: string): ChapterRawMap[] {
   }
   const segments: Segment[] = [];
   let current: Segment | null = null;
-  for (const line of lines) {
+  const fenced = fencedLineFlags(lines.map((l) => l.text));
+  lines.forEach((line, i) => {
     const t = line.text.trim();
-    if (isChapterHeadingLine(line.text)) {
+    if (!fenced[i] && isChapterHeadingLine(line.text)) {
       if (current !== null) segments.push(current);
       current = { heading: stripHeadingMarkers(t), lines: [] };
     } else {
       if (current === null) current = { heading: '', lines: [] };
       current.lines.push(line);
     }
-  }
+  });
   if (current !== null) segments.push(current);
 
   // No headings at all: detectChapters folds the whole trimmed text into
@@ -135,17 +137,25 @@ export function buildChapterRawMaps(rawText: string): ChapterRawMap[] {
       continue;
     }
 
-    const fm = extractFrontMatter(seg.lines.map((l) => l.text));
-    // Map the surviving rest strings back to their RawLines, in order.
-    // extractFrontMatter only drops lines, never reorders or duplicates.
+    // Mirror detectChapters: front matter is read only from lines before the
+    // first fence, so fenced text is never lifted as epigraph or subtitle.
+    const segFenced = fencedLineFlags(seg.lines.map((l) => l.text));
+    const firstFence = segFenced.indexOf(true);
+    const head = firstFence < 0 ? seg.lines : seg.lines.slice(0, firstFence);
+    const tail = firstFence < 0 ? [] : seg.lines.slice(firstFence);
+    const fm = extractFrontMatter(head.map((l) => l.text));
+    // Map the surviving head strings back to their RawLines, in order.
+    // extractFrontMatter only drops lines, never reorders or duplicates. Tail
+    // lines are appended as-is, so a dropped head line cannot match a tail line.
     const restLines: RawLine[] = [];
     let restIdx = 0;
-    for (const line of seg.lines) {
+    for (const line of head) {
       if (restIdx < fm.rest.length && line.text === fm.rest[restIdx]) {
         restLines.push(line);
         restIdx++;
       }
     }
+    for (const line of tail) restLines.push(line);
 
     let bodyText = '';
     let bodyStart = -1;

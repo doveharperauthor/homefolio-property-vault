@@ -1,5 +1,5 @@
 import type JSZip from 'jszip';
-import { detectChapters, isSceneBreakLine } from '../chapterDetector';
+import { detectChapters, dropEmptyChapters, emptyChaptersWarning, fencedLineFlags, fenceOpenRun, findFenceClose, isSceneBreakLine } from '../chapterDetector';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
 import {
   ERR_SCRIVENER_EMPTY_BINDER,
@@ -84,6 +84,8 @@ export interface ScrivenerProjection {
   partCount: number;
   pendingImages: PendingImage[];
   warnings: string[];
+  /** Chapters dropped by the empty-chapter skip under this option. */
+  skippedEmpty: number;
 }
 
 type SectionRole = 'folder' | 'container' | 'file';
@@ -906,14 +908,14 @@ function completenessWarnings(ctx: ParseContext): string[] {
   if (count === 0) return [];
   const subject = count === 1 ? '1 document had' : `${count} documents had`;
   return [
-    `${subject} notes but no readable text file, so they imported empty. The project copy may be incomplete; zip the whole .scriv folder and import again.`,
+    `${subject} notes but no readable text file, so their text is missing. The project copy may be incomplete; zip the whole .scriv folder and import again.`,
   ];
 }
 
 async function readDocument(id: string, title: string, ctx: ParseContext): Promise<ReadDocumentResult> {
   if (id === '') return emptyDocument();
   const fail = (): ReadDocumentResult => {
-    ctx.warnings.push(`Document "${title || 'Untitled'}" could not be read and was imported empty.`);
+    ctx.warnings.push(`Document "${title || 'Untitled'}" could not be read, so its text is missing.`);
     return emptyDocument();
   };
 
@@ -1285,10 +1287,19 @@ function sanitizeTitle(raw: string): string {
 }
 
 // Keeps document text from being read as chapter headings after serialization.
+// Lines inside paired code fences are not heading-escaped: chapter detection
+// already skips fences, so escaping there would only show up as literal
+// backslashes in the rendered code. Fenced lines also lose Scrivener's `\<$`
+// placeholder escape (e.g. `\<$img:...>`), so stored fence text is clean.
+// Other `\<` in code (regex `\<word\>`) and prose `\<` are kept.
 function escapeHeadingLines(content: string): string {
-  return content
-    .split(/\r?\n/)
-    .map((line) => {
+  const lines = content.split(/\r?\n/);
+  const fenced = fencedLineFlags(lines);
+  return lines
+    .map((line, i) => {
+      if (fenced[i]) {
+        return line.replace(/\\<\$/g, (m: string, offset: number, s: string) => (s[offset - 1] === '\\' ? m : '<$'));
+      }
       const trimmed = line.trim();
       if (!trimmed.startsWith('#')) return line;
       if (/^###\s/.test(trimmed) || trimmed === '#' || trimmed === '##' || trimmed === '###') return line;
@@ -1471,8 +1482,23 @@ function matterDraftsC(docs: ScrivenerDocument[], includeExcluded: boolean): Cha
   return out;
 }
 
+// Scene-break lines inside a paired code fence are code, not breaks.
 function sceneBreakCount(content: string): number {
-  return content.split(/\r?\n/).filter((line) => isSceneBreakLine(line)).length;
+  const lines = content.split(/\r?\n/);
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const t = (lines[i] ?? '').trim();
+    const run = fenceOpenRun(t);
+    if (run > 0) {
+      const close = findFenceClose(lines, i, run);
+      if (close !== -1) {
+        i = close;
+        continue;
+      }
+    }
+    if (isSceneBreakLine(t)) count++;
+  }
+  return count;
 }
 
 function outlineEntry(chapter: Chapter, sceneCount: number, partTitle: string | null): ProjectionChapterInfo {
@@ -1539,8 +1565,8 @@ function finalizeProjection(
   const partTitles = new Map(parts.map((part) => [part.id, part.title]));
 
   let pointer = 0;
-  const chapters: Chapter[] = [];
-  const outline: ProjectionChapterInfo[] = [];
+  const detectedChapters: Chapter[] = [];
+  const sceneCounts = new Map<string, number>();
   for (const chapter of detected) {
     const next = drafts[pointer];
     let source: ChapterDraft | undefined;
@@ -1566,23 +1592,29 @@ function finalizeProjection(
       ...(partId !== undefined ? { partId } : {}),
       ...(includeInToc !== undefined ? { includeInToc } : {}),
     };
-    chapters.push(carried);
-
-    if (option === 'B') sceneCount = 1 + sceneBreakCount(carried.content);
-    const partTitle = carried.partId ? (partTitles.get(carried.partId) ?? null) : null;
-    outline.push(outlineEntry(carried, sceneCount, partTitle));
+    detectedChapters.push(carried);
+    sceneCounts.set(carried.id, sceneCount);
   }
+
+  const { chapters, parts: keptParts, skipped } = dropEmptyChapters(detectedChapters, parts);
+  const outline: ProjectionChapterInfo[] = chapters.map((chapter) => {
+    const sceneCount =
+      option === 'B' ? 1 + sceneBreakCount(chapter.content) : (sceneCounts.get(chapter.id) ?? 1);
+    const partTitle = chapter.partId ? (partTitles.get(chapter.partId) ?? null) : null;
+    return outlineEntry(chapter, sceneCount, partTitle);
+  });
 
   return {
     option,
     chapters,
-    parts,
+    parts: keptParts,
     outline,
     totalWords: outline.reduce((sum, entry) => sum + entry.wordCount, 0),
     chapterCount: chapters.length,
-    partCount: parts.length,
+    partCount: keptParts.length,
     pendingImages: drafts.flatMap((draft) => draft.pendingImages),
-    warnings: [],
+    warnings: skipped > 0 ? [emptyChaptersWarning(skipped)] : [],
+    skippedEmpty: skipped,
   };
 }
 
@@ -1621,7 +1653,8 @@ export function buildScrivenerProjection(
     counts,
   );
 
-  return { ...finalizeProjection(option, drafts, parts), warnings: aggregateWarnings(counts) };
+  const projection = finalizeProjection(option, drafts, parts);
+  return { ...projection, warnings: [...aggregateWarnings(counts), ...projection.warnings] };
 }
 
 // Sums per-document counts over the documents the projection imports,
