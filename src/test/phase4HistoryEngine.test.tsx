@@ -213,6 +213,11 @@ function spacing(): string {
   return screen.getByTestId('line-spacing').textContent ?? '';
 }
 
+function popoverCard() {
+  const footer = screen.getByText('Only the last 50 changes are kept. History clears when the app reloads.');
+  return footer.closest('div')!.parentElement as HTMLElement;
+}
+
 async function workspaceReady(): Promise<void> {
   await waitFor(() => {
     const main = document.querySelector('main');
@@ -259,10 +264,20 @@ describe('Phase 4 — global history engine', () => {
     expect(undoButton().getAttribute('aria-label')).toMatch(/Undo: Changed line spacing to 1\.8/);
 
     fireEvent.click(undoButton());
+    expect(screen.getByText('Only the last 50 changes are kept. History clears when the app reloads.')).toBeTruthy();
+    expect(spacing()).toBe('1.8');
+
+    const undoRow = within(popoverCard()).getByRole('button', { name: /Changed line spacing to 1\.8/i });
+    fireEvent.click(undoRow);
     expect(spacing()).toBe(ORIGINAL_SPACING);
     expect(redoButton().disabled).toBe(false);
 
     fireEvent.click(redoButton());
+    expect(screen.getByText('Only the last 50 changes are kept. History clears when the app reloads.')).toBeTruthy();
+    expect(spacing()).toBe(ORIGINAL_SPACING);
+
+    const redoRow = within(popoverCard()).getByRole('button', { name: /Changed line spacing to 1\.8/i });
+    fireEvent.click(redoRow);
     expect(spacing()).toBe('1.8');
   });
 
@@ -290,6 +305,12 @@ describe('Phase 4 — global history engine', () => {
       expect(undoButton().getAttribute('aria-label')).toMatch(/Undo: Edited manuscript/);
 
       fireEvent.click(undoButton());
+      expect(screen.getByText('Only the last 50 changes are kept. History clears when the app reloads.')).toBeTruthy();
+      const unchanged = document.querySelector('main textarea') as HTMLTextAreaElement;
+      expect(unchanged.value).toBe(`${original} word5`);
+
+      const undoRow = within(popoverCard()).getByRole('button', { name: /Edited manuscript/i });
+      fireEvent.click(undoRow);
       const restored = document.querySelector('main textarea') as HTMLTextAreaElement;
       expect(restored.value).toBe(original);
       expect(pastLength()).toBe(0);
@@ -310,6 +331,11 @@ describe('Phase 4 — global history engine', () => {
     expect(undoButton().getAttribute('aria-label')).toMatch(/Undo: Changed line spacing to 1\.9/);
 
     fireEvent.click(undoButton());
+    expect(screen.getByText('Only the last 50 changes are kept. History clears when the app reloads.')).toBeTruthy();
+    expect(spacing()).toBe('1.9');
+
+    const undoRow = within(popoverCard()).getByRole('button', { name: /Changed line spacing to 1\.9/i });
+    fireEvent.click(undoRow);
     expect(spacing()).toBe(ORIGINAL_SPACING);
     expect(pastLength()).toBe(0);
   });
@@ -408,11 +434,26 @@ describe('Phase 4 — global history engine', () => {
     expect(pastLength()).toBe(2);
     expect(undoButton().disabled).toBe(false);
 
+    const beforeFirstUndo = spacing();
     fireEvent.click(undoButton());
+    expect(spacing()).toBe(beforeFirstUndo);
+    const rows = within(popoverCard())
+      .getAllByRole('button')
+      .filter((b) => b.textContent !== 'Close');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/1\.2/),
+      expect.stringMatching(/1\.1/),
+    ]);
+    const firstRow = within(popoverCard()).getByRole('button', { name: /Changed line spacing to 1\.2/i });
+    fireEvent.click(firstRow);
+    expect(screen.queryByText('Only the last 50 changes are kept. History clears when the app reloads.')).toBeNull();
     expect(spacing()).toBe('1.2');
     expect(pastLength()).toBe(1);
 
     fireEvent.click(undoButton());
+    expect(spacing()).toBe('1.2');
+    const secondRow = within(popoverCard()).getByRole('button', { name: /Changed line spacing to 1\.1/i });
+    fireEvent.click(secondRow);
     expect(spacing()).toBe('1.1');
     expect(pastLength()).toBe(0);
     expect(undoButton().disabled).toBe(true);
