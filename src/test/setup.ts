@@ -22,4 +22,34 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => {},
   }),
 });
+
+// jsdom's Blob lacks arrayBuffer()/text(); the importers use them. Polyfill
+// via FileReader (same approach as fileImportAndFormatting.test.ts).
+const blobProto = Blob.prototype as unknown as Record<string, unknown>;
+if (typeof blobProto["arrayBuffer"] !== "function") {
+  Object.defineProperty(Blob.prototype, "arrayBuffer", {
+    writable: true,
+    value(this: Blob): Promise<ArrayBuffer> {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(this);
+      });
+    },
+  });
+}
+if (typeof blobProto["text"] !== "function") {
+  Object.defineProperty(Blob.prototype, "text", {
+    writable: true,
+    value(this: Blob): Promise<string> {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(this);
+      });
+    },
+  });
+}
 }

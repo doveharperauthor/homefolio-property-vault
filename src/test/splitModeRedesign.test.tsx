@@ -231,10 +231,19 @@ describe('split mode (Step 8)', () => {
       expect(textarea().value).toContain('# The Split');
     });
     fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
+    expect(screen.getByText('Only the last 50 changes are kept. History clears when the app reloads.')).toBeTruthy();
+    expect(textarea().value).toContain('# The Split');
+    const splitRow = within(popoverCard()).getByRole('button', { name: /Split chapter/i });
+    fireEvent.click(splitRow);
     await waitFor(() => {
       expect(textarea().value).toBe(RAW);
     });
   });
+
+function popoverCard() {
+  const footer = screen.getByText('Only the last 50 changes are kept. History clears when the app reloads.');
+  return footer.closest('div')!.parentElement as HTMLElement;
+}
 
   it('sheet-origin split goes to Chapters after Split', async () => {
     seed();
