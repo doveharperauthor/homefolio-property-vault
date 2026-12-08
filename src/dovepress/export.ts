@@ -243,6 +243,7 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     '.title-page h1 { font-size: 2em; }',
     '.dedication { text-align: center; font-style: italic; margin-top: 30%; }',
     '.copyright { font-size: 0.85em; }',
+    'pre.code { font-family: "Courier New", Courier, monospace; font-size: 0.85em; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; text-indent: 0; margin: 1em 0; padding: 0.5em 0.8em; border: 1px solid currentColor; }',
     'figure { margin: 1.5em 0; text-align: center; }',
     'figure.fig-center { text-align: center; }',
     'figure.fig-left { float: left; margin: 0.5em 1.2em 0.5em 0; max-width: 45%; }',
@@ -290,7 +291,7 @@ function epubCss(theme: ThemeSettings, fontCss: string): string {
     .join('\n');
 }
 
-function chapterXhtml(
+export function chapterXhtml(
   chapter: Chapter,
   theme: ThemeSettings,
   index: number,
@@ -399,6 +400,11 @@ function chapterXhtml(
         const quoteHtml = block.text.split('\n').map((line) => markdownToHtmlInline(line)).join('<br/>');
         const citeHtml = block.attribution ? '<cite>— ' + escapeXml(block.attribution) + '</cite>' : '';
         return '<blockquote class="epigraph"><p>' + quoteHtml + '</p>' + citeHtml + '</blockquote>';
+      }
+      // Code returns before textParaIndex advances, so it never takes the
+      // 'first'/dropcap slot from the next real paragraph.
+      if (block.kind === 'code') {
+        return '<pre class="code">' + escapeXml(block.text) + '</pre>';
       }
       if (block.subhead) {
         if (block.subhead.level === 2) {
@@ -1025,7 +1031,8 @@ export function renderStyledParagraphs(
 
   // Always measure with the token's own style + body size active.
   const widthOf = (style: string, text: string): number => {
-    doc.setFont(bodyFont, style);
+    if (style === 'code') doc.setFont('courier', 'normal');
+    else doc.setFont(bodyFont, style);
     doc.setFontSize(bodySize);
     return doc.getTextWidth(text);
   };
@@ -1144,6 +1151,41 @@ export function renderStyledParagraphs(
         if (captionLines.length > 0) drawCaptionLines(captionLines, y + placeholderH, captionSize);
         y += totalH;
       }
+      continue;
+    }
+
+    if (block.kind === 'code') {
+      // Literal monospace lines. Courier is fixed width, so hard-wrap by
+      // column: indentation survives and long tokens cannot overflow.
+      // firstPara stays untouched, so the next real paragraph keeps its slot.
+      const codeSize = bodySize * 0.85;
+      const codeLh = codeSize * 1.35;
+      const useCode = (): void => {
+        doc.setFont('courier', 'normal');
+        doc.setFontSize(codeSize);
+        doc.setTextColor(0);
+      };
+      y += bodySize * 0.55;
+      useCode();
+      const charW = doc.getTextWidth('M') || codeSize * 0.6;
+      const cols = Math.max(1, Math.floor(maxWidth / charW));
+      for (const rawLine of block.text.split('\n')) {
+        const line = rawLine.replace(/\r/g, '').replace(/\t/g, '    ');
+        const segments: string[] = [];
+        for (let at = 0; at < line.length; at += cols) segments.push(line.slice(at, at + cols));
+        if (segments.length === 0) segments.push('');
+        for (const segment of segments) {
+          if (y + codeLh > pageH - margin) {
+            breakPage();
+            useCode();
+          }
+          if (segment !== '') doc.text(segment, x, y);
+          y += codeLh;
+        }
+      }
+      doc.setFont(bodyFont, 'normal');
+      doc.setFontSize(bodySize);
+      y += bodySize * 0.55;
       continue;
     }
 
@@ -1481,7 +1523,8 @@ export function renderStyledParagraphs(
       while (i < line.tokens.length) {
         const t = line.tokens[i];
         if (!t) break;
-        doc.setFont(bodyFont, t.style);
+        if (t.style === 'code') doc.setFont('courier', 'normal');
+        else doc.setFont(bodyFont, t.style);
         doc.setFontSize(bodySize);
         if (spaceDelta > 0) {
           // Token by token: spaces stretch, words keep their natural width.
