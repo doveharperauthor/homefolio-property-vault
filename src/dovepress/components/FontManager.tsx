@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { ConfirmPopover } from './ConfirmPopover';
 import { useAppDispatch, useAppState, themesWithoutCustomFont } from '../store';
 import { parseFontMetadata } from '../parsers/fontParser';
 import { deleteCustomFontFamily, saveCustomFont } from '../customFontStorage';
@@ -137,6 +138,7 @@ export function FontManager() {
   void state.customFontsVersion;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [samples, setSamples] = useState<Record<string, string>>({});
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const families = getCustomFontFamilies();
 
   const handleFiles = (files: FileList | File[] | null) => {
@@ -146,11 +148,12 @@ export function FontManager() {
     void importFontFilesWithToasts(list, dispatch);
   };
 
-  const handleDelete = async (family: string) => {
-    const confirmed = window.confirm(
-      `Delete "${family}" and all its styles? The font will be removed from this browser and any theme using it will fall back to Crimson Text.`,
-    );
-    if (!confirmed) return;
+  const requestDelete = (family: string) => {
+    setDeleteTarget(family);
+  };
+
+  const performDelete = async (family: string) => {
+    setDeleteTarget(null);
     await deleteCustomFontFamily(family);
     unregisterCustomFontFamily(family);
     const nextThemes = themesWithoutCustomFont(state.themes, family);
@@ -242,9 +245,7 @@ export function FontManager() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      void handleDelete(family);
-                    }}
+                    onClick={() => requestDelete(family)}
                     className="min-h-[44px] ml-auto rounded-none border border-black dark:border-white bg-white dark:bg-black px-3 py-1 text-[15px] text-black dark:text-white transition-none hover:opacity-70 focus-visible:ring-0 focus-visible:[outline:2px_solid_#000000] dark:focus-visible:[outline:2px_solid_#FFFFFF] focus-visible:outline-offset-2 active:opacity-60"
                   >
                     Delete
@@ -269,6 +270,18 @@ export function FontManager() {
             );
           })}
         </ul>
+      )}
+
+      {deleteTarget !== null && (
+        <ConfirmPopover
+          title="Delete font"
+          message={`Delete "${deleteTarget}" and all its styles? The font will be removed from this browser and any theme using it will fall back to Crimson Text.`}
+          confirmLabel="Delete"
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            void performDelete(deleteTarget);
+          }}
+        />
       )}
     </section>
   );

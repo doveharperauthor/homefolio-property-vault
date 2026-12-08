@@ -2,7 +2,8 @@ import { Chapter } from './types';
 import mammoth from 'mammoth';
 import { Buffer } from 'buffer';
 import TurndownService from 'turndown';
-import { normalizeImportedText } from './markdownInline';
+import { formatInlineImageToken, normalizeImportedText } from './markdownInline';
+import { ACCEPTED_IMAGE_MIME, uploadImageFile } from './imageUpload';
 import { parseRtfText } from './parsers/rtfParser';
 import { parseDocFile } from './parsers/docParser';
 
@@ -184,7 +185,15 @@ export function detectChapters(text: string): Chapter[] {
 // ---------------------------------------------------------------------------
 // parseDocx
 // ---------------------------------------------------------------------------
-export async function parseDocx(file: File): Promise<string> {
+export interface ParseDocxOptions {
+  extractImages?: boolean;
+  warnings?: string[];
+}
+
+export async function parseDocx(file: File, options?: ParseDocxOptions): Promise<string> {
+  const extractImages = options?.extractImages === true;
+  let skippedImages = 0;
+  let imageCount = 0;
   const arrayBuffer = await file.arrayBuffer();
   // HTML keeps bold/italic/headings; raw text would drop them.
   // Mammoth's browser build only accepts `arrayBuffer`, its node build only
@@ -203,8 +212,45 @@ export async function parseDocx(file: File): Promise<string> {
         "r[style-name='Strong'] => strong",
         "r[style-name='Book Title'] => em",
       ],
+      ...(extractImages
+        ? {
+            convertImage: mammoth.images.imgElement(async (image) => {
+              const rawAlt = (image as { altText?: string }).altText;
+              // Collapse newlines too: an image token must stay on one line for
+              // the inline parser to read it back.
+              const altText = rawAlt?.replace(/\s+/g, ' ').trim() || 'Image';
+              // Some DOCX producers label JPEGs with the non-standard image/jpg.
+              const contentType = image.contentType === 'image/jpg' ? 'image/jpeg' : image.contentType;
+              if (!ACCEPTED_IMAGE_MIME.has(contentType)) {
+                skippedImages++;
+                return { src: '', alt: altText };
+              }
+              try {
+                const buffer = await image.readAsArrayBuffer();
+                imageCount++;
+                const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+                const { imageId } = await uploadImageFile(
+                  new File([buffer], `kindle-image-${imageCount}.${ext}`, { type: contentType })
+                );
+                return { src: `image:${imageId}`, alt: altText };
+              } catch {
+                skippedImages++;
+                return { src: '', alt: altText };
+              }
+            }),
+          }
+        : {}),
     }
   );
+
+  // mammoth awaits every convertImage callback before resolving, so the count is final here.
+  if (skippedImages > 0 && options?.warnings) {
+    options.warnings.push(
+      skippedImages === 1
+        ? '1 image could not be imported and was skipped.'
+        : `${skippedImages} images could not be imported and were skipped.`
+    );
+  }
 
   const td = new TurndownService({ emDelimiter: '*', strongDelimiter: '**' });
   // mammoth emits <p class="subtitle">; turndown has no rule for it.
@@ -212,6 +258,25 @@ export async function parseDocx(file: File): Promise<string> {
     filter: (node) => node.nodeName === 'P' && (node as HTMLElement).classList.contains('subtitle'),
     replacement: (_content, node) => '\n\n*' + (node.textContent ?? '').trim() + '*\n\n',
   });
+  if (extractImages) {
+    td.addRule('importedImage', {
+      filter: (node) => node.nodeName === 'IMG',
+      replacement: (_content, node) => {
+        const el = node as HTMLElement;
+        const src = el.getAttribute('src') ?? '';
+        if (!src.startsWith('image:')) return '';
+        return (
+          '\n\n' +
+          formatInlineImageToken({
+            imageId: src.slice('image:'.length),
+            altText: el.getAttribute('alt') || 'Image',
+            alignment: 'center',
+          }) +
+          '\n\n'
+        );
+      },
+    });
+  }
 
   let markdown = td.turndown(result.value);
 
@@ -303,8 +368,66 @@ export async function parseMarkdownFile(file: File): Promise<string> {
 import { logger } from './logger';
 import { ERR_IMPORT_EMPTY_FILE, ERR_IMPORT_INVALID_FORMAT } from './errors';
 
-const SUPPORTED_IMPORT_EXTENSIONS = '.docx, .doc, .rtf, .md, .html, .txt';
+import JSZip from 'jszip';
+import {
+  ERR_KINDLE_CREATE_DESCRIPTOR_ONLY,
+  ERR_KINDLE_CREATE_NO_TEXT,
+  ERR_SCRIVENER_LONE_SCRIVX,
+  ERR_SCRIVENER_MISSING_PROJECT,
+  ERR_SCRIVENER_UNSUPPORTED_VERSION,
+} from './errors';
+import { isKindleBookFile, parseKindleCreate, type KindleBookFile } from './parsers/kindleCreateParser';
+import { cleanScrivenerProject, parseScrivenerProject } from './parsers/scrivenerParser';
+import type { ScrivenerProject } from './parsers/scrivenerParser';
+import type { BookPart } from './types';
+
+const SUPPORTED_IMPORT_EXTENSIONS = '.docx, .doc, .rtf, .md, .html, .txt, .scriv.zip, .kpf, .kcb, .zip';
 const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04] as const;
+
+async function openImportZip(file: File, ext: string): Promise<JSZip> {
+  try {
+    return await JSZip.loadAsync(await file.arrayBuffer());
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw ext === '.kpf' || ext === '.kcb'
+      ? ERR_KINDLE_CREATE_NO_TEXT(message)
+      : ERR_SCRIVENER_MISSING_PROJECT(message);
+  }
+}
+
+export async function parseZipImport(file: File, ext: string): Promise<ParsedManuscript> {
+  await assertImportSignature(file, ZIP_SIGNATURE, 'ZIP archive', 'Non-Zip Binary');
+  const zip = await openImportZip(file, ext);
+  const names = Object.keys(zip.files).filter(
+    (n) => !n.split('/').includes('__MACOSX') && n.split('/').pop() !== '.DS_Store',
+  );
+
+  if (names.some((n) => n.toLowerCase().endsWith('.scrivx'))) {
+    const project = await parseScrivenerProject(zip, file.name);
+    return { markdown: '', format: 'Scrivener', warnings: project.warnings, scrivener: project };
+  }
+
+  // Scrivener 1 projects have binder.scrivproj and no .scrivx.
+  if (names.some((n) => n.split('/').pop()?.toLowerCase() === 'binder.scrivproj')) {
+    throw ERR_SCRIVENER_UNSUPPORTED_VERSION();
+  }
+
+  const hasKindleFile = (base: KindleBookFile): boolean => names.some((n) => isKindleBookFile(n, base));
+  if (hasKindleFile('book.kdf') || (hasKindleFile('book.kcb') && hasKindleFile('book.docx'))) {
+    const kc = await parseKindleCreate(zip);
+    return { markdown: kc.markdown, format: 'KindleCreate', warnings: kc.warnings };
+  }
+
+  if (names.includes('word/document.xml')) {
+    return {
+      markdown: await parseDocx(file),
+      format: 'DOCX',
+      warnings: ['This .zip contained a Word document, so it was imported as .docx.'],
+    };
+  }
+
+  throw ERR_IMPORT_INVALID_FORMAT(SUPPORTED_IMPORT_EXTENSIONS, ext);
+}
 const OLE2_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1] as const;
 const RTF_SIGNATURE = [0x7b, 0x5c, 0x72, 0x74, 0x66] as const;
 
@@ -356,7 +479,10 @@ export function detectChaptersWithFallback(text: string): {
 
 export interface ParsedManuscript {
   markdown: string;
-  format: 'DOCX' | 'DOC' | 'RTF' | 'HTML' | 'Markdown' | 'TXT';
+  format: 'DOCX' | 'DOC' | 'RTF' | 'HTML' | 'Markdown' | 'TXT' | 'Scrivener' | 'KindleCreate';
+  chapters?: Chapter[];
+  parts?: BookPart[];
+  scrivener?: ScrivenerProject;
   warnings: string[];
 }
 
@@ -411,6 +537,11 @@ async function parseManuscriptFileRaw(file: File): Promise<ParsedManuscript> {
     await noteGuess();
     return { markdown: await parseTextFile(file), format: 'TXT', warnings };
   }
+  if (ext === '.scrivx') throw ERR_SCRIVENER_LONE_SCRIVX();
+  if (ext === '.kcb' && !hasSignature(await importHeadBytes(file), ZIP_SIGNATURE)) {
+    throw ERR_KINDLE_CREATE_DESCRIPTOR_ONLY();
+  }
+  if (ext === '.zip' || ext === '.kpf' || ext === '.kcb') return parseZipImport(file, ext);
   if (ext !== '') {
     throw ERR_IMPORT_INVALID_FORMAT(SUPPORTED_IMPORT_EXTENSIONS, ext);
   }
@@ -447,6 +578,17 @@ export async function parseManuscriptFile(
   options?: { autoCleanTypography?: boolean }
 ): Promise<ParsedManuscript> {
   const parsed = await parseManuscriptFileRaw(file);
+  if (parsed.format === 'Scrivener' && parsed.scrivener) {
+    if (options?.autoCleanTypography) {
+      cleanScrivenerProject(parsed.scrivener);
+    }
+    return parsed;
+  }
+  if (parsed.format === 'KindleCreate') {
+    const finalMarkdown = options?.autoCleanTypography ? cleanTypographicText(parsed.markdown).text : parsed.markdown;
+    const { chapters } = detectChaptersWithFallback(finalMarkdown);
+    return { ...parsed, markdown: finalMarkdown, chapters, parts: [] };
+  }
   if (!options?.autoCleanTypography) {
     return parsed;
   }

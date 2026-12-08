@@ -10,6 +10,7 @@ import DoveErrorBoundary from './components/DoveErrorBoundary'
 import { logger } from './logger'
 import { SettingsDrawer } from './components/SettingsDrawer'
 import { TitlePopover } from './components/TitlePopover'
+import { HistoryPopover } from './components/HistoryPopover'
 
 let handlersInstalled = false
 
@@ -62,7 +63,15 @@ function SaveIndicator(): React.ReactElement {
 export function AppContent(): React.ReactElement {
   const state = useAppState()
   const dispatch = useAppDispatch()
-  const { past, future, undo, redo } = useHistory()
+  const { past, future, undo, redo, jumpToEntry, jumpToFutureEntry, flushHistory } = useHistory()
+  const [historyPopover, setHistoryPopover] = useState<'undo' | 'redo' | null>(null)
+  const [crossTabNote, setCrossTabNote] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!crossTabNote) return
+    const timer = window.setTimeout(() => setCrossTabNote(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [crossTabNote])
 
   const undoTop = past[past.length - 1]
   const redoTop = future[future.length - 1]
@@ -113,6 +122,18 @@ export function AppContent(): React.ReactElement {
   const gearButtonRef = useRef<HTMLButtonElement>(null)
   const [popoverOpen, setPopoverOpen] = useState(false)
   const titleButtonRef = useRef<HTMLButtonElement>(null)
+  // Fix D (Round 25): the tooltip must be visibly shown at least once before
+  // titleTooltipSeen flips. Setting it on the open click (old behaviour)
+  // flips it in the same render the popover opens in, so the tooltip never
+  // paints. This is the single close path — toggle-close, Escape, tap
+  // outside, and Edit details all route through TitlePopover's onClose — so
+  // the flag is only ever set after a render with the tooltip visible.
+  const closePopoverAndMarkTooltipSeen = useCallback(() => {
+    setPopoverOpen(false)
+    if (!state.titleTooltipSeen) {
+      dispatch({ type: 'SET_TITLE_TOOLTIP_SEEN' })
+    }
+  }, [state.titleTooltipSeen, dispatch])
   const [splitMode, setSplitMode] = useState<SplitMode | null>(null)
   useEffect(() => {
     if (activePanel !== 'manuscript') setSplitMode(null)
@@ -176,10 +197,10 @@ export function AppContent(): React.ReactElement {
                 aria-haspopup="dialog"
                 onClick={() => {
                   void hapticTap()
-                  const wasOpen = popoverOpen
-                  setPopoverOpen((v) => !v)
-                  if (!wasOpen && !state.titleTooltipSeen) {
-                    dispatch({ type: 'SET_TITLE_TOOLTIP_SEEN' })
+                  if (popoverOpen) {
+                    closePopoverAndMarkTooltipSeen()
+                  } else {
+                    setPopoverOpen(true)
                   }
                 }}
                 className="flex min-w-0 w-full min-h-[44px] items-center rounded-none px-0 py-1 text-left hover:opacity-60 transition-transform active:scale-[0.99]"
@@ -192,8 +213,12 @@ export function AppContent(): React.ReactElement {
                   <span className="font-medium text-black dark:text-white">{state.frontMatter.title || 'Untitled'}</span>
                 </span>
               </button>
-              {/* First-run tooltip */}
-              {!state.titleTooltipSeen && (
+              {/* First-run tooltip — anchored to the title button, shown only
+                  while the popover is open, and only before it has been
+                  seen. titleTooltipSeen is set on close (see
+                  closePopoverAndMarkTooltipSeen above), never on the open
+                  click, so this always gets at least one visible paint. */}
+              {popoverOpen && !state.titleTooltipSeen && (
                 <p
                   data-testid="title-tooltip"
                   className="mt-0.5 text-[11px] text-[rgba(0,0,0,0.5)] dark:text-[rgba(255,255,255,0.5)] pointer-events-none select-none"
@@ -224,39 +249,75 @@ export function AppContent(): React.ReactElement {
           <div className="relative px-4">
             <TitlePopover
               open={popoverOpen}
-              onClose={() => setPopoverOpen(false)}
+              onClose={closePopoverAndMarkTooltipSeen}
               anchorRef={titleButtonRef}
             />
           </div>
 
-          {/* Global undo / redo — Write panel only */}
-          {activePanel === 'manuscript' && (
-            <div className="flex gap-2 px-4 pb-3">
-              <button
-                type="button"
-                onClick={() => { void hapticTap(); undo(); }}
-                disabled={!undoTop}
-                aria-label={undoText}
-                title={undoText}
-                className="min-w-0 flex-1 min-h-[44px] rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
-              >
-                <span className="block truncate">
-                  {undoTop ? `↶ ${undoText}` : '↶ Nothing to undo yet'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { void hapticTap(); redo(); }}
-                disabled={!redoTop}
-                aria-label={redoText}
-                title={redoText}
-                className="min-w-0 flex-1 min-h-[44px] rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
-              >
-                <span className="block truncate">
-                  {redoTop ? `↷ ${redoText}` : '↷ Nothing to redo yet'}
-                </span>
-              </button>
-            </div>
+          {/* Global undo / redo — every tab */}
+          <div className="flex gap-2 px-4 pb-3">
+            <button
+              type="button"
+              onClick={() => { void hapticTap(); flushHistory(); setHistoryPopover('undo'); }}
+              disabled={!undoTop}
+              aria-label={undoText}
+              title={undoText}
+              className="min-w-0 flex-1 min-h-[44px] rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
+            >
+              <span className="block truncate">
+                {undoTop ? `↶ ${undoText} ▾` : '↶ Nothing to undo yet'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { void hapticTap(); flushHistory(); setHistoryPopover('redo'); }}
+              disabled={!redoTop}
+              aria-label={redoText}
+              title={redoText}
+              className="min-w-0 flex-1 min-h-[44px] rounded-none border border-black bg-white px-2 py-2 text-xs font-bold disabled:opacity-30 transition-transform active:scale-[0.99] active:bg-neutral-200 dark:border-white dark:bg-black dark:text-white dark:active:bg-neutral-800"
+            >
+              <span className="block truncate">
+                {redoTop ? `↷ ${redoText} ▾` : '↷ Nothing to redo yet'}
+              </span>
+            </button>
+          </div>
+
+          {crossTabNote && (
+            <div className="px-4 pb-2 text-xs text-neutral-600 dark:text-neutral-400">{crossTabNote}</div>
+          )}
+
+          {historyPopover === 'undo' && (
+            <HistoryPopover
+              entries={past}
+              side="undo"
+              liveState={state}
+              onClose={() => setHistoryPopover(null)}
+              onSelect={(entryId) => {
+                const entry = past.find((e) => e.id === entryId)
+                jumpToEntry(entryId)
+                setHistoryPopover(null)
+                if (entry && (entry.originPanel ?? entry.state.activePanel) !== activePanel) {
+                  setCrossTabNote(`Undid: ${entry.label}`)
+                }
+              }}
+            />
+          )}
+
+          {historyPopover === 'redo' && (
+            <HistoryPopover
+              entries={future}
+              side="redo"
+              liveState={state}
+              onClose={() => setHistoryPopover(null)}
+              onSelect={(entryId) => {
+                const entry = future.find((e) => e.id === entryId)
+                jumpToFutureEntry(entryId)
+                setHistoryPopover(null)
+                if (entry && (entry.originPanel ?? entry.state.activePanel) !== activePanel) {
+                  setCrossTabNote(`Redid: ${entry.label}`)
+                }
+              }}
+            />
           )}
 
           {/* Nav tabs */}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { hapticAction } from '../haptics';
 import { toast } from 'sonner';
 import { findInChapters, replaceInChapters, type SearchMatch } from '../manuscriptSearch';
@@ -88,6 +88,12 @@ const FindReplaceModal = ({ onClose, onJumpToMatch }: FindReplaceModalProps) => 
     }))
     .filter((group) => group.rows.length > 0);
 
+  const replaceRunRef = useRef<{ from: string; to: string; count: number }>({
+    from: query,
+    to: replacement,
+    count: 0,
+  });
+
   const handleReplaceAll = () => {
     if (matchCount === 0) return;
 
@@ -98,8 +104,25 @@ const FindReplaceModal = ({ onClose, onJumpToMatch }: FindReplaceModalProps) => 
       replaceAll: true,
     });
 
-    dispatch({ type: 'SET_CHAPTERS', payload: result.chapters });
-    dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(result.chapters) });
+    if (replaceRunRef.current.from !== query || replaceRunRef.current.to !== replacement) {
+      replaceRunRef.current = { from: query, to: replacement, count: 0 };
+    }
+    // Replace All is one complete run: its label carries THIS run's count.
+    // (The ref only accumulates for repeated single Replaces, which are
+    // meant to merge into one row. Accumulating here would inflate the
+    // label if the user runs Replace All twice in one session.)
+    const runCount = result.replacements;
+
+    dispatch({
+      type: 'REPLACE_ALL',
+      payload: {
+        chapters: result.chapters,
+        rawText: serializeChaptersToMarkdown(result.chapters),
+        from: query,
+        to: replacement,
+        count: runCount,
+      },
+    });
     toast.success(
       `Replaced ${result.replacements} occurrence${result.replacements === 1 ? '' : 's'} of "${query}" with "${replacement}" across ${result.affectedChapterIds.length} chapter${result.affectedChapterIds.length === 1 ? '' : 's'}.`
     );
@@ -120,8 +143,21 @@ const FindReplaceModal = ({ onClose, onJumpToMatch }: FindReplaceModalProps) => 
       targetMatch,
     });
 
-    dispatch({ type: 'SET_CHAPTERS', payload: result.chapters });
-    dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(result.chapters) });
+    if (replaceRunRef.current.from !== query || replaceRunRef.current.to !== replacement) {
+      replaceRunRef.current = { from: query, to: replacement, count: 0 };
+    }
+    replaceRunRef.current.count += 1;
+
+    dispatch({
+      type: 'REPLACE_ALL',
+      payload: {
+        chapters: result.chapters,
+        rawText: serializeChaptersToMarkdown(result.chapters),
+        from: query,
+        to: replacement,
+        count: replaceRunRef.current.count,
+      },
+    });
     toast.success('Replaced 1 match across 1 chapter.');
     setConfirmingReplaceAll(false);
     setLastReplace({

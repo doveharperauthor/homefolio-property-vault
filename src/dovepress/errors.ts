@@ -135,6 +135,85 @@ export function ERR_IMAGE_MIGRATION_FAILED(fileName: string, reason: string): Ap
   );
 }
 
+export function ERR_SCRIVENER_MISSING_PROJECT(technicalDetails?: string): AppError {
+  return new AppError(
+    'IMPORT_SCRIVENER_NO_SCRIVX',
+    'Not a Scrivener project',
+    'Could not find a .scrivx project file inside this archive.',
+    "Zip the entire .scriv folder (on Mac, right-click the .scriv package and choose Compress; in Scrivener, use File > Back Up > Back Up To with 'Back up as ZIP file'), then upload that zip.",
+    'IMPORT',
+    'recoverable',
+    technicalDetails,
+  );
+}
+
+export function ERR_SCRIVENER_LONE_SCRIVX(): AppError {
+  return new AppError(
+    'IMPORT_SCRIVENER_LONE_SCRIVX',
+    'Only the index file',
+    "This .scrivx file is only the project's index. It contains no manuscript text.",
+    'Zip the entire .scriv folder that contains this file and upload the zip instead.',
+    'IMPORT',
+    'recoverable',
+  );
+}
+
+export function ERR_SCRIVENER_EMPTY_BINDER(): AppError {
+  return new AppError(
+    'IMPORT_SCRIVENER_EMPTY',
+    'No manuscript documents',
+    "The Scrivener project's Draft folder contains no readable documents with text.",
+    'Check that your manuscript documents are inside the Draft (Manuscript) folder in Scrivener and are included in compile, then zip the project again.',
+    'IMPORT',
+    'recoverable',
+  );
+}
+
+export function ERR_SCRIVENER_UNSUPPORTED_VERSION(): AppError {
+  return new AppError(
+    'IMPORT_SCRIVENER_OLD_FORMAT',
+    'Project format too old',
+    'This project uses the Scrivener 1 binary format, which DovePress cannot read.',
+    'Open the project in Scrivener 3 (it upgrades automatically), save it, zip the .scriv folder, and upload the zip.',
+    'IMPORT',
+    'recoverable',
+  );
+}
+
+export function ERR_KINDLE_CREATE_DESCRIPTOR_ONLY(): AppError {
+  return new AppError(
+    'IMPORT_KCB_DESCRIPTOR_ONLY',
+    'Only the project settings file',
+    'This .kcb file holds only project settings. The book text lives in the resources folder beside it.',
+    'Zip the whole project folder (the .kcb file plus its resources folder), or in Kindle Create choose Export and upload the .kpf file.',
+    'IMPORT',
+    'recoverable',
+  );
+}
+
+export function ERR_KINDLE_CREATE_NO_TEXT(technicalDetails?: string): AppError {
+  return new AppError(
+    'IMPORT_KCB_NO_TEXT',
+    'No readable book text',
+    'DovePress could not find readable manuscript text in this Kindle Create file.',
+    'Import your newest Word (.docx) manuscript instead.',
+    'IMPORT',
+    'recoverable',
+    technicalDetails,
+  );
+}
+
+export function ERR_KINDLE_CREATE_FIXED_LAYOUT(): AppError {
+  return new AppError(
+    'IMPORT_KCB_FIXED_LAYOUT',
+    'Fixed-layout book',
+    'This Kindle Create book is a fixed-layout book (Print Replica or comics). Its pages are images, so there is no manuscript text to import.',
+    'Import the source file instead: the PDF for Print Replica, or the original Word (.docx) manuscript.',
+    'IMPORT',
+    'recoverable',
+  );
+}
+
 export function ERR_IMPORT_EMPTY_FILE(): AppError {
   return new AppError(
     'ERR_IMPORT_EMPTY_FILE',
@@ -162,7 +241,7 @@ export function ERR_IMPORT_INVALID_FORMAT(expected: string, detected: string): A
     'ERR_IMPORT_INVALID_FORMAT',
     'Unsupported file format',
     `Expected ${expected} file format, but detected ${detected}.`,
-    'Convert the file to .docx, .rtf, .md, or .txt and try again.',
+    'Convert the file to .docx, .doc, .rtf, .md, .html, or .txt — or upload a Scrivener project zip (.scriv.zip) or a Kindle Create file (.kpf or .kcb) — and try again.',
     'IMPORT',
     'recoverable',
   );
