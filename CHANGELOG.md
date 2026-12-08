@@ -2,6 +2,20 @@
 
 Release notes for every DovePress build, in App Store style. Newest first.
 
+## Round 28 — Import Fixes From Device Testing — 2026-12-08
+
+Build: run #43 (GitHub Actions), commit `8d11a61d`.
+
+Fixed:
+- Undo after an import brings the old book back whole — a "text changed" event from iOS that changed nothing no longer eats the first Undo
+- Code blocks in Scrivener projects import as code blocks and print in monospace in the proof, EPUB and PDF, with no stray backslashes (style matching fixed for real Scrivener 3 projects, which also corrects headings and quotes)
+
+Changed:
+- Replacing your manuscript on import now asks with a full-screen popover — nothing imports until you tap Replace, and Cancel changes nothing
+- After importing over an existing manuscript, a book-details popover shows the import summary with the file name at the top and your current book details below, ready to edit
+- Empty chapters are skipped at import with a warning that says how many; a file with nothing but empty chapters fails with a clear message
+- New settings icon
+
 ## Round 27 — Real-File Scrivener Fixes — 2026-12-08
 
 Build: run #40 (GitHub Actions), commit `f5860757`. Tested against two real Scrivener 3 projects: Literature & Latte's user manual project (Windows) and the Scrivomatic sample (Mac).
