@@ -2,6 +2,29 @@
 
 Release notes for every DovePress build, in App Store style. Newest first.
 
+## Round 26 — Scrivener + Kindle Create Import — 2026-12-08
+
+Build: run #39 (GitHub Actions), commit `56e02c6d`. Includes Round 25, which was never merged to main on its own.
+
+Added:
+- Import a Scrivener project (a zipped .scriv): pick how the structure lands — folders as chapters, every document its own chapter, or keep Scrivener's parts, chapters, and scenes
+- Scrivener documents marked "exclude from compile" stay out unless you switch them on; front and back matter can come along as chapters kept out of the contents page
+- Scrivener footnotes collect at the end of their chapter; pictures inside Scrivener documents import in place
+- Import a Kindle Create file (.kpf): DovePress pulls out the Word document stored inside and imports that, with a warning that edits made inside Kindle Create are not included
+- Undo and redo everywhere: tap Undo to open the history list, tap a row to jump back to that point
+
+Changed:
+- Typing no longer wipes chapter settings — part assignments, chapter pictures, and contents-page choices survive edits and renames
+- An import is one history entry ("Imported Scrivener project"), so one Undo brings the old book back whole
+- The gutter control is a − / + stepper (0–54) with numbered directions
+- Export options live on the Export tab only
+
+Fixed:
+- The preflight banner no longer leaks its "--- END ---" marker into the book
+- The screen no longer bleeds under the notch after closing Find
+- Every native iOS popup replaced with an in-app popover (delete theme/chapter/font, rename)
+- The chapter title tooltip shows on first open only
+
 ## Push 2.2 — Round 19 Fixes — 2026-11-28
 
 Build: run #22 (GitHub Actions), commit `d7251b1a`.
