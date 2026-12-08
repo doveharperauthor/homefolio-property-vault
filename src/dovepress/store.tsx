@@ -619,6 +619,38 @@ export function isTextAction(action: AppAction): boolean {
   );
 }
 
+/** SET_CHAPTERS counts as unchanged when only fresh ids differ (a re-derived list). */
+function sameChapterContent(a: AppState['chapters'], b: AppState['chapters']): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((chapter, i) => {
+    const mine = chapter as unknown as Record<string, unknown>;
+    const other = b[i] as unknown as Record<string, unknown>;
+    for (const key of [...Object.keys(mine), ...Object.keys(other)]) {
+      if (key !== 'id' && mine[key] !== other[key]) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * True when a text action would write what the state already holds. Such an
+ * action must not open a typing burst: the burst snapshot would be the
+ * current book, and undo() flushes the burst before popping, so the first
+ * Undo would restore the current book and look like it did nothing (the
+ * Round 28 undo-after-import bug).
+ */
+function isNoOpTextAction(action: AppAction, state: AppState): boolean {
+  if (action.type === 'SET_RAW_TEXT') return action.payload === state.rawText;
+  if (action.type === 'SET_CHAPTERS') return sameChapterContent(action.payload, state.chapters);
+  if (action.type === 'SET_FRONT_MATTER') {
+    return Object.entries(action.payload).every(
+      ([key, value]) => (state.frontMatter as unknown as Record<string, unknown>)[key] === value,
+    );
+  }
+  return false;
+}
+
 /**
  * A slider drag / stepper burst rewrites only the trailing value of its label
  * ("Changed line spacing to 1.7" → "… 1.8"), so the label FAMILY is what
@@ -882,6 +914,13 @@ export function AppProvider({ children }: AppProviderProps) {
       // Text: debounced 1000ms typing-pause grouping. SET_RAW_TEXT and
       // SET_CHAPTERS fire together per keystroke and fold into one entry.
       if (label !== null && isTextAction(action)) {
+        // A write of what the state already holds opens no burst: its
+        // snapshot would be the current book, and undo() flushes bursts
+        // before popping. The action still applies; only recording skips.
+        if (!pendingTextRef.current && isNoOpTextAction(action, stateRef.current)) {
+          rawDispatch(action);
+          return;
+        }
         if (!pendingTextRef.current) {
           pendingTextRef.current = {
             baseState: stateRef.current,

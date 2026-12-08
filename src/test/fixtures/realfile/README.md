@@ -14,3 +14,6 @@ Files:
 - workflow-image.png — Workflow, Files/Data/DE915325-6B87-4F2B-B439-7FF72F739B0C/content.png, verbatim (D4).
 - manual-external-image.rtf — Manual, Files/Data/022CDC79-B78F-47D6-B71C-AB2A49493A5F/content.rtf. External `{$SCRImageLink[…]=/path/to/gfx/prefs-appearance_tab.jpg}` (D4).
 - manual-sectiontypes.xml / workflow-sectiontypes.xml — verbatim `<SectionTypes>` blocks from each project's .scrivx (D1).
+- workflow-code.rtf — Workflow, Files/Data/FB38BC79-5447-41DB-96CF-937B1A9195DC/content.rtf ("Data Recording"). Header + the Ruby Code block paragraphs (`<$Scr_Ps::1>`, Menlo-Italic/BoldItalic runs, `\<newline>` line breaks, blank lines) + the following body paragraph (Round 28 code blocks).
+- workflow-styles.xml — Workflow, Files/styles.xml, verbatim (UUID-keyed style table).
+- workflow-code.styles — same document's content.styles, verbatim (comma-separated UUID list: Maths Block, Ruby Code, InfoBox, WarningBox, Maths Inline).

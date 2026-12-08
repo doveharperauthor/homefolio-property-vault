@@ -38,7 +38,7 @@ export interface SceneBreak {
   position: number; // character offset in chapter text
 }
 
-export type TextStyle = 'normal' | 'italic' | 'bold' | 'bolditalic';
+export type TextStyle = 'normal' | 'italic' | 'bold' | 'bolditalic' | 'code';
 
 export interface FormattedSpan {
   text: string;
