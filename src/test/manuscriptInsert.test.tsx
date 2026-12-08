@@ -1,7 +1,7 @@
 import { type Dispatch } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { AppProvider, useAppDispatch, type AppAction } from '../dovepress/store';
+import { AppProvider, useAppDispatch, useAppState, type AppAction } from '../dovepress/store';
 import ManuscriptPanel from '../dovepress/panels/ManuscriptPanel';
 import { DEFAULT_THEMES } from '../dovepress/themes';
 import { detectChapters } from '../dovepress/chapterDetector';
@@ -593,5 +593,85 @@ describe('ManuscriptPanel Opus fix round 4', () => {
       'Chapter Three',
     ]);
     expect(stored.chapters.filter((c) => c.epigraph?.includes('Be kind.')).length).toBe(1);
+  });
+});
+
+type StateRef = { current: ReturnType<typeof useAppState> | null };
+
+function StateProbe({ stateRef }: { stateRef: StateRef }) {
+  stateRef.current = useAppState();
+  return null;
+}
+
+describe('typing preserves chapter metadata', () => {
+  function seedWithMetadata() {
+    localStorage.clear();
+    seed(RAW);
+    const stored = JSON.parse(localStorage.getItem('dovepress-state') ?? '{}');
+    const ids: string[] = stored.chapters.map((c: { id: string }) => c.id);
+    stored.chapters = stored.chapters.map((c: Record<string, unknown>, index: number) =>
+      index === 0
+        ? { ...c, partId: 'p1', headingImageId: 'img-1', includeInToc: false }
+        : { ...c, headingImageId: 'img-2' },
+    );
+    stored.parts = [{ id: 'p1', title: 'Part One', number: 1, order: 0 }];
+    localStorage.setItem('dovepress-state', JSON.stringify(stored));
+    return ids;
+  }
+
+  function renderWithState() {
+    const stateRef: StateRef = { current: null };
+    render(
+      <AppProvider>
+        <StateProbe stateRef={stateRef} />
+        <ManuscriptPanel />
+      </AppProvider>,
+    );
+    return stateRef;
+  }
+
+  function typeText(value: string) {
+    act(() => {
+      fireEvent.change(manuscript(), { target: { value } });
+    });
+  }
+
+  it('keeps metadata and id when one character is typed', () => {
+    const ids = seedWithMetadata();
+    const stateRef = renderWithState();
+
+    typeText(RAW.replace('First para.', 'First para!'));
+
+    const chapters = stateRef.current!.chapters;
+    expect(chapters[0]!.id).toBe(ids[0]);
+    expect(chapters[0]!.partId).toBe('p1');
+    expect(chapters[0]!.headingImageId).toBe('img-1');
+    expect(chapters[0]!.includeInToc).toBe(false);
+  });
+
+  it('keeps metadata when a heading is renamed', () => {
+    const ids = seedWithMetadata();
+    const stateRef = renderWithState();
+
+    typeText(RAW.replace('# Chapter One', '# Opening'));
+
+    const chapters = stateRef.current!.chapters;
+    expect(chapters[0]!.id).toBe(ids[0]);
+    expect(chapters[0]!.title).toBe('Opening');
+    expect(chapters[0]!.partId).toBe('p1');
+    expect(chapters[0]!.headingImageId).toBe('img-1');
+  });
+
+  it('does not move a deleted heading’s metadata onto the remaining chapter', () => {
+    const ids = seedWithMetadata();
+    const stateRef = renderWithState();
+
+    typeText('# Chapter One\n\nFirst para.\n\nSecond para.\n');
+
+    const chapters = stateRef.current!.chapters;
+    expect(chapters).toHaveLength(1);
+    expect(chapters[0]!.id).toBe(ids[0]);
+    expect(chapters[0]!.partId).toBe('p1');
+    expect(chapters.some((c) => c.headingImageId === 'img-2')).toBe(false);
   });
 });
