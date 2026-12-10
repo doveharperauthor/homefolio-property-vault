@@ -8,13 +8,13 @@ export function OpenApp({ outline = false }: { outline?: boolean }) {
 export function WebsiteFrame({ children }: { children: ReactNode }) {
   return <div className="website">
     <header className="site-header"><nav className="site-column" aria-label="Main navigation">
-      <Link to="/" className="site-brand">DovePress</Link>
+      <Link to="/" className="site-brand"><img src="/dovepress-wordmark.svg" alt="DovePress" width={111} height={30} /></Link>
       <div className="site-nav-links"><Link to="/features">Features</Link><Link to="/pricing">Pricing</Link><Link to="/pricing" hash="faq">FAQ</Link></div>
       <OpenApp outline />
     </nav></header>
     <main className="site-column site-main">{children}</main>
     <footer className="site-footer"><div className="site-column">
-      <Link to="/" className="site-brand">DovePress</Link>
+      <Link to="/" className="site-brand"><img src="/dovepress-wordmark.svg" alt="DovePress" width={74} height={20} /></Link>
       <nav aria-label="Footer navigation"><Link to="/">Home</Link><Link to="/publisher">Open App</Link><Link to="/pricing">Pricing</Link><Link to="/features">Features</Link><Link to="/pricing" hash="faq">FAQ</Link></nav>
       <a href="mailto:hello@dovepress.app">hello@dovepress.app</a>
       <p className="site-socials">

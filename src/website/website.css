@@ -3,7 +3,8 @@
  *
  * Website-only. The formatter app at /publisher uses src/styles.css (Tailwind) and never
  * loads this file; website pages never load styles.css. No Tailwind, no remote fonts:
- * text uses the system sans-serif stack.
+ * body text uses the system sans-serif stack; headlines (h1-h3 in .site-main) use a local
+ * Fraunces file (/fonts/fraunces-bold.woff2).
  *
  * The reset below only does things Tailwind's preflight also does, so if both sheets are
  * briefly present during a client-side navigation, the app's look does not change.
@@ -11,6 +12,15 @@
  * Colours are forced light. The app's saved dark-mode preference (html.dark) must never
  * recolour the website.
  */
+
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  /* Latin subset of Fraunces Bold, generated from fraunces-bold.ttf (which the app still uses). */
+  src: url("/fonts/fraunces-bold.woff2") format("woff2");
+}
 
 /* ---- Small reset ---- */
 *,
@@ -130,12 +140,36 @@ html.dark:has(.website) body {
 /* ---- Page shell ---- */
 .site-column { width: 100%; max-width: 480px; margin-inline: auto; padding-inline: 16px; }
 .site-header { border-bottom: 1px solid var(--site-border); padding-top: env(safe-area-inset-top, 0px); }
-.site-header nav { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding-block: 16px; }
-.website .site-brand { font-size: 18px; font-weight: 700; text-decoration: none; }
+/*
+ * Wordmark clear space: empty space on every side >= height of the "D" (about 0.754 x rendered height).
+ * Header: height 30px, width 111px (30 x 3.70). "D" = 22.6px, so clear space is 23px.
+ *   left   16px column padding + 7px brand padding           = 23px
+ *   top    16px nav padding + 9px brand padding (+ safe area) = 25px
+ *   bottom 9px brand padding + 14px row gap (to nav links)    = 23px
+ *   right  11px brand padding + 12px column gap (to button)   = 23px
+ *   The brand link box is 48px tall (129x48 touch target), so the first row is 48px
+ *   (button is 47px) and the wordmark stays centered on the button. Fits a 280px-wide screen.
+ *   The 7px left padding indents the wordmark from the nav links below it on purpose,
+ *   so there is 23px of space between it and the screen edge.
+ * Footer: height 20px, width 74px. "D" = 15.1px, so clear space is 16px.
+ *   left 16px column padding, top 24px footer padding + 2px brand padding,
+ *   bottom 2px brand padding + 16px flex gap, nothing to the right.
+ * The SVG is never stretched: CSS sets only the height and width is auto, so the aspect ratio
+ * (1993.3 : 538.8) comes from the file. The width/height attributes only reserve space before load.
+ */
+.site-header nav { display: grid; grid-template-columns: 1fr auto; gap: 14px 12px; align-items: center; padding-block: 16px; }
+.website .site-brand { display: block; line-height: 0; text-decoration: none; }
+.website .site-brand:hover { opacity: 1; }
+.website .site-brand img { display: block; width: auto; max-width: none; }
+.site-header .site-brand { justify-self: start; padding: 9px 11px 9px 7px; }
+.site-header .site-brand img { height: 30px; }
 .site-nav-links { display: flex; gap: 16px; grid-column: 1 / -1; grid-row: 2; }
 
 /* ---- Main content ---- */
 .site-main { padding-block: 24px; display: flex; flex-direction: column; gap: 24px; }
+.site-main h1,
+.site-main h2,
+.site-main h3 { font-family: "Fraunces", Georgia, "Times New Roman", serif; }
 .site-main h1 { font-size: 28px; font-weight: 700; line-height: 1.2; }
 .site-main h2 { font-size: 18px; font-weight: 700; line-height: 1.2; }
 .site-main h3 { font-size: 16px; font-weight: 700; line-height: 1.2; }
@@ -223,5 +257,7 @@ html.dark:has(.website) body {
 /* ---- Footer ---- */
 .site-footer { border-top: 1px solid var(--site-border); padding-top: 24px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
 .site-footer .site-column { display: flex; flex-direction: column; gap: 16px; }
+.site-footer .site-brand { align-self: flex-start; padding-block: 2px; }
+.site-footer .site-brand img { height: 20px; }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: 12px 16px; }
 .site-socials { font-size: 13px; line-height: 1.5; }
