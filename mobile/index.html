@@ -75,5 +75,46 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/mobile-entry.tsx"></script>
+    <script>
+      (function () {
+        var shown = false;
+        function showStartupFailure() {
+          if (shown) return;
+          var root = document.getElementById('root');
+          if (!root || root.children.length > 0) return;
+          shown = true;
+          try {
+            var box = document.createElement('div');
+            box.setAttribute('role', 'alert');
+            box.style.cssText = 'font-family:-apple-system,system-ui,sans-serif;max-width:480px;margin:48px auto;padding:0 24px;color:#111;background:#fff;line-height:1.5;';
+            var title = document.createElement('h1');
+            title.style.cssText = 'font-size:20px;margin:0 0 8px;';
+            title.textContent = "DovePress didn't start";
+            var body = document.createElement('p');
+            body.style.margin = '0';
+            body.textContent = 'The app files did not load. Reload to try again.';
+            box.appendChild(title);
+            box.appendChild(body);
+            root.parentNode.insertBefore(box, root);
+            if (window.MutationObserver) {
+              var observer = new MutationObserver(function () {
+                if (root.children.length > 0) {
+                  observer.disconnect();
+                  if (box.parentNode) box.parentNode.removeChild(box);
+                }
+              });
+              observer.observe(root, { childList: true });
+            }
+          } catch (e) {}
+        }
+        // A module script that fails to load fires "error" on the <script> element; it only reaches window in the capture phase.
+        window.addEventListener('error', function (event) {
+          var t = event && event.target;
+          if (t && t.tagName === 'SCRIPT' && t.type === 'module') showStartupFailure();
+        }, true);
+        // Module scripts run before "load"; an empty #root 5 s later means the app did not mount.
+        window.addEventListener('load', function () { setTimeout(showStartupFailure, 5000); });
+      })();
+    </script>
   </body>
 </html>
