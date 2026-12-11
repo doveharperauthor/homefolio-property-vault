@@ -95,12 +95,12 @@ export const ReplaceManuscriptModal: React.FC<ReplaceManuscriptModalProps> = ({
       >
         <div className="p-4 border-b border-black dark:border-white">
           <h2 id="replace-manuscript-title" className="text-[16px] font-bold">
-            Replace current manuscript?
+            Replace your current book?
           </h2>
         </div>
         <div className="p-4">
           <p id="replace-manuscript-message" className="text-[15px] break-words">
-            {`Importing "${fileName}" will replace the manuscript currently in the app.`}
+            {`"${fileName}" will take the place of the book in the app now.`}
           </p>
         </div>
         <div className="p-4 border-t border-black dark:border-white flex gap-2">

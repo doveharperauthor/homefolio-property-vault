@@ -887,19 +887,41 @@ export function v2DocumentPath(
   return Object.keys(zip.files).some((entryPath) => entryPath.startsWith(pkg)) ? null : rtf;
 }
 
-// F5: a Text item with notes or a synopsis but no content file most likely lost
-// that file in a partial copy. A genuinely empty document has no sidecar files
-// (spec §4.2).
-function notePossiblyIncomplete(id: string, ctx: ParseContext): void {
+// F5: a Text item with real author notes but no content file most likely lost
+// that file in a partial copy. Only a notes file that parses as RTF and has
+// non-empty text counts. Synopses, empty or unreadable notes, and empty
+// structural docs (part titles, non-text content such as content.rb) do not
+// signal a partial copy.
+async function notePossiblyIncomplete(id: string, ctx: ParseContext): Promise<void> {
   if (id === '') return;
   const v3 = ctx.version === '3';
   const base = v3 ? `${ctx.bundleRoot}Files/Data/${id}/` : `${ctx.bundleRoot}Files/Docs/${id}`;
   const contentPaths = v3 ? [`${base}content.rtf`] : [`${base}.rtf`, `${base}.rtfd/TXT.rtf`];
   if (contentPaths.some((path) => ctx.zip.file(path))) return;
-  const sidecars = v3
-    ? [`${base}notes.rtf`, `${base}synopsis.txt`]
-    : [`${base}.notes.rtf`, `${base}.synopsis.txt`];
-  if (!sidecars.some((path) => ctx.zip.file(path))) return;
+  // Any other content file means the copy kept this doc's content, even if it
+  // is not readable text. v3: any content.* file (content.rb, content.zip,
+  // PDFs), except the content.rtf sidecars (content.styles, content.comments,
+  // content.xml). v2: anything inside an <id>.rtfd package; readDocument
+  // reports its read failure.
+  const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const otherContent = v3
+    ? new RegExp(`^${escapedBase}content\\.(?!styles$|comments$|xml$)`)
+    : new RegExp(`^${escapedBase}\\.rtfd/`);
+  if (ctx.zip.file(otherContent).length > 0) return;
+  // v2 note files carry an underscore suffix (e.g. 12_notes.rtf).
+  const notesPath = v3 ? `${base}notes.rtf` : `${base}_notes.rtf`;
+  const notesEntry = ctx.zip.file(notesPath);
+  if (!notesEntry) return;
+  try {
+    const buffer = await notesEntry.async('arraybuffer');
+    if (buffer.byteLength === 0) return;
+    const header = new TextDecoder('windows-1252').decode(new Uint8Array(buffer, 0, Math.min(5, buffer.byteLength)));
+    if (!header.startsWith('{\\rtf')) return;
+    if (parseRtfText(buffer).trim() === '') return;
+  } catch {
+    // A corrupt notes entry cannot prove real notes exist, so it never warns.
+    return;
+  }
   ctx.possiblyIncompleteCount += 1;
 }
 
@@ -1005,7 +1027,7 @@ async function convertItem(
   const title = childText(el, 'Title');
   const meta = childEl(el, 'MetaData');
   const includeInCompile = childText(meta, 'IncludeInCompile') !== 'No';
-  if (binderType === 'Text' && includeInCompile) notePossiblyIncomplete(id, ctx);
+  if (binderType === 'Text' && includeInCompile) await notePossiblyIncomplete(id, ctx);
   const { markdown, footnotes, pendingImages, counts } = await readDocument(id, title, ctx);
 
   const sectionDefaults = parseSectionDefaults(meta);

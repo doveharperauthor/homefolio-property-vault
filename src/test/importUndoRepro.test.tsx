@@ -261,7 +261,7 @@ async function replaceImport(container: HTMLElement, file: File): Promise<void> 
   await waitFor(
     () => {
       const modal = screen.queryByText('Import Scrivener Project');
-      const confirm = screen.queryByText('Replace current manuscript?');
+      const confirm = screen.queryByText('Replace your current book?');
       expect(modal ?? confirm).toBeTruthy();
     },
     SLOW,
@@ -269,10 +269,10 @@ async function replaceImport(container: HTMLElement, file: File): Promise<void> 
   if (screen.queryByText('Import Scrivener Project')) {
     fireEvent.click(screen.getByRole('button', { name: 'Import with this structure' }));
   }
-  await screen.findByText('Replace current manuscript?', {}, SLOW);
+  await screen.findByText('Replace your current book?', {}, SLOW);
   fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
   await waitFor(
-    () => expect(screen.queryByText('Replace current manuscript?')).toBeNull(),
+    () => expect(screen.queryByText('Replace your current book?')).toBeNull(),
     SLOW,
   );
 }
@@ -400,7 +400,7 @@ describe('undo after a Replace-import (real panel commit path)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Replace' }, SLOW));
     await waitFor(() => expect(probe!.state.rawText).toContain('Imported body text.'), SLOW);
     // Dismiss the details popover, then re-decode the same file.
-    fireEvent.click(await screen.findByRole('button', { name: 'Keep as-is' }, SLOW));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep old details' }, SLOW));
     fireEvent.click(await screen.findByRole('button', { name: 'Re-decode' }, SLOW));
     await waitFor(() => expect(probe!.state.rawText).toContain('Imported body text.'), SLOW);
     fireEvent.click(await screen.findByRole('button', { name: 'Undo import' }, SLOW));

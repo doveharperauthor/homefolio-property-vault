@@ -58,7 +58,7 @@ export const ImportDetailsModal: React.FC<ImportDetailsModalProps> = ({
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // Focus Keep as-is on open: the safe default, so stray typing can't
+    // Focus Keep old details on open: the safe default, so stray typing can't
     // overwrite a field before the user has read the summary.
     keepRef.current?.focus();
 
@@ -187,7 +187,7 @@ export const ImportDetailsModal: React.FC<ImportDetailsModalProps> = ({
             onClick={onKeep}
             className={`${BUTTON} bg-white dark:bg-black text-black dark:text-white`}
           >
-            Keep as-is
+            Keep old details
           </button>
           <button
             type="button"

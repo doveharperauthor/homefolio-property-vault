@@ -181,7 +181,7 @@ async function replaceImport(container: HTMLElement) {
   await uploadFile(container, await scrivenerFile(draftWithCounts(), FILE));
   const takeover = await screen.findByRole(
     'dialog',
-    { name: 'Replace current manuscript?' },
+    { name: 'Replace your current book?' },
     SLOW,
   );
   fireEvent.click(within(takeover).getByRole('button', { name: 'Replace' }));
@@ -229,11 +229,11 @@ describe('post-import book details popover', () => {
     expect(probe.frontMatter.author).toBe('Old Author');
   });
 
-  it('(c) Keep as-is closes and leaves the details untouched', async () => {
+  it('(c) Keep old details closes and leaves the details untouched', async () => {
     const { container } = renderPanel(RAW);
     const dialog = await replaceImport(container);
     const before = JSON.parse(JSON.stringify(probe.frontMatter));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep as-is' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep old details' }));
     await waitFor(() => expect(popover()).toBeNull());
     expect(probe.frontMatter).toEqual(before);
     expect(probe.books.find((b: any) => b.id === probe.activeBookId)?.title).toBe('Old Title');
@@ -243,7 +243,7 @@ describe('post-import book details popover', () => {
     const { container } = renderPanel('');
     await uploadFile(container, await scrivenerFile(draftWithCounts(), FILE));
     await waitFor(() => expect(probe.rawText).toContain('Before.'), SLOW);
-    expect(screen.queryByRole('dialog', { name: 'Replace current manuscript?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Replace your current book?' })).toBeNull();
     expect(popover()).toBeNull();
   });
 
@@ -252,12 +252,12 @@ describe('post-import book details popover', () => {
     await uploadFile(container, await scrivenerFile(draftWithCounts(), FILE));
     const takeover = await screen.findByRole(
       'dialog',
-      { name: 'Replace current manuscript?' },
+      { name: 'Replace your current book?' },
       SLOW,
     );
     fireEvent.click(within(takeover).getByRole('button', { name: 'Cancel' }));
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Replace current manuscript?' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Replace your current book?' })).toBeNull(),
     );
     expect(popover()).toBeNull();
     expect(probe.rawText).toBe(RAW);
