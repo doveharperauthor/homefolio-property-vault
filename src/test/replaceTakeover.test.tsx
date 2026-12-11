@@ -51,10 +51,10 @@ describe('ReplaceManuscriptModal', () => {
 
   it('names the incoming file and offers exactly Cancel and Replace', () => {
     renderModal('Scrivener Manual.zip');
-    const dialog = screen.getByRole('dialog', { name: 'Replace current manuscript?' });
+    const dialog = screen.getByRole('dialog', { name: 'Replace your current book?' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(
-      screen.getByText('Importing "Scrivener Manual.zip" will replace the manuscript currently in the app.'),
+      screen.getByText('"Scrivener Manual.zip" will take the place of the book in the app now.'),
     ).toBeTruthy();
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Replace']);
   });
@@ -277,7 +277,7 @@ async function uploadAndReachTakeover(container: HTMLElement, file: File) {
   fireEvent.change(input, { target: { files: [file] } });
   await screen.findByText('Import Scrivener Project', {}, SLOW);
   fireEvent.click(screen.getByRole('button', { name: 'Import with this structure' }));
-  return screen.findByRole('dialog', { name: 'Replace current manuscript?' }, SLOW);
+  return screen.findByRole('dialog', { name: 'Replace your current book?' }, SLOW);
 }
 
 describe('replace takeover in ManuscriptPanel', () => {
@@ -299,7 +299,7 @@ describe('replace takeover in ManuscriptPanel', () => {
     );
     expect(
       within(dialog).getByText(
-        'Importing "manual.scriv.zip" will replace the manuscript currently in the app.',
+        '"manual.scriv.zip" will take the place of the book in the app now.',
       ),
     ).toBeTruthy();
     expect(probe!.state.rawText).toBe(RAW);
@@ -314,7 +314,7 @@ describe('replace takeover in ManuscriptPanel', () => {
     const historyLength = probe!.history.past.length;
     fireEvent.mouseDown(dialog);
     fireEvent.click(dialog);
-    expect(screen.getByRole('dialog', { name: 'Replace current manuscript?' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Replace your current book?' })).toBeTruthy();
     expect(probe!.state.rawText).toBe(RAW);
     expect(probe!.history.past.length).toBe(historyLength);
   });
@@ -323,7 +323,7 @@ describe('replace takeover in ManuscriptPanel', () => {
     const { container } = renderPanel(RAW);
     await uploadAndReachTakeover(container, await scrivenerFile(nestedDraft(), 'manual.scriv.zip'));
     fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(screen.getByRole('dialog', { name: 'Replace current manuscript?' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Replace your current book?' })).toBeTruthy();
     expect(probe!.state.rawText).toBe(RAW);
   });
 
@@ -336,7 +336,7 @@ describe('replace takeover in ManuscriptPanel', () => {
     const historyLength = probe!.history.past.length;
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Replace current manuscript?' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Replace your current book?' })).toBeNull(),
     );
     expect(probe!.state.rawText).toBe(RAW);
     expect(probe!.history.past.length).toBe(historyLength);
@@ -354,7 +354,7 @@ describe('replace takeover in ManuscriptPanel', () => {
     expect(uploadMock).toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Replace current manuscript?' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Replace your current book?' })).toBeNull(),
     );
     expect(deleteImageMock).toHaveBeenCalledWith('img-1');
     expect(probe!.state.rawText).toBe(RAW);
@@ -367,10 +367,10 @@ describe('replace takeover in ManuscriptPanel', () => {
     if (!input) throw new Error('manuscript file input not found');
     const md = '# One\n\n![a](image:live-1)\n\n![b](image:fresh-2)\n\nImported text.';
     fireEvent.change(input, { target: { files: [new File([md], 're.md', { type: 'text/markdown' })] } });
-    const dialog = await screen.findByRole('dialog', { name: 'Replace current manuscript?' }, SLOW);
+    const dialog = await screen.findByRole('dialog', { name: 'Replace your current book?' }, SLOW);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Replace current manuscript?' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Replace your current book?' })).toBeNull(),
     );
     expect(deleteImageMock).toHaveBeenCalledWith('fresh-2');
     expect(deleteImageMock).not.toHaveBeenCalledWith('live-1');
@@ -386,7 +386,7 @@ describe('replace takeover in ManuscriptPanel', () => {
     const historyLength = probe!.history.past.length;
     fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }));
     await waitFor(() => expect(probe!.state.rawText).toContain('Scene one text.'), SLOW);
-    expect(screen.queryByRole('dialog', { name: 'Replace current manuscript?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Replace your current book?' })).toBeNull();
     expect(probe!.history.past.length).toBe(historyLength + 1);
     expect(probe!.history.past[probe!.history.past.length - 1]!.label).toBe(
       'Imported Scrivener project',
@@ -404,6 +404,6 @@ describe('replace takeover in ManuscriptPanel', () => {
     await screen.findByText('Import Scrivener Project', {}, SLOW);
     fireEvent.click(screen.getByRole('button', { name: 'Import with this structure' }));
     await waitFor(() => expect(probe!.state.rawText).toContain('Scene one text.'), SLOW);
-    expect(screen.queryByRole('dialog', { name: 'Replace current manuscript?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Replace your current book?' })).toBeNull();
   });
 });

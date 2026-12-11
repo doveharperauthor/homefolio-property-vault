@@ -322,15 +322,15 @@ async function uploadToTakeover(container: HTMLElement, file: File): Promise<voi
 
   await screen.findByText('Import Scrivener Project', {}, SLOW);
   fireEvent.click(screen.getByRole('button', { name: 'Import with this structure' }));
-  await screen.findByText('Replace current manuscript?', {}, SLOW);
+  await screen.findByText('Replace your current book?', {}, SLOW);
 }
 
 async function replaceAndDismissDetails(): Promise<void> {
   fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
-  await waitFor(() => expect(screen.queryByText('Replace current manuscript?')).toBeNull(), SLOW);
+  await waitFor(() => expect(screen.queryByText('Replace your current book?')).toBeNull(), SLOW);
   // The details popover only appears once the import has committed.
-  fireEvent.click(await screen.findByRole('button', { name: 'Keep as-is' }, SLOW));
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep as-is' })).toBeNull(), SLOW);
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep old details' }, SLOW));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep old details' })).toBeNull(), SLOW);
 }
 
 const SEED_TITLES = CHAPTERS_A.map((c) => c.title);
@@ -417,7 +417,7 @@ describe('Round 28 G: manual-scale Scrivener import guard', () => {
 
     await uploadToTakeover(container, built.file);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByText('Replace current manuscript?')).toBeNull(), SLOW);
+    await waitFor(() => expect(screen.queryByText('Replace your current book?')).toBeNull(), SLOW);
 
     expect(book()).toEqual(before);
     expect(chapters().map((c) => c.title)).toEqual(SEED_TITLES);

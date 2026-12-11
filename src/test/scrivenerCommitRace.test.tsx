@@ -225,7 +225,7 @@ describe('Scrivener commit and text typed during image upload (F1)', () => {
     });
 
     // The typed text is a manuscript now, so replacing it needs confirmation.
-    await screen.findByText('Replace current manuscript?', {}, SLOW);
+    await screen.findByText('Replace your current book?', {}, SLOW);
     expect(getState(probe).rawText).toBe(TYPED);
 
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }));

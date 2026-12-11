@@ -110,6 +110,32 @@ describe('Scrivener 2 import: .rtfd packages', () => {
     expect(projection.chapters[0]!.content).toContain('Readable text.');
     expect(projection.warnings).toContain('1 empty chapter was skipped.');
   });
+
+  // Round 29 (Opus review): the .rtfd package was copied, so F5 must not also
+  // claim a partial copy; readDocument's warning stands alone.
+  it('does not add the completeness warning when a .rtfd without TXT.rtf has real notes', async () => {
+    const zip = await scrivener2Zip({
+      'Files/Docs/7.rtfd/attachment.png': new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      'Files/Docs/7_notes.rtf': rtf('Remember the letter.'),
+      'Files/Docs/8.rtf': rtf('Readable text.'),
+    });
+    const project = await parseScrivenerProject(zip, 'Old.scriv.zip');
+
+    expect(project.warnings.some((w) => /could not be read/.test(w))).toBe(true);
+    expect(project.warnings.some((w) => w.includes('notes but no readable text file'))).toBe(false);
+  });
+
+  it('warns about a partial copy when v2 real notes have no content file (Round 29)', async () => {
+    const zip = await scrivener2Zip({
+      'Files/Docs/7_notes.rtf': rtf('Remember the letter.'),
+      'Files/Docs/8.rtf': rtf('Readable text.'),
+    });
+    const project = await parseScrivenerProject(zip, 'Old.scriv.zip');
+
+    expect(project.warnings).toContain(
+      '1 document had notes but no readable text file, so their text is missing. The project copy may be incomplete; zip the whole .scriv folder and import again.',
+    );
+  });
 });
 import type { AppError } from '../dovepress/errors';
 
