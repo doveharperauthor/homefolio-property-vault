@@ -279,7 +279,7 @@ async function importNestedViaModal(seedRaw: string) {
   await screen.findByText('Import Scrivener Project', {}, SLOW);
   fireEvent.click(screen.getByRole('button', { name: /Import with this structure/ }));
   if (seedRaw.trim()) {
-    await screen.findByText('Replace current manuscript?', {}, SLOW);
+    await screen.findByText('Replace your current book?', {}, SLOW);
     fireEvent.click(screen.getByRole('button', { name: /^Replace$/ }));
   }
   await waitFor(

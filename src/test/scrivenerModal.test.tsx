@@ -316,7 +316,7 @@ describe('Scrivener import modal', () => {
     );
     expect(getState(probe).rawText).toContain('Chapter A');
     expect(screen.queryByText(MODAL_TITLE)).toBeNull();
-    expect(screen.queryByText('Replace current manuscript?')).toBeNull();
+    expect(screen.queryByText('Replace your current book?')).toBeNull();
   });
 
   it('recomputes the outline when the structure option changes', async () => {
@@ -449,7 +449,7 @@ describe('Scrivener import modal', () => {
     const { probe } = await openModal(await nestedFixture(), RAW);
 
     fireEvent.click(screen.getByRole('button', { name: 'Import with this structure' }));
-    await screen.findByText('Replace current manuscript?');
+    await screen.findByText('Replace your current book?');
 
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
 
@@ -470,7 +470,7 @@ describe('Scrivener import modal', () => {
       () => expect(chapterTitles(probe)).toEqual(['Chapter 1', 'Chapter 2']),
       SLOW,
     );
-    expect(screen.queryByText('Replace current manuscript?')).toBeNull();
+    expect(screen.queryByText('Replace your current book?')).toBeNull();
     expect(getState(probe).parts?.[0]?.title).toBe('Part One');
   });
 
@@ -478,15 +478,15 @@ describe('Scrivener import modal', () => {
     const { probe } = await openModal(await nestedFixture(), RAW);
 
     fireEvent.click(screen.getByRole('button', { name: 'Import with this structure' }));
-    await screen.findByText('Replace current manuscript?');
+    await screen.findByText('Replace your current book?');
 
     fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Replace current manuscript?' })).getByRole('button', {
+      within(screen.getByRole('dialog', { name: 'Replace your current book?' })).getByRole('button', {
         name: 'Cancel',
       }),
     );
 
-    await waitFor(() => expect(screen.queryByText('Replace current manuscript?')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Replace your current book?')).toBeNull());
     expect(getState(probe).rawText).toBe(RAW);
     expect(chapterTitles(probe)).toEqual(INITIAL_TITLES);
   });

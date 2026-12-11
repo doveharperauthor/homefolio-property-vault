@@ -270,4 +270,46 @@ describe('Scrivener possibly-incomplete project warning (F5)', () => {
     const parsed = await parseFixture({});
     expect(completenessLines(parsed)).toEqual([]);
   });
+
+  it('does not warn for a synopsis-only Text item with no content file (Round 29)', async () => {
+    const parsed = await parseFixture({ 'synopsis.txt': 'A quiet part title.' });
+    expect(completenessLines(parsed)).toEqual([]);
+  });
+
+  it('does not warn when notes.rtf parses to whitespace only (Round 29)', async () => {
+    const parsed = await parseFixture({ 'notes.rtf': rtf('   ') });
+    expect(completenessLines(parsed)).toEqual([]);
+  });
+
+  it('does not warn when notes.rtf is not valid RTF (Round 29)', async () => {
+    const parsed = await parseFixture({ 'notes.rtf': 'not an rtf file at all' });
+    expect(completenessLines(parsed)).toEqual([]);
+  });
+
+  it('does not warn for a Text item with only non-text content files (Round 29)', async () => {
+    const parsed = await parseFixture({ 'content.rb': 'puts 1', 'synopsis.txt': 'Build script.' });
+    expect(completenessLines(parsed)).toEqual([]);
+  });
+
+  // Opus review (Round 29): non-text content present means the copy kept the doc.
+  it('does not warn when real notes accompany a non-text content file (Round 29)', async () => {
+    const parsed = await parseFixture({ 'content.rb': 'puts 1', 'notes.rtf': rtf('Remember the letter.') });
+    expect(completenessLines(parsed)).toEqual([]);
+  });
+
+  it('still warns when only the content.styles sidecar survives (Round 29)', async () => {
+    const parsed = await parseFixture({ 'content.styles': '0', 'notes.rtf': rtf('Remember the letter.') });
+    expect(completenessLines(parsed)).toEqual([
+      '1 document had notes but no readable text file, so their text is missing. The project copy may be incomplete; zip the whole .scriv folder and import again.',
+    ]);
+  });
+
+  it('does not warn for a Scrivener empty-notes RTF skeleton (Round 29)', async () => {
+    const skeleton =
+      '{\\rtf1\\ansi\\ansicpg1252\\cocoartf2821\\cocoatextscaling0\\cocoaplatform0' +
+      '{\\fonttbl\\f0\\fnil\\fcharset0 Helvetica;}{\\colortbl;\\red255\\green255\\blue255;}' +
+      '{\\*\\expandedcolortbl;;}\\pard\\tx720\\partightenfactor0\\f0\\fs24 \\cf0 \\par}';
+    const parsed = await parseFixture({ 'notes.rtf': skeleton });
+    expect(completenessLines(parsed)).toEqual([]);
+  });
 });
