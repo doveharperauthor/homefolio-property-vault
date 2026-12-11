@@ -6,7 +6,7 @@
  *   1. The <header> carries safe-area-content (not safe-top).
  *   2. The bleed div is present, aria-hidden, and carries safe-area-bleed.
  *   3. All tappable header content is inside header-content (below the bleed).
- *   4. The viewport meta in index.html contains viewport-fit=cover.
+ *   4. The viewport meta in mobile/index.html contains viewport-fit=cover.
  *   5. The viewport meta in __root.tsx contains viewport-fit=cover.
  */
 
@@ -236,10 +236,10 @@ describe('Safe-area bleed survives Find -> Go to match -> exit Find -> tab switc
 })
 
 describe('Viewport meta contains viewport-fit=cover', () => {
-  it('index.html viewport meta includes viewport-fit=cover', async () => {
+  it('mobile/index.html viewport meta includes viewport-fit=cover', async () => {
     // Read the raw file text via a dynamic import of the raw string.
     // Vite's ?raw suffix makes this available in tests.
-    const { default: html } = await import('../../index.html?raw')
+    const { default: html } = await import('../../mobile/index.html?raw')
     expect(html).toMatch(/viewport-fit=cover/)
   })
 
