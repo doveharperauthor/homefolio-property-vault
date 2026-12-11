@@ -1,7 +1,6 @@
-
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { features, paragraph, plans, priceLabel } from './content';
+import { comparison, features, paragraph, plans, priceLabel, steps } from './content';
 
 export function OpenApp({ outline = false }: { outline?: boolean }) {
   return <Link to="/publisher" className={outline ? 'site-button-outline' : 'site-button'}>Open App</Link>;
@@ -9,41 +8,44 @@ export function OpenApp({ outline = false }: { outline?: boolean }) {
 export function WebsiteFrame({ children }: { children: ReactNode }) {
   return <div className="website">
     <header className="site-header"><nav className="site-column" aria-label="Main navigation">
-      <Link to="/" className="site-brand">DovePress</Link>
+      <Link to="/" className="site-brand"><img src="/dovepress-wordmark.svg" alt="DovePress" width={111} height={30} /></Link>
       <div className="site-nav-links"><Link to="/features">Features</Link><Link to="/pricing">Pricing</Link><Link to="/pricing" hash="faq">FAQ</Link></div>
-      <OpenApp />
+      <OpenApp outline />
     </nav></header>
     <main className="site-column site-main">{children}</main>
     <footer className="site-footer"><div className="site-column">
-      <Link to="/" className="site-brand">DovePress</Link>
+      <Link to="/" className="site-brand"><img src="/dovepress-wordmark.svg" alt="DovePress" width={74} height={20} /></Link>
       <nav aria-label="Footer navigation"><Link to="/">Home</Link><Link to="/publisher">Open App</Link><Link to="/pricing">Pricing</Link><Link to="/features">Features</Link><Link to="/pricing" hash="faq">FAQ</Link></nav>
       <a href="mailto:hello@dovepress.app">hello@dovepress.app</a>
-      <div className="site-socials">
-        <a href="https://x.com/dovepressapp">X: @dovepressapp</a>
-        <a href="https://www.threads.net/@dovepressapp">Threads: @dovepressapp</a>
-        <a href="https://www.instagram.com/dovepressapp/">Instagram: @dovepressapp</a>
-        <a href="https://www.tiktok.com/@dovepressapp">TikTok: @dovepressapp</a>
-        <a href="https://www.youtube.com/@dovepressapp">YouTube: @dovepressapp</a>
-      </div>
+      <p className="site-socials">
+        @dovepressapp on <a href="https://x.com/dovepressapp">X</a>, <a href="https://www.threads.net/@dovepressapp">Threads</a>, <a href="https://www.instagram.com/dovepressapp/">Instagram</a>, <a href="https://www.tiktok.com/@dovepressapp">TikTok</a>, and <a href="https://www.youtube.com/@dovepressapp">YouTube</a>
+      </p>
     </div></footer>
   </div>;
 }
 export function FeatureRows({ detail = false }: { detail?: boolean }) {
   return <div className="site-feature-list">{features.map((feature, index) => <article key={feature.id} className="site-feature">
     <span className="site-small site-muted">{String(index + 1).padStart(2, '0')}</span>
-    <h3>{feature.title}</h3><p className="site-muted">{paragraph}</p>
+    <h3>{feature.title}</h3><p className="site-muted">{feature.description}</p>
     <img src={feature.image} alt={feature.alt} width={780} height={1688} loading="lazy" />
-    {detail && <p className="site-muted">Lorem ipsum dolor sit amet, consectetur adipiscing elit. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>}
+    {detail && <p className="site-muted">{feature.detail}</p>}
+  </article>)}</div>;
+}
+function HomeFeatureRows() {
+  return <div className="site-rows">{features.map((feature, index) => <article key={feature.id} className="site-row">
+    <h3>{feature.title}</h3><p className="site-muted">{feature.description}</p>
+    <div className={`site-shot site-shot-${index + 1}`}><img src={feature.image} alt={feature.alt} width={780} height={1688} loading="lazy" /></div>
   </article>)}</div>;
 }
 export function HomePage() {
-  return <WebsiteFrame>
-    <section className="site-intro"><span className="site-small site-muted">DovePress</span><h1>Lorem ipsum dolor sit amet.</h1><p className="site-muted">Consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p><OpenApp /><a href="#how-it-works" className="site-button-outline">See how it works</a></section>
-    <section id="how-it-works"><h2>Lorem ipsum dolor sit amet.</h2><div className="site-steps">{['Lorem ipsum dolor sit amet.', 'Consectetur adipiscing elit.', 'Sed do eiusmod tempor.'].map((title, i) => <div className="site-step" key={title}><span className="site-step-number">{i + 1}</span><div><h3>{title}</h3><p className="site-muted">{i === 0 ? 'Lorem ipsum dolor sit amet, consectetur adipiscing elit.' : i === 1 ? 'Ut enim ad minim veniam, quis nostrud exercitation.' : 'Duis aute irure dolor in reprehenderit in voluptate.'}</p></div></div>)}</div></section>
-    <section><div className="site-section-heading"><h2>Features</h2><Link to="/features">Features</Link></div><FeatureRows /></section>
-    <section><h2>Pricing</h2><p className="site-muted">Lorem ipsum dolor sit amet. Consectetur adipiscing elit.</p><div className="site-price-summary">{plans.slice(0, 3).map(plan => <p key={plan.id}>{plan.name}: <strong>{priceLabel(plan.cents)}</strong></p>)}</div><Link to="/pricing" className="site-button-outline">Pricing</Link></section>
-    <section className="site-final"><h2>Lorem ipsum dolor sit amet.</h2><p className="site-muted">Ut enim ad minim veniam, quis nostrud exercitation.</p><OpenApp /></section>
-  </WebsiteFrame>;
+  return <WebsiteFrame><div className="site-home">
+    <section className="site-intro"><h1>Manuscript in. Ready-to-publish book out.</h1><p className="site-lead">Paste your manuscript in. Get a book that looks like a real book.</p><div className="site-intro-actions"><OpenApp /><a href="#how-it-works" className="site-button-outline">See how it works</a></div></section>
+    <section id="how-it-works"><h2>How it works</h2><div className="site-steps">{steps.map((step, i) => <div className="site-step" key={step.title}><span className="site-step-number">{i + 1}</span><div><h3>{step.title}</h3><p className="site-muted">{step.text}</p></div></div>)}</div></section>
+    <section><div className="site-section-heading"><h2>Features</h2><Link to="/features">All features</Link></div><HomeFeatureRows /></section>
+    <section><h2>How DovePress compares</h2><div className="site-compare">{comparison.map(row => <p key={row.name} className={row.name === 'DovePress' ? 'site-compare-ours' : undefined}><strong>{row.name}:</strong> {row.line}</p>)}</div></section>
+    <section><div className="site-section-heading"><h2>Pricing</h2><Link to="/pricing">Pricing details</Link></div><p className="site-lead">Every feature in DovePress is free.</p><p className="site-muted">That includes EPUB and PDF export.</p></section>
+    <section className="site-final"><h2>Your book is written. Now make it look like one.</h2><p className="site-lead">Free. No account. Nothing to install.</p><OpenApp /></section>
+  </div></WebsiteFrame>;
 }
 export function FeaturesPage() {
   return <WebsiteFrame><section><h1>Lorem ipsum dolor sit amet.</h1><p className="site-muted">{paragraph}</p></section><section><h2>Features</h2><FeatureRows detail /></section><section><OpenApp /></section></WebsiteFrame>;
