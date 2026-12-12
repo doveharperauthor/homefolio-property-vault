@@ -159,20 +159,19 @@ afterEach(() => {
 });
 
 describe('ChaptersPanel — word counts', () => {
+  // Canonical count (bookWords.ts) includes the chapter title, so
+  // "Chapter One" adds 2 words to every case.
   const cases = [
-    { content: '', count: 0 },
-    { content: 'solo', count: 1 },
-    { content: words(500), count: 500 },
-    { content: 'one\ntwo three\n\nfour', count: 4 },
+    { content: '', count: 2 }, // title only
+    { content: 'solo', count: 3 }, // 2 + 1
+    { content: words(500), count: 502 }, // 2 + 500
+    { content: 'one\ntwo three\n\nfour', count: 6 }, // 2 + 4
   ];
 
   cases.forEach(({ content, count }) => {
-    // New meta line (Step 6): `N words` + ` · M min read` at 200 wpm,
-    // read time omitted when the chapter is empty.
-    const chip =
-      count === 0
-        ? '0 words'
-        : `${count.toLocaleString()} words · ${Math.ceil(count / 200)} min read`;
+    // Meta line (Step 6): `N words · M min read` at 200 wpm. The 0-word form
+    // (read time omitted) is unreachable here because the title always counts.
+    const chip = `${count.toLocaleString()} words · ${Math.ceil(count / 200)} min read`;
     it(`shows meta ${chip}`, () => {
       seed([{ id: 'c1', title: 'Chapter One', content, order: 0 }]);
       renderPanel();
@@ -182,28 +181,32 @@ describe('ChaptersPanel — word counts', () => {
 });
 
 describe('ChaptersPanel — reading time', () => {
+  // `body` = words in content; `count` = canonical (body + 2 title words).
   const cases = [
-    { count: 1, minutes: 1 },
-    { count: 250, minutes: 2 },
-    { count: 251, minutes: 2 },
-    { count: 500, minutes: 3 },
-    { count: 501, minutes: 3 },
+    { body: 1, count: 3, minutes: 1 },
+    { body: 250, count: 252, minutes: 2 },
+    { body: 251, count: 253, minutes: 2 },
+    { body: 500, count: 502, minutes: 3 },
+    { body: 501, count: 503, minutes: 3 },
   ];
 
-  it('shows no read time for 0 words', () => {
+  // A titled chapter can no longer show the 0-word meta: the title alone
+  // counts ("Chapter One" = 2 words), so an empty body reads "2 words · 1 min read".
+  // The omit-read-time-at-0 branch is unreachable for titled chapters.
+  it('counts the title for a chapter with an empty body', () => {
     seed([{ id: 'c1', title: 'Chapter One', content: '', order: 0 }]);
     renderPanel();
-    expect(screen.getByText('0 words')).toBeTruthy();
-    expect(screen.queryByText(/min read/)).toBeNull();
+    expect(screen.getByText('2 words · 1 min read')).toBeTruthy();
+    expect(screen.queryByText('0 words')).toBeNull();
   });
 
-  cases.forEach(({ count, minutes }) => {
-    it(`shows "${minutes} min read" in the meta line for ${count} words`, () => {
+  cases.forEach(({ body, count, minutes }) => {
+    it(`shows "${minutes} min read" in the meta line for ${count} words (${body} in body)`, () => {
       seed([
         {
           id: 'c1',
           title: 'Chapter One',
-          content: words(count),
+          content: words(body),
           order: 0,
         },
       ]);

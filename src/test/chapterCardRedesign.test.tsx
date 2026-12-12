@@ -315,7 +315,9 @@ describe('slim chapter card (Step 6)', () => {
 
   it('header shows live counts and ? opens the instruction popover', () => {
     seed();
-    expect(screen.getByText(/2 chapters · 6 words/)).toBeTruthy();
+    // Canonical count = title words + content words. Titles "Chapter One" (2)
+    // and "Chapter Two" (2) add 4 to the 6 content words: 10.
+    expect(screen.getByText(/2 chapters · 10 words/)).toBeTruthy();
     expect(screen.queryByText(/auto-detected from your manuscript/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Chapters help' }));
     expect(screen.getByText(/auto-detected from your manuscript/)).toBeTruthy();

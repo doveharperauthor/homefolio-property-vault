@@ -69,9 +69,9 @@ describe('error catalog', () => {
       code: 'ERR_STORAGE_QUOTA_EXCEEDED',
       title: 'Browser storage is full',
       message:
-        "DovePress could not save your manuscript because the browser's local storage quota is exceeded.",
+        'Storage full: your latest changes are not saved in this browser. Export a backup now to keep them.',
       remediation:
-        'Download a .dovepress backup immediately, then clear browser data for this site or free space.',
+        'Select Download backup in the warning at the top of DovePress to keep a copy now, then free up storage in this browser. Your work stays in memory until you close this tab.',
       subsystem: 'STORAGE',
       severity: 'fatal',
     },

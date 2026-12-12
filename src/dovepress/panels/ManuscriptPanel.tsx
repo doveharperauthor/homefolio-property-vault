@@ -6,6 +6,7 @@ import { useAppState, useAppDispatch } from '../store';
 import { useHistory } from '../historyStore';
 import { detectChapters, detectChaptersWithFallback, dropEmptyChapters, emptyChaptersWarning, parseManuscriptFile, decodeBuffer } from '../chapterDetector';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
+import { countTextWords, countBookWords } from '../bookWords';
 import { splitEpigraph, joinEpigraph } from '../narrativeInsert';
 import { findUnclosedFences, unclosedFenceWarning } from '../narrativeInsert';
 import { parseContentBlocks } from '../narrativeBlocks';
@@ -15,9 +16,14 @@ import { SAMPLE_MANUSCRIPT, SAMPLE_FRONT_MATTER } from '../sample';
 import { toast } from 'sonner';
 import { cleanTypographicText } from '../typographyCleaner';
 import FindReplaceModal from '../components/FindReplaceModal';
-import { computeSplitPoint } from '../splitPoint';
+import {
+  computeSplitPoint,
+  isOutsideChapterSpan,
+  OUTSIDE_SPLIT_POINT,
+  splitBlockedMessage,
+} from '../splitPoint';
 import { splitChapter } from '../chapterOps';
-import { contentToRawOffset, getChapterRawMap, rawToContentOffset } from '../splitOffset';
+import { contentToRawOffset, getChapterRawMap, pointRawOffset, rawToContentOffset } from '../splitOffset';
 import { splitPreview, type SplitMode } from '../splitMode';
 import { SplitTitleDialog } from '../SplitTitleDialog';
 import { mergeDerivedChapterMetadata } from '../chapterMerge';
@@ -126,7 +132,7 @@ function tick(): Promise<void> {
 
 function wordCount(text: string): number {
   if (!text.trim()) return 0;
-  return text.trim().split(/\s+/).length;
+  return countTextWords(text);
 }
 
 function formatWordCount(n: number): string {
@@ -537,7 +543,10 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
   );
   const splitTargetChapter = inSplitMode && splitMode ? resolveSplitTarget(splitMode) : undefined;
   const splitPreviewLines =
-    inSplitMode && splitMode.point && splitTargetChapter
+    inSplitMode &&
+    splitMode.point &&
+    splitMode.point.blocked !== 'outside' &&
+    splitTargetChapter
       ? splitPreview(splitTargetChapter.content, splitMode.point.offset)
       : null;
 
@@ -633,10 +642,18 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
   );
 
   // Toolbar entry: the caret's chapter, point preset from the caret.
+  // One text drives detection, the caret mapping, the map, and the stored
+  // snapshot. Value and caret are both read live from the textarea:
+  // cursorPos state lags when the caret moved without a select/keyup event,
+  // and the map built here is the one every later tap and marker
+  // measurement rebuilds from splitMode.snapshot.
   const handleEnterSplitFromEditor = useCallback(() => {
     if (splitMode || !hasCaret) return;
-    const live = detectChapters(rawText);
-    const idx = chapterIndexAtCursor(rawText, cursorPos);
+    const ta = textareaRef.current;
+    const snapshot = ta?.value ?? liveRawTextRef.current;
+    const caret = ta ? ta.selectionStart : cursorPos;
+    const live = detectChapters(snapshot);
+    const idx = chapterIndexAtCursor(snapshot, caret);
     const liveChapter = live[idx];
     if (!liveChapter) return;
     const match = findByTitleOccurrence(
@@ -646,8 +663,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
     );
     if (!match) return;
     const chapter = match.chapter;
-    const map = getChapterRawMap(rawText, state.chapters, chapter.id);
-    const contentOffset = map ? rawToContentOffset(map, cursorPos) : 0;
+    const map = getChapterRawMap(snapshot, state.chapters, chapter.id);
     const title = chapter.title.trim();
     let occurrence = 0;
     for (let i = 0; i < match.index; i++) {
@@ -658,10 +674,12 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       title,
       occurrence,
       origin: 'editor',
-      snapshot: liveRawTextRef.current,
-      point: computeSplitPoint(chapter.content, contentOffset),
+      snapshot,
+      // No map: no point. Taps then report through the existing path
+      // instead of silently splitting at offset 0.
+      point: map ? computeSplitPoint(chapter.content, rawToContentOffset(map, caret)) : null,
     });
-  }, [splitMode, hasCaret, rawText, cursorPos, state.chapters, onSplitModeChange]);
+  }, [splitMode, hasCaret, cursorPos, state.chapters, onSplitModeChange]);
 
   const triggerBannerShake = useCallback(() => {
     setShakeBanner(true);
@@ -714,20 +732,36 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
   const measureMarker = useCallback(() => {
     const ta = textareaRef.current;
     const mirror = mirrorRef.current;
-    if (!ta || !mirror || !splitMode?.point) {
+    const chapter = splitMode ? resolveSplitTarget(splitMode) : undefined;
+    const map =
+      splitMode && chapter
+        ? getChapterRawMap(splitMode.snapshot, state.chapters, chapter.id)
+        : null;
+    // null for no point, no map, or an 'outside' tap: hide the marker
+    // instead of drawing it at the chapter start.
+    const rawOffset = splitMode ? pointRawOffset(map, splitMode.point) : null;
+    if (!ta || !mirror || !splitMode || rawOffset === null) {
       markerBaseTopRef.current = null;
       setMarkerTop(null);
       return;
     }
-    const chapter = resolveSplitTarget(splitMode);
-    if (!chapter) return;
-    const map = getChapterRawMap(splitMode.snapshot, state.chapters, chapter.id);
-    if (!map) return;
-    const rawOffset = contentToRawOffset(map, splitMode.point.offset);
     const cs = getComputedStyle(ta);
+    const px = (v: string) => parseFloat(v) || 0;
     mirror.style.whiteSpace = 'pre-wrap';
     mirror.style.wordBreak = cs.wordBreak;
     mirror.style.overflowWrap = cs.overflowWrap;
+    mirror.style.fontSize = cs.fontSize;
+    mirror.style.lineHeight = cs.lineHeight;
+    mirror.style.fontFamily = cs.fontFamily;
+    mirror.style.letterSpacing = cs.letterSpacing;
+    mirror.style.paddingTop = cs.paddingTop;
+    mirror.style.paddingRight = cs.paddingRight;
+    mirror.style.paddingBottom = cs.paddingBottom;
+    mirror.style.paddingLeft = cs.paddingLeft;
+    // clientWidth includes padding and excludes the scrollbar and borders.
+    // Adding the borders back gives a border-box width whose content box
+    // matches the textarea's wrapping width.
+    mirror.style.width = `${ta.clientWidth + px(cs.borderLeftWidth) + px(cs.borderRightWidth)}px`;
     mirror.textContent = '';
     mirror.append(document.createTextNode(splitMode.snapshot.slice(0, rawOffset)));
     const marker = document.createElement('span');
@@ -789,15 +823,28 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
 
   // Recompute the split point from a rawText caret offset. Taps outside
   // the split chapter clamp to its start/end (computeSplitPoint then blocks
-  // them as 'empty').
+  // them as 'empty'). The map is built from the entry snapshot, the text
+  // state.chapters was derived from. With no map the point is left
+  // unchanged; it is never guessed.
   const updateSplitPoint = useCallback(
     (rawOffset: number) => {
       if (!splitMode) return;
       const chapter = resolveSplitTarget(splitMode);
       if (!chapter) return;
-      const map = getChapterRawMap(liveRawTextRef.current, state.chapters, chapter.id);
+      const map = getChapterRawMap(splitMode.snapshot, state.chapters, chapter.id);
       if (!map) return;
-      const point = computeSplitPoint(chapter.content, rawToContentOffset(map, rawOffset));
+      // Fix 2: a tap outside this chapter's body used to clamp to offset 0
+      // and read as "Word 0 · One chapter would be empty" — indistinguishable
+      // from a broken feature. Name it instead. Bounds are the target
+      // chapter's own pieces (first body start .. last body end); the map
+      // is built for this chapter, so no cross-chapter piece can appear.
+      const firstPiece = map.pieces[0];
+      const lastPiece = map.pieces[map.pieces.length - 1];
+      if (!firstPiece || !lastPiece) return;
+      const span = { rawStart: firstPiece.rawStart, rawEnd: lastPiece.rawEnd };
+      const point = isOutsideChapterSpan(rawOffset, span)
+        ? OUTSIDE_SPLIT_POINT
+        : computeSplitPoint(chapter.content, rawToContentOffset(map, rawOffset));
       const prev = splitMode.point;
       if (
         !prev ||
@@ -827,14 +874,24 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       const text = e.target.value;
       // Split-mode backstop: iOS composition events cannot be cancelled,
       // so a change that slipped past beforeinput is undone here by
-      // restoring the entry snapshot (caret back to the last known spot).
+      // restoring the entry snapshot. The caret goes back to the split point
+      // (so it stays on the dashed line), or, with no point, to where this
+      // event left it, clamped to the snapshot. cursorPos is last-render
+      // state and can be stale, so it is not used.
       // Only the text is restored: chapters are already derived from the
       // snapshot, and re-dispatching SET_CHAPTERS would regenerate chapter
       // ids and orphan split mode.
       if (splitMode) {
         if (text !== splitMode.snapshot) {
+          const chapter = resolveSplitTarget(splitMode);
+          const map = chapter
+            ? getChapterRawMap(splitMode.snapshot, state.chapters, chapter.id)
+            : null;
+          const pointPos = pointRawOffset(map, splitMode.point);
+          const pos =
+            pointPos ?? Math.min(e.target.selectionStart ?? 0, splitMode.snapshot.length);
           dispatch({ type: 'SET_RAW_TEXT', payload: splitMode.snapshot });
-          pendingSelectionRef.current = { start: cursorPos, end: cursorPos };
+          pendingSelectionRef.current = { start: pos, end: pos };
         }
         return;
       }
@@ -862,7 +919,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       const chapters = mergeDerivedChapterMetadata(detectChapters(text), chaptersRef.current);
       dispatch({ type: 'SET_CHAPTERS', payload: chapters });
     },
-    [dispatch, rawText, showMarkerMsg, splitMode, cursorPos],
+    [dispatch, rawText, showMarkerMsg, splitMode, resolveSplitTarget, state.chapters],
   );
 
   const handleEditorKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -982,7 +1039,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
       setSummary({
         format: next.format,
         chapterCount: next.chapters.length,
-        words: wordCount(next.markdown),
+        words: countBookWords(next.chapters),
         warnings: next.warnings,
       });
       setPending(null);
@@ -1345,7 +1402,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
     );
   }, [dispatch, rawText, state.chapters]);
 
-  const count = wordCount(rawText);
+  const count = countBookWords(state.chapters);
 
   return (
     <div className="relative flex flex-col min-h-full w-full max-w-[480px] mx-auto p-4 pb-24 gap-4 bg-white dark:bg-black text-black dark:text-white">
@@ -1664,14 +1721,9 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
             </div>
             {splitMode.point ? (
               <>
-                {splitMode.point.blocked === 'empty' && (
+                {splitMode.point.blocked !== null && (
                   <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-                    One chapter would be empty.
-                  </p>
-                )}
-                {splitMode.point.blocked === 'inFence' && (
-                  <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-                    Can&apos;t split inside a poem, letter, chat or quote.
+                    {splitBlockedMessage(splitMode.point.blocked, splitMode.title)}
                   </p>
                 )}
                 {splitPreviewLines && (
@@ -1686,9 +1738,11 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
                     </p>
                   </>
                 )}
-                <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-                  Word {splitMode.point.wordIndex} · Character {splitMode.point.offset}
-                </p>
+                {splitMode.point.blocked !== 'outside' && (
+                  <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
+                    Word {splitMode.point.wordIndex} · Character {splitMode.point.offset}
+                  </p>
+                )}
               </>
             ) : (
               <p className="text-[13px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
@@ -1719,7 +1773,7 @@ const ManuscriptPanel: React.FC<ManuscriptPanelProps> = ({
           <div
             ref={mirrorRef}
             aria-hidden="true"
-            className="invisible absolute inset-0 overflow-hidden flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[15px] leading-relaxed font-mono"
+            className="invisible absolute inset-0 overflow-hidden flex-1 w-full min-h-[400px] p-4 border border-black dark:border-white rounded-none resize-y bg-white dark:bg-black text-black dark:text-white text-[16px] leading-relaxed font-mono"
             style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
           />
           {inSplitMode && markerTop !== null && (

@@ -24,10 +24,12 @@ import {
 } from './types';
 import { DEFAULT_THEMES, migrateThemeState, normalizeChapterHeadingFields } from './themes';
 import { logger } from './logger';
+import { TRIM_SIZES, type TrimSize } from './export';
 import { loadNativeState, saveNativeState } from './nativeStorage';
 import {
   AppError,
   ERR_IMAGE_MIGRATION_FAILED,
+  ERR_NATIVE_SAVE_FAILED,
   ERR_STORAGE_QUOTA_EXCEEDED,
   ERR_STORAGE_SAVE_FAILED,
 } from './errors';
@@ -41,6 +43,14 @@ import {
   type HistoryEntry,
   type HistoryState,
 } from './historyStore';
+import {
+  SaveStatusContext,
+  createSaveTracking,
+  deriveSaveStatus,
+  sameSaveStatusValue,
+  type SaveStatusValue,
+  type SaveTracking,
+} from './saveStatus';
 
 // ---------------------------------------------------------------------------
 // Action types
@@ -74,6 +84,7 @@ export type AppAction =
   | { type: 'DELETE_THEME'; payload: { id: ThemeId } }
   | { type: 'SET_VIEW_MODE'; payload: { mode: ViewMode } }
   | { type: 'SET_DEVICE_MODE'; payload: { mode: DeviceMode } }
+  | { type: 'SET_TRIM_SIZE'; payload: { size: TrimSize } }
   | { type: 'SET_ACTIVE_PANEL'; payload: { panel: AppState['activePanel'] } }
   | { type: 'ADD_SERIES'; payload: SeriesSettings }
   | { type: 'UPDATE_SERIES'; payload: Partial<SeriesSettings> & { id: string } }
@@ -122,6 +133,15 @@ export function themesWithoutCustomFont(themes: ThemeSettings[], family: string)
 
 const DEFAULT_BOOK_ID = 'default-book';
 
+const DEFAULT_TRIM_SIZE: TrimSize = '6x9';
+
+/** Any stored/restored value that isn't a known trim key falls back to 6x9. */
+export function normalizeTrimSize(value: unknown): TrimSize {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(TRIM_SIZES, value)
+    ? (value as TrimSize)
+    : DEFAULT_TRIM_SIZE;
+}
+
 const DEFAULT_STATE: AppState = {
   titleTooltipSeen: false,
   customFontsVersion: 0,
@@ -162,6 +182,7 @@ const DEFAULT_STATE: AppState = {
   lastSaved: 0,
   storageError: null,
   darkMode: false,
+  trimSize: DEFAULT_TRIM_SIZE,
 };
 
 // ---------------------------------------------------------------------------
@@ -256,6 +277,8 @@ function loadFromStorage(): AppState {
         darkMode: parsed.darkMode ?? false,
         // Older saves have no titleTooltipSeen — normalize to false (show tooltip once).
         titleTooltipSeen: parsed.titleTooltipSeen ?? false,
+        // Older saves have no trimSize; unknown values also fall back to 6x9.
+        trimSize: normalizeTrimSize(parsed.trimSize),
       };
     }
   } catch (err) {
@@ -274,12 +297,24 @@ function loadFromStorage(): AppState {
   return DEFAULT_STATE;
 }
 
-function saveToStorage(state: AppState): AppError | null {
+interface LocalSaveResult {
+  error: AppError | null;
+  /** Length of the serialized payload; 0 only if serialization itself threw. */
+  payloadChars: number;
+  /** The write failed because the origin's storage quota is full. */
+  quotaExceeded: boolean;
+}
+
+function saveToStorage(state: AppState): LocalSaveResult {
   const { storageError: _omit, ...persisted } = state;
   void _omit;
+  let payloadChars = 0;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
-    return null;
+    // Serialize once: the same string is measured and written.
+    const json = JSON.stringify(persisted);
+    payloadChars = json.length;
+    localStorage.setItem(STORAGE_KEY, json);
+    return { error: null, payloadChars, quotaExceeded: false };
   } catch (err) {
     const code = (err as unknown as { code?: number }).code;
     const isQuota =
@@ -289,12 +324,35 @@ function saveToStorage(state: AppState): AppError | null {
       logger.error('STORAGE', 'Local storage quota exceeded while saving manuscript', {
         error: err instanceof Error ? err.message : String(err),
       });
-      return ERR_STORAGE_QUOTA_EXCEEDED();
+      return { error: ERR_STORAGE_QUOTA_EXCEEDED(), payloadChars, quotaExceeded: true };
     }
     logger.error('STORAGE', 'Failed to save manuscript to local storage', {
       error: err instanceof Error ? err.message : String(err),
     });
-    return ERR_STORAGE_SAVE_FAILED(err instanceof Error ? err.message : String(err));
+    return {
+      error: ERR_STORAGE_SAVE_FAILED(err instanceof Error ? err.message : String(err)),
+      payloadChars,
+      quotaExceeded: false,
+    };
+  }
+}
+
+/**
+ * Characters (key + value) held by every localStorage key except the
+ * manuscript, so the size warning accounts for corrupted-save backups and
+ * anything else sharing the origin's quota. Returns 0 if storage can't be read.
+ */
+function measureOtherLocalKeys(): number {
+  try {
+    let total = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key === null || key === STORAGE_KEY) continue;
+      total += key.length + (localStorage.getItem(key)?.length ?? 0);
+    }
+    return total;
+  } catch {
+    return 0;
   }
 }
 
@@ -516,6 +574,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'SET_DEVICE_MODE':
       return { ...state, deviceMode: action.payload.mode };
 
+    case 'SET_TRIM_SIZE':
+      return { ...state, trimSize: action.payload.size };
+
     case 'SET_ACTIVE_PANEL':
       return { ...state, activePanel: action.payload.panel };
 
@@ -599,6 +660,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return {
         ...action.payload,
         setupDone: state.setupDone ? true : (action.payload.setupDone ?? false),
+        // A snapshot carries whatever storageError was live when it was taken;
+        // undo/redo must neither resurrect an old error nor clear the current one.
+        storageError: state.storageError ?? null,
       };
 
     default:
@@ -1237,6 +1301,37 @@ export function AppProvider({ children }: AppProviderProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // -------------------------------------------------------------------------
+  // Save status. trackingRef holds the latest result of each writer for each
+  // persistence revision; deriveSaveStatus() turns that into what the UI
+  // shows. setSaveStatus runs only when the derived value changes.
+  // -------------------------------------------------------------------------
+  const [initialSaveTracking] = useState<SaveTracking>(() =>
+    createSaveTracking(
+      // Measured after loadFromStorage(), which may have written a backup key.
+      measureOtherLocalKeys(),
+      typeof state.lastSaved === 'number' && state.lastSaved > 0 ? state.lastSaved : null,
+    ),
+  );
+  const trackingRef = useRef<SaveTracking>(initialSaveTracking);
+  const [saveStatus, setSaveStatus] = useState<SaveStatusValue>(() =>
+    deriveSaveStatus(initialSaveTracking),
+  );
+  const publishedSaveStatusRef = useRef<SaveStatusValue>(saveStatus);
+  // Bumped when the cover-migration hold releases while a revision is held,
+  // so the persistence effect runs again even if settling dispatched nothing.
+  const [saveNudge, setSaveNudge] = useState(0);
+
+  const recordAndDerive = useCallback((update: (current: SaveTracking) => SaveTracking) => {
+    const updated = update(trackingRef.current);
+    const derived = deriveSaveStatus(updated);
+    trackingRef.current = { ...updated, lastSavedAt: derived.lastSavedAt };
+    if (!sameSaveStatusValue(publishedSaveStatusRef.current, derived)) {
+      publishedSaveStatusRef.current = derived;
+      setSaveStatus(derived);
+    }
+  }, []);
+
   // Cover migration hold: when the INITIAL state has a legacy (dataUrl-only)
   // cover, autosave must not persist anything until the one-time migration
   // effect below has resolved the cover (or determined there's nothing to
@@ -1268,11 +1363,13 @@ export function AppProvider({ children }: AppProviderProps) {
 
     let cancelled = false;
     let timedOut = false;
+    let settled = false;
 
     const timeoutId = setTimeout(() => {
       if (cancelled || timedOut) return;
       timedOut = true;
       migrationHoldRef.current = false;
+      if (trackingRef.current.held) setSaveNudge((n) => n + 1);
       logger.warn('MEDIA', 'Cover migration timed out; keeping cover as fallback', {
         fileName: coverAtStart?.fileName ?? 'cover image',
       });
@@ -1287,6 +1384,9 @@ export function AppProvider({ children }: AppProviderProps) {
 
     void migrateLegacyCover(coverAtStart, dataUrlAtStart)
       .then((result) => {
+        // Set before any dispatch: a dispatch that re-runs this effect must
+        // not see an unsettled run and un-mark the cover as attempted.
+        settled = true;
         if (cancelled || timedOut) return;
         const liveCover = stateRef.current.cover;
         const sameCoverStillPresent = (liveCover?.dataUrl ?? null) === dataUrlAtStart;
@@ -1303,6 +1403,7 @@ export function AppProvider({ children }: AppProviderProps) {
         }
       })
       .catch((err) => {
+        settled = true;
         if (cancelled || timedOut) return;
         logger.error('MEDIA', 'Unexpected failure during cover migration', {
           error: err instanceof Error ? err.message : String(err),
@@ -1317,9 +1418,18 @@ export function AppProvider({ children }: AppProviderProps) {
       })
       .finally(() => {
         clearTimeout(timeoutId);
-        if (!timedOut) {
-          migrationHoldRef.current = false;
-        }
+        // A cancelled run's hold was already released by the cleanup, and a
+        // newer run for a replaced cover may own it now. Releasing it here
+        // would let that cover be persisted mid-migration. No revision is
+        // stranded: the cleanup runs before the persistence effect in the
+        // same commit, so that pass sees no hold and writes.
+        if (cancelled || timedOut) return;
+        migrationHoldRef.current = false;
+        // Settling may dispatch nothing (nothing to migrate, or the cover was
+        // replaced meanwhile), and a dispatch from .then can render while the
+        // hold is still set. Either way a held revision would never be
+        // written, so nudge the persistence effect.
+        if (trackingRef.current.held) setSaveNudge((n) => n + 1);
       });
 
     return () => {
@@ -1329,31 +1439,75 @@ export function AppProvider({ children }: AppProviderProps) {
       // hold so a remounted provider (or, if the app is simply torn down,
       // nothing) isn't left permanently unable to save.
       migrationHoldRef.current = false;
+      // An unsettled run was discarded (unmount, cover change, StrictMode
+      // dev double-mount): un-mark the cover so it retries if it returns via
+      // undo or RESTORE_BACKUP, or on the second StrictMode mount. A settled
+      // run (migrated or failed-keeping-fallback) stays marked: no retry loop.
+      if (!settled) attemptedCoverDataUrlsRef.current.delete(dataUrlAtStart);
     };
   }, [state.cover]);
 
-  // Auto-save on every state change (RAW dispatch: plumbing is never recorded).
+  // Auto-save on every state change. Each pass is one revision in trackingRef;
+  // results go to the save status, never into AppState.
   // F-2: the snapshot is stamped ONCE and the SAME stamped snapshot goes to
   // both writers, so `lastSaved` means "when this document version was saved"
   // identically in the local and the native copy and the boot-time recency
   // comparison is sound. Calling Date.now() twice (one per writer) would give
   // the two copies different stamps and silently degrade the comparison again.
   useEffect(() => {
+    const revision = trackingRef.current.revision + 1;
     if (migrationHoldRef.current) {
-      // Cover migration hasn't settled yet — never persist a half-migrated
-      // cover shape. The dispatch that follows migration settling triggers
-      // the next pass of this effect once the hold is already clear.
+      // Cover migration hasn't settled yet: never persist a half-migrated
+      // cover shape. The revision is marked held; releasing the hold bumps
+      // saveNudge so this effect runs again and writes it.
+      recordAndDerive((t) => ({ ...t, revision, held: true }));
       return;
     }
-    const stamped = { ...state, lastSaved: Date.now() };
-    const error = saveToStorage(stamped);
-    if (error && state.storageError?.code !== error.code) {
-      rawDispatch({ type: 'SET_STORAGE_ERROR', payload: error });
-    } else if (!error && state.storageError) {
-      rawDispatch({ type: 'SET_STORAGE_ERROR', payload: null });
-    }
-    void saveNativeState(stamped);
-  }, [state]);
+    const stamp = Date.now();
+    const stamped = { ...state, lastSaved: stamp };
+    const { error, payloadChars, quotaExceeded } = saveToStorage(stamped);
+    recordAndDerive((t) => ({
+      ...t,
+      revision,
+      held: false,
+      local: error
+        ? { revision, ok: false, error, stamp }
+        : { revision, ok: true, error: null, stamp },
+      payloadChars,
+      // A full quota means the cached size of the other keys is likely stale.
+      otherKeysChars: quotaExceeded ? measureOtherLocalKeys() : t.otherKeysChars,
+    }));
+    void saveNativeState(stamped, (result) => {
+      recordAndDerive((t) => {
+        if (result.ok && result.skipped) return { ...t, native: 'not-applicable' };
+        // Coalesced writes can settle out of order: never let an older
+        // revision's result replace a newer one.
+        if (t.native !== null && t.native !== 'not-applicable' && revision < t.native.revision) {
+          return t;
+        }
+        return {
+          ...t,
+          native: result.ok
+            ? { revision, ok: true, error: null, stamp }
+            : { revision, ok: false, error: ERR_NATIVE_SAVE_FAILED(result.message), stamp },
+        };
+      });
+    });
+  }, [state, saveNudge, recordAndDerive]);
+
+  // While the latest change has failed to save, ask the browser to confirm
+  // leaving. Registered only while failed, so a normal close never prompts.
+  const saveFailed = saveStatus.status.kind === 'failed';
+  useEffect(() => {
+    if (!saveFailed) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // Chrome before 119 and older Safari show the prompt only when returnValue is set.
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [saveFailed]);
 
   // Publish the live stack for backup call sites that cannot reach the hook.
   useEffect(() => {
@@ -1367,7 +1521,9 @@ export function AppProvider({ children }: AppProviderProps) {
     <HistoryContext.Provider value={historyValue}>
       <AppContext.Provider value={state}>
         <AppDispatchContext.Provider value={dispatch}>
-          {children}
+          <SaveStatusContext.Provider value={saveStatus}>
+            {children}
+          </SaveStatusContext.Provider>
         </AppDispatchContext.Provider>
       </AppContext.Provider>
     </HistoryContext.Provider>

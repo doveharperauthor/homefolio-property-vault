@@ -56,10 +56,45 @@ function isInsideClosedFence(offset: number, ranges: FenceRange[]): boolean {
   return ranges.some((r) => offset > r.start && offset < r.end);
 }
 
+export type SplitBlockedReason = 'empty' | 'inFence' | 'outside';
+
 export interface SplitPointResult {
   offset: number;
   wordIndex: number;
-  blocked: null | 'empty' | 'inFence';
+  blocked: null | SplitBlockedReason;
+}
+
+/**
+ * A tap is outside the target chapter when its manuscript offset falls
+ * before the chapter's body start or after its body end. Both bounds are
+ * inclusive: a caret exactly at rawStart/rawEnd is *in* the chapter (and
+ * computeSplitPoint will report 'empty' there, as before).
+ */
+export function isOutsideChapterSpan(
+  rawOffset: number,
+  span: { rawStart: number; rawEnd: number },
+): boolean {
+  return rawOffset < span.rawStart || rawOffset > span.rawEnd;
+}
+
+export const OUTSIDE_SPLIT_POINT: SplitPointResult = {
+  offset: 0,
+  wordIndex: 0,
+  blocked: 'outside',
+};
+
+export function splitBlockedMessage(
+  blocked: SplitBlockedReason,
+  chapterTitle: string,
+): string {
+  switch (blocked) {
+    case 'outside':
+      return `That tap was outside this chapter. Tap in the text of \u201C${chapterTitle}\u201D.`;
+    case 'empty':
+      return 'One chapter would be empty.';
+    case 'inFence':
+      return "Can't split inside a poem, letter, chat or quote.";
+  }
 }
 
 export function computeSplitPoint(content: string, rawOffset: number): SplitPointResult {

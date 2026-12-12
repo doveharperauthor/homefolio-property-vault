@@ -5,6 +5,7 @@ import { exportProjectBackup } from '../backup'
 import { FontManager } from './FontManager'
 import { hapticTap } from '../haptics'
 import { toAppError } from '../errors'
+import { useSaveStatus } from '../saveStatus'
 
 interface SettingsDrawerProps {
   open: boolean
@@ -103,8 +104,9 @@ export function SettingsDrawer({ open, onClose, triggerRef }: SettingsDrawerProp
     }
   }
 
-  const lastSavedText = state.lastSaved
-    ? new Date(state.lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const { status: saveStatus, sizeWarning, lastSavedAt } = useSaveStatus()
+  const lastSavedText = lastSavedAt !== null
+    ? new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : null
 
   // Shared button class matching the app-chrome style
@@ -235,6 +237,16 @@ export function SettingsDrawer({ open, onClose, triggerRef }: SettingsDrawerProp
             ) : (
               <p className="text-[14px] text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
                 Not yet saved this session.
+              </p>
+            )}
+            {saveStatus.kind === 'failed' && (
+              <p data-testid="settings-save-error" className="text-[13px] font-bold text-red-600 dark:text-red-400">
+                Not saved: {saveStatus.error.message}
+              </p>
+            )}
+            {sizeWarning && (
+              <p data-testid="settings-size-warning" className="text-[13px] font-bold text-black dark:text-white">
+                Storage in this browser is nearly full. Download a backup from the Backup section above so you have a copy of your work.
               </p>
             )}
             {state.storageError && (

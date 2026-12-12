@@ -4,9 +4,23 @@ import { logger } from './logger';
 const STATE_FILENAME = 'dovepress_state.json';
 const SAVE_DEBOUNCE_MS = 500;
 
+/**
+ * Outcome of one native write as reported to saveNativeState() callers.
+ * `skipped` is reported ONLY on web (no native storage exists). It is never
+ * reported on a native platform, including for pre-load writes that were
+ * superseded behind the load hold.
+ */
+export type NativeWriteResult = { ok: true; skipped?: true } | { ok: false; message: string };
+
+type NativeSaveCallback = (result: NativeWriteResult) => void;
+
 // Serialized, debounced write queue: at most one debounce timer and one
 // in-flight write at a time; the newest pending state always wins.
 let pendingState: AppState | null = null;
+// Callbacks of every tracked saveNativeState() call coalesced into
+// pendingState. They are taken together with pendingState at the flush swap
+// point and all receive the result of the one write that carries it.
+let pendingCallbacks: NativeSaveCallback[] = [];
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlightWrite: Promise<void> = Promise.resolve();
 
@@ -86,6 +100,8 @@ function dropIfAbandoned(): void {
     // Every outstanding load belongs to an unmounted provider: drop the queued
     // pre-load snapshot instead of writing it after teardown.
     pendingState = null;
+    // Their owners unmounted: drop the callbacks without calling them.
+    pendingCallbacks = [];
     if (debounceTimer !== null) {
       clearTimeout(debounceTimer);
       debounceTimer = null;
@@ -182,10 +198,17 @@ function loadCapacitorFilesystem(): Promise<typeof import('@capacitor/filesystem
   }
   return filesystemPromise;
 }
-export async function isNativeStorageAvailable(): Promise<boolean> {
+// Platform probe shared by isNativeStorageAvailable() and saveNativeState().
+// `native: null` means the @capacitor/core import failed, so the platform is
+// unknown. saveNativeState() reports that to tracked callers as a failure and
+// never as `skipped`: on a native platform it is a transient failure, and a
+// `skipped` result would permanently drop native from the save status.
+type PlatformProbe = { native: boolean } | { native: null; message: string };
+
+async function probeNativePlatform(): Promise<PlatformProbe> {
   try {
     const { Capacitor } = await loadCapacitorCore();
-    return Capacitor.isNativePlatform();
+    return { native: Capacitor.isNativePlatform() };
   } catch (err) {
     // Two situations that must never be conflated (F-5):
     //  * no Capacitor runtime at all (plain web build): there is nothing
@@ -195,11 +218,18 @@ export async function isNativeStorageAvailable(): Promise<boolean> {
     //    SILENTLY DROP the write, so the failure is recorded on the STORAGE
     //    channel instead of disappearing. The rejection is not cached (see
     //    loadCapacitorCore), so the next call retries the import.
+    //    saveNativeState() still drops the write, but now reports it to
+    //    tracked callers as `{ ok: false }` (never `skipped`).
+    const message = err instanceof Error ? err.message : String(err);
     logger.warn('STORAGE', 'Failed to import @capacitor/core (treating as non-native)', {
-      error: err instanceof Error ? err.message : String(err),
+      error: message,
     });
-    return false;
+    return { native: null, message };
   }
+}
+
+export async function isNativeStorageAvailable(): Promise<boolean> {
+  return (await probeNativePlatform()).native === true;
 }
 
 function serializeForPersist(state: AppState): string {
@@ -302,7 +332,7 @@ export async function loadNativeState(
   }
 }
 
-async function writeNativeState(state: AppState): Promise<void> {
+async function writeNativeState(state: AppState): Promise<NativeWriteResult> {
   try {
     const { Filesystem, Directory, Encoding } = await loadCapacitorFilesystem();
     await Filesystem.writeFile({
@@ -311,11 +341,25 @@ async function writeNativeState(state: AppState): Promise<void> {
       encoding: Encoding.UTF8,
       data: serializeForPersist(state),
     });
+    return { ok: true };
   } catch (err) {
-    // A failed write must never surface to the caller.
-    logger.error('STORAGE', 'Failed to write native state', {
-      error: err instanceof Error ? err.message : String(err),
-    });
+    // A failed write must never throw to the caller; it is returned instead.
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error('STORAGE', 'Failed to write native state', { error: message });
+    return { ok: false, message };
+  }
+}
+
+function settleCallbacks(callbacks: readonly NativeSaveCallback[], result: NativeWriteResult): void {
+  for (const onSettled of callbacks) {
+    try {
+      onSettled(result);
+    } catch (err) {
+      // A caller's callback must never break the write queue.
+      logger.error('STORAGE', 'Native save callback threw', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 }
 
@@ -323,13 +367,42 @@ async function writeNativeState(state: AppState): Promise<void> {
  * Queue a debounced (500 ms) native write. On web this resolves immediately
  * without touching the filesystem. Rapid calls collapse to the latest state.
  * Never throws; use `flushNativeSave()` to await completion deterministically.
+ *
+ * `onSettled` (optional) reports how this call's state reached disk:
+ *  - web: `{ ok: true, skipped: true }`, immediately;
+ *  - @capacitor/core import failed (platform unknown): `{ ok: false }`,
+ *    immediately. The write is dropped as before, and it is never reported
+ *    as `skipped`;
+ *  - native: queued with pendingState and fired once the write that carries
+ *    it settles. Coalesced calls, tracked or not, share that write's result,
+ *    including calls parked behind the load hold. Callbacks are dropped
+ *    uncalled only by the teardown drop (see dropIfAbandoned).
  */
-export async function saveNativeState(state: AppState): Promise<void> {
-  if (!(await isNativeStorageAvailable())) {
+export async function saveNativeState(
+  state: AppState,
+  onSettled?: NativeSaveCallback,
+): Promise<void> {
+  const probe = await probeNativePlatform();
+  if (probe.native === null) {
+    if (onSettled !== undefined) {
+      settleCallbacks([onSettled], {
+        ok: false,
+        message: `Could not detect the platform (@capacitor/core failed to load): ${probe.message}`,
+      });
+    }
+    return;
+  }
+  if (!probe.native) {
+    if (onSettled !== undefined) {
+      settleCallbacks([onSettled], { ok: true, skipped: true });
+    }
     return;
   }
 
   pendingState = state;
+  if (onSettled !== undefined) {
+    pendingCallbacks.push(onSettled);
+  }
   if (debounceTimer === null) {
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
@@ -372,8 +445,13 @@ export async function flushNativeSave(): Promise<void> {
 
   if (pendingState !== null) {
     const toWrite = pendingState;
+    const callbacks = pendingCallbacks;
     pendingState = null;
-    inFlightWrite = inFlightWrite.then(() => writeNativeState(toWrite));
+    pendingCallbacks = [];
+    inFlightWrite = inFlightWrite.then(async () => {
+      const result = await writeNativeState(toWrite);
+      settleCallbacks(callbacks, result);
+    });
   }
 
   await inFlightWrite;

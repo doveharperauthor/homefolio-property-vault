@@ -1092,7 +1092,11 @@ export function renderStyledParagraphs(
       if (y + lh > pageH - margin) breakPage();
       if (opts.sceneBreakFlourish) {
         if (y + 18 + 12 > pageH - margin) breakPage();
-        doc.addImage(opts.sceneBreakFlourish.dataUrl, 'PNG', x + (maxWidth - 120) / 2, y, 120, 18);
+        try {
+          doc.addImage(opts.sceneBreakFlourish.dataUrl, 'PNG', x + (maxWidth - 120) / 2, y, 120, 18);
+        } catch {
+          // Corrupt flourish: keep reserved 18pt box so pagination matches layout.
+        }
         y += 30;
         firstPara = false;
         continue;
@@ -1104,7 +1108,11 @@ export function renderStyledParagraphs(
         const totalH = imgH + 12;
         if (y + totalH > pageH - margin) breakPage();
         const imgX = x + (maxWidth - imgW) / 2;
-        doc.addImage(sceneImg.dataUrl, sceneImg.format, imgX, y, imgW, imgH);
+        try {
+          doc.addImage(sceneImg.dataUrl, sceneImg.format, imgX, y, imgW, imgH);
+        } catch {
+          // Corrupt scene-break image: occupy reserved box, draw nothing.
+        }
         y += totalH;
         firstPara = false;
         continue;
@@ -1131,7 +1139,12 @@ export function renderStyledParagraphs(
         let imgX = x;
         if (imageToken.alignment === 'center') imgX = x + (maxWidth - imgW) / 2;
         else if (imageToken.alignment === 'right') imgX = x + maxWidth - imgW;
-        doc.addImage(resolvedImg.dataUrl, resolvedImg.format, imgX, y, imgW, imgH);
+        try {
+          doc.addImage(resolvedImg.dataUrl, resolvedImg.format, imgX, y, imgW, imgH);
+        } catch {
+          // Corrupt image: outline the reserved box; height unchanged so pagination == layout.
+          doc.rect(imgX, y, imgW, imgH);
+        }
         if (captionLines.length > 0) {
           drawCaptionLines(captionLines, y + imgH, captionSize, imgX + imgW / 2);
         }
@@ -2035,11 +2048,19 @@ export function layoutTocLeader(
   return { lines, dots };
 }
 
-export function visualTocPageCount(rowCount: number, pageH: number, margin: number): number {
+/**
+ * Rows that fit on one visual-TOC page (rows start at margin + 60, 20pt
+ * apart, bottom limit pageH - margin; clamped to >= 1). Shared by pass 1
+ * (visualTocPageCount) and pass 2's row counter so both page identically.
+ */
+export function tocRowsPerPage(pageH: number, margin: number): number {
   const firstY = margin + 60;
   const lineH = 20;
-  const entriesPerPage = Math.max(1, Math.floor((pageH - margin - firstY) / lineH));
-  return Math.max(1, Math.ceil(rowCount / entriesPerPage));
+  return Math.max(1, Math.floor((pageH - margin - firstY) / lineH));
+}
+
+export function visualTocPageCount(rowCount: number, pageH: number, margin: number): number {
+  return Math.max(1, Math.ceil(rowCount / tocRowsPerPage(pageH, margin)));
 }
 
 function renderMatterPdf(
@@ -2231,10 +2252,126 @@ function canvas2dAvailable(): boolean {
   }
 }
 
-export async function buildPdf(
+export interface PdfLayout {
+  pageCount: number;
+  chapterStartPages: Map<string, number>;
+}
+
+type PdfRunMode = 'render' | 'layout';
+
+// Drawing calls that layout mode swallows. Everything else (addPage, fonts,
+// VFS, getFont/getFontSize, getTextWidth, splitTextToSize) reaches the real
+// doc, so measurement and pagination match render mode exactly.
+const LAYOUT_NOOP_METHOD_NAMES = [
+  'text',
+  'addImage',
+  'line',
+  'rect',
+  'circle',
+  'lines',
+  'setTextColor',
+  'setDrawColor',
+  'setFillColor',
+  'setLineWidth',
+] as const satisfies readonly (keyof jsPDF)[];
+const LAYOUT_NOOP_METHODS: ReadonlySet<string> = new Set<string>(LAYOUT_NOOP_METHOD_NAMES);
+
+function createLayoutDoc(doc: jsPDF): jsPDF {
+  return new Proxy(doc, {
+    // receiver is the proxy. Delegated methods therefore run with `this` set to
+    // the proxy, so any drawing they do internally, and any `this` they return
+    // for chaining, also goes through the no-op path.
+    get(target, prop, receiver: jsPDF): unknown {
+      if (typeof prop === 'string' && LAYOUT_NOOP_METHODS.has(prop)) {
+        return (): jsPDF => receiver;
+      }
+      return Reflect.get(target, prop, receiver) as unknown;
+    },
+  });
+}
+
+// Resolves harvested image ids in order. Unsupported formats and missing
+// records map to null and push the same warnings as before. withBytes=false
+// (layout) skips the base64 encode and leaves dataUrl empty; sizes, format
+// and the null fallbacks are unchanged.
+async function resolvePdfImages(
+  ids: Iterable<string>,
+  warnings: string[],
+  withBytes: boolean,
+): Promise<Map<string, ResolvedPdfImage | null>> {
+  const resolved = new Map<string, ResolvedPdfImage | null>();
+  for (const imageId of ids) {
+    const record = await getImageRecord(imageId);
+    if (
+      record &&
+      (record.mimeType === 'image/jpeg' || record.mimeType === 'image/png' || record.mimeType === 'image/webp')
+    ) {
+      resolved.set(imageId, {
+        dataUrl: withBytes ? 'data:' + record.mimeType + ';base64,' + arrayBufferToBase64(record.data) : '',
+        format: record.mimeType === 'image/jpeg' ? 'JPEG' : record.mimeType === 'image/png' ? 'PNG' : 'WEBP',
+        widthPt: record.width * 0.75,
+        heightPt: record.height * 0.75,
+      });
+    } else {
+      resolved.set(imageId, null);
+      if (record) {
+        warnings.push(
+          'Image "' + imageId + '" uses an unsupported format (' + record.mimeType + '), so a placeholder was drawn in its place.',
+        );
+      } else {
+        warnings.push(
+          'Image "' + imageId + '" could not be found, so a placeholder was drawn in its place.',
+        );
+      }
+    }
+  }
+  return resolved;
+}
+
+// Base64 of static /fonts/ files, keyed by spec.file. These files are
+// immutable within a session. Custom (IndexedDB) faces are never cached
+// because the user can replace them.
+const staticPdfFontCache = new Map<string, string>();
+
+/** Test hook: clears the static font cache so fetch mocks apply per test. */
+export function resetPdfFontCache(): void {
+  staticPdfFontCache.clear();
+}
+
+async function loadPdfFontData(spec: PdfFontSpec): Promise<string> {
+  if (spec.customId) {
+    // Imported face: read the stored bytes instead of fetching /fonts/.
+    const buf = await loadCustomFontData(spec.customId);
+    if (!buf) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, 'IndexedDB');
+    return arrayBufferToBase64(buf);
+  }
+  const cached = staticPdfFontCache.get(spec.file);
+  if (cached !== undefined) return cached;
+  const response = await fetch('/fonts/' + spec.file);
+  if (!response.ok) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);
+  const data = arrayBufferToBase64(await response.arrayBuffer());
+  // An empty payload is not cached. The caller still throws on it, and a
+  // later export should refetch rather than reuse the bad result.
+  if (data !== '') staticPdfFontCache.set(spec.file, data);
+  return data;
+}
+
+export function buildPdf(rawState: AppState, trim: TrimSize): Promise<PdfResult> {
+  return runPdf(rawState, trim, 'render');
+}
+
+/** Pass-1 pagination only: page count and chapter start pages, no drawing. */
+export function layoutPdf(rawState: AppState, trim: TrimSize): Promise<PdfLayout> {
+  return runPdf(rawState, trim, 'layout');
+}
+
+function runPdf(rawState: AppState, trim: TrimSize, mode: 'render'): Promise<PdfResult>;
+function runPdf(rawState: AppState, trim: TrimSize, mode: 'layout'): Promise<PdfLayout>;
+async function runPdf(
   rawState: AppState,
   trim: TrimSize,
-): Promise<PdfResult> {
+  mode: PdfRunMode,
+): Promise<PdfResult | PdfLayout> {
   const pdfStartedAt = Date.now();
   try {
   const state = withEffectiveFrontMatter(rawState);
@@ -2278,32 +2415,7 @@ export async function buildPdf(
       if (!usedByChapter && !inheritedByChapter) pdfImageIds.delete(t.chapterHeadingImageId);
     }
   }
-  const resolvedImages = new Map<string, ResolvedPdfImage | null>();
-  for (const imageId of pdfImageIds) {
-    const record = await getImageRecord(imageId);
-    if (
-      record &&
-      (record.mimeType === 'image/jpeg' || record.mimeType === 'image/png' || record.mimeType === 'image/webp')
-    ) {
-      resolvedImages.set(imageId, {
-        dataUrl: 'data:' + record.mimeType + ';base64,' + arrayBufferToBase64(record.data),
-        format: record.mimeType === 'image/jpeg' ? 'JPEG' : record.mimeType === 'image/png' ? 'PNG' : 'WEBP',
-        widthPt: record.width * 0.75,
-        heightPt: record.height * 0.75,
-      });
-    } else {
-      resolvedImages.set(imageId, null);
-      if (record) {
-        warnings.push(
-          'Image "' + imageId + '" uses an unsupported format (' + record.mimeType + '), so a placeholder was drawn in its place.',
-        );
-      } else {
-        warnings.push(
-          'Image "' + imageId + '" could not be found, so a placeholder was drawn in its place.',
-        );
-      }
-    }
-  }
+  const resolvedImages = await resolvePdfImages(pdfImageIds, warnings, mode === 'render');
   const flourishPng = theme.sceneBreakType === 'flourish' && hasSceneBreak
     ? await renderFlourishToDataUrl(theme.sceneBreakFlourishId ?? '', theme.textColor)
     : null;
@@ -2327,27 +2439,22 @@ export async function buildPdf(
   if (size.wPt - guardTotalMargin <= 72) throw ERR_EXPORT_MARGIN_OVERFLOW(size.wPt, guardTotalMargin);
   const fontsEmbedded: string[] = [];
 
-  const doc = new jsPDF({
+  const realDoc = new jsPDF({
     unit: 'pt',
     format: [size.wPt, size.hPt],
     orientation: 'portrait',
     compress: true,
   });
+  // Render mode draws on the bare doc, so its output is byte-identical to
+  // before. Layout mode routes every call, including those made by helpers
+  // that receive `doc`, through the no-draw proxy.
+  const doc = mode === 'layout' ? createLayoutDoc(realDoc) : realDoc;
 
   const specs = pdfFontSpecs(theme);
   const fontBuffers = new Map<string, string>();
   for (const spec of specs) {
     if (!fontBuffers.has(spec.file)) {
-      if (spec.customId) {
-        // Imported face: read the stored bytes instead of fetching /fonts/.
-        const buf = await loadCustomFontData(spec.customId);
-        if (!buf) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, 'IndexedDB');
-        fontBuffers.set(spec.file, arrayBufferToBase64(buf));
-      } else {
-        const response = await fetch('/fonts/' + spec.file);
-        if (!response.ok) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);
-        fontBuffers.set(spec.file, arrayBufferToBase64(await response.arrayBuffer()));
-      }
+      fontBuffers.set(spec.file, await loadPdfFontData(spec));
     }
     const data = fontBuffers.get(spec.file);
     if (!data) throw ERR_EXPORT_FONT_UNAVAILABLE(spec.family, spec.style, '/fonts/' + spec.file);
@@ -2509,7 +2616,11 @@ export async function buildPdf(
         w *= scale;
         h *= scale;
       }
-      doc.addImage(img.dataUrl, img.format, lm() + (tw() - w) / 2, startY, w, h);
+      try {
+        doc.addImage(img.dataUrl, img.format, lm() + (tw() - w) / 2, startY, w, h);
+      } catch {
+        // Corrupt heading image: keep reserved height so pagination matches layout.
+      }
       return startY + h + 12 + (b.placement === 'below-title' ? 0 : headingSize);
     };
     const alignLeft = theme.chapterHeadingStyle === 'left';
@@ -2552,6 +2663,9 @@ export async function buildPdf(
 
   // --- Pass 1: build everything to learn chapter start pages, then rebuild
   // with a real table of contents. (Layout is deterministic, so pass 2 matches.)
+  // MODE SEAM: layout mode returns at the end of pass 1, at the
+  // `if (mode === 'layout') return …` in the tail. Pass 2 and output are
+  // render-only.
   function buildAll(withTocPages: Map<string, number> | null) {
     // Reset document: jsPDF has no reset, so this function is only ever
     // called on a fresh doc by the caller. Kept as a closure for clarity.
@@ -2564,7 +2678,9 @@ export async function buildPdf(
 
   // Cover page
   if (state.cover) {
-    const resolvedCoverDataUrlThrowaway = await resolveCoverDataUrl(state.cover);
+    // Layout skips the cover fetch and draw. finishPage/newPage below still
+    // run, so the page advance matches render mode.
+    const resolvedCoverDataUrlThrowaway = mode === 'render' ? await resolveCoverDataUrl(state.cover) : null;
     const cover = resolvedCoverDataUrlThrowaway ? parseCover(resolvedCoverDataUrlThrowaway) : null;
     if (cover && resolvedCoverDataUrlThrowaway) {
       try {
@@ -2644,20 +2760,24 @@ export async function buildPdf(
       if (e.style === 'part') {
         doc.setFont(headFont, 'bold');
         doc.setFontSize(12);
+        const reserveW = doc.getTextWidth('9999');
         tocLineCount += layoutTocLeader(
           e.label.toUpperCase(),
           availW,
-          doc.getTextWidth('9999'),
+          reserveW,
           (s) => doc.getTextWidth(s),
+          reserveW,
         ).lines.length;
       } else {
         doc.setFont(bodyFont, 'normal');
         doc.setFontSize(e.style === 'subhead' ? 9 : 11);
+        const reserveW = doc.getTextWidth('9999');
         tocLineCount += layoutTocLeader(
           e.label,
           availW,
-          doc.getTextWidth('9999'),
+          reserveW,
           (s) => doc.getTextWidth(s),
+          reserveW,
         ).lines.length;
       }
     }
@@ -2750,6 +2870,19 @@ export async function buildPdf(
     pageMap.set('matter:' + p.id, pageNum);
     renderMatterPdf(doc, p, { bodyFont, pageNum, baseMargin, gutter, pageW, pageH, images: resolvedImages, newPage, finishPage });
     finishPage();
+  }
+
+  // MODE SEAM: layout ends here. Pass 1 adds the same physical pages as pass 2
+  // (the TOC is reserved with real newPage() calls), and renderFullPdf neither
+  // trims nor pads, so this count equals render's doc2.getNumberOfPages().
+  if (mode === 'layout') {
+    const chapterStartPages = new Map<string, number>();
+    for (const [key, page] of pageMap) {
+      if (key.startsWith('chapter:')) chapterStartPages.set(key.slice('chapter:'.length), page);
+    }
+    const pageCount = doc.getNumberOfPages();
+    logger.info('PDF', 'PDF layout computed', { pageCount, chapters: chapterStartPages.size, durationMs: Date.now() - pdfStartedAt });
+    return { pageCount, chapterStartPages };
   }
 
   // Rebuild from scratch with TOC page numbers. (Deterministic layout.)
@@ -2947,10 +3080,15 @@ async function renderFullPdf(
   if (pdfEntries.length > 0) {
     const firstY = margin + 60;
     const lineH = 20;
+    const rowsPerPage = tocRowsPerPage(pageH, margin);
+    console.assert(
+      firstY + rowsPerPage * lineH <= pageH - margin,
+      'TOC rows overflow page: tocRowsPerPage disagrees with pass-2 geometry',
+    );
     doc.setFont(headFont, 'bold');
     doc.setFontSize(18);
     doc.text('Contents', lm(), margin + 20);
-    let tocY = firstY;
+    let rowOnPage = 0;
     for (const e of pdfEntries) {
       const indent = e.level === 1 ? 12 : e.level === 2 ? 24 : 0;
       const availW = tw() - indent;
@@ -2961,7 +3099,7 @@ async function renderFullPdf(
         doc.setFont(headFont, 'bold');
         doc.setFontSize(12);
         const numW = doc.getTextWidth(num);
-        const wrapNumW = Math.max(numW, doc.getTextWidth('9999'));
+        const wrapNumW = doc.getTextWidth('9999'); // same reservation as pass 1
         const { lines } = layoutTocLeader(
           e.label.toUpperCase(),
           availW,
@@ -2970,20 +3108,21 @@ async function renderFullPdf(
           wrapNumW,
         );
         for (const line of lines) {
-          if (tocY + lineH > pageH - margin) {
+          if (rowOnPage === rowsPerPage) {
             finishPage();
             newPage();
-            tocY = firstY;
+            rowOnPage = 0;
           }
+          const tocY = firstY + rowOnPage * lineH;
           doc.text(line, lm() + indent, tocY);
           doc.text(num, pageW - rm(), tocY, { align: 'right' });
-          tocY += lineH;
+          rowOnPage++;
         }
       } else {
         doc.setFont(bodyFont, 'normal');
         doc.setFontSize(e.style === 'subhead' ? 9 : 11);
         const numW = doc.getTextWidth(num);
-        const wrapNumW = Math.max(numW, doc.getTextWidth('9999'));
+        const wrapNumW = doc.getTextWidth('9999'); // same reservation as pass 1
         const { lines, dots } = layoutTocLeader(
           e.label,
           availW,
@@ -2992,11 +3131,12 @@ async function renderFullPdf(
           wrapNumW,
         );
         for (let li = 0; li < lines.length; li++) {
-          if (tocY + lineH > pageH - margin) {
+          if (rowOnPage === rowsPerPage) {
             finishPage();
             newPage();
-            tocY = firstY;
+            rowOnPage = 0;
           }
+          const tocY = firstY + rowOnPage * lineH;
           const line = lines[li] ?? '';
           const last = li === lines.length - 1;
           doc.text(line, lm() + indent, tocY);
@@ -3004,7 +3144,7 @@ async function renderFullPdf(
             doc.text('.'.repeat(dots), lm() + indent + doc.getTextWidth(line) + 4, tocY);
           }
           if (last) doc.text(num, pageW - rm(), tocY, { align: 'right' });
-          tocY += lineH;
+          rowOnPage++;
         }
       }
     }
@@ -3112,7 +3252,11 @@ async function renderFullPdf(
           w *= scale;
           h *= scale;
         }
-        doc.addImage(img.dataUrl, img.format, lm() + (tw() - w) / 2, startY, w, h);
+        try {
+          doc.addImage(img.dataUrl, img.format, lm() + (tw() - w) / 2, startY, w, h);
+        } catch {
+          // Corrupt heading image: keep reserved height so pagination matches layout.
+        }
         return startY + h + 12 + (b.placement === 'below-title' ? 0 : headingSize);
       };
       const alignLeft = theme.chapterHeadingStyle === 'left';

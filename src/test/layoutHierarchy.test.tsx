@@ -259,7 +259,8 @@ describe('layout hierarchy', () => {
     await waitFor(() => screen.getByRole('button', { name: 'Chapter One' }), {
       timeout: 10000,
     });
-    expect(screen.getByText(/2 chapters · 512 words/)).toBeTruthy();
+    // Canonical: (500 + 2 "Chapter One") + (12 + 2 "Chapter Two") = 516.
+    expect(screen.getByText(/2 chapters · 516 words/)).toBeTruthy();
     expect(document.querySelector('[role="status"]')).toBeNull();
 
     cleanup();
@@ -287,8 +288,9 @@ describe('layout hierarchy', () => {
 
     expect(within(rowOne).getByText('01')).toBeTruthy();
     expect(within(rowTwo).getByText('02')).toBeTruthy();
-    expect(within(rowOne).getByText('500 words · 3 min read')).toBeTruthy();
-    expect(within(rowTwo).getByText('12 words · 1 min read')).toBeTruthy();
+    // Canonical: 500 + 2 title words = 502 (3 min); 12 + 2 = 14 (1 min).
+    expect(within(rowOne).getByText('502 words · 3 min read')).toBeTruthy();
+    expect(within(rowTwo).getByText('14 words · 1 min read')).toBeTruthy();
 
     expect(renderedChapterTitles()).toEqual(['Chapter One', 'Chapter Two']);
     const editButtons = screen.getAllByRole('button', { name: 'Edit chapter…' });

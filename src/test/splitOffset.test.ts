@@ -5,6 +5,7 @@ import {
   buildChapterRawMaps,
   contentToRawOffset,
   getChapterRawMap,
+  pointRawOffset,
   rawToContentOffset,
 } from '../dovepress/splitOffset';
 import type { Chapter } from '../dovepress/types';
@@ -118,5 +119,86 @@ describe('splitOffset (Step 8)', () => {
     const afterPoint = computeSplitPoint(chapter.content, rawToContentOffset(map, afterCaret));
     expect(afterPoint.blocked).toBeNull();
     expect(chapter.content.slice(afterPoint.offset, afterPoint.offset + 5)).toBe('After');
+  });
+});
+
+describe('getChapterRawMap mis-split guard', () => {
+  function stateFrom(
+    raw: string,
+    override?: (c: Chapter, i: number) => Partial<Chapter>,
+  ): Chapter[] {
+    return detectChapters(raw).map((c, i) => ({ ...c, ...(override?.(c, i) ?? {}) }));
+  }
+
+  const cases: Array<{ name: string; raw: string; parserContent: string; bodyStart: string }> = [
+    {
+      name: 'opening "> …" line',
+      raw: '# One\n> A line that opens the chapter.\n\nBody text here.\n\n# Two\nSecond body.',
+      parserContent: '> A line that opens the chapter.\n\nBody text here.',
+      bodyStart: 'Body text here.',
+    },
+    {
+      name: 'short "*…*" line',
+      raw: '# One\n*A short subtitle*\n\nBody text here.\n\n# Two\nSecond body.',
+      parserContent: '*A short subtitle*\n\nBody text here.',
+      bodyStart: 'Body text here.',
+    },
+    {
+      name: 'leading blank lines',
+      raw: '# One\n\n\nBody text here.\n\n# Two\nSecond body.',
+      parserContent: '\n\nBody text here.',
+      bodyStart: 'Body text here.',
+    },
+  ];
+
+  for (const c of cases) {
+    it(`${c.name}: parser content ≠ detector content → null`, () => {
+      const detected = detectChapters(c.raw);
+      expect(detected[0]!.content).not.toBe(c.parserContent); // precondition
+      const chapters = stateFrom(c.raw, (_, i) => (i === 0 ? { content: c.parserContent } : {}));
+      expect(getChapterRawMap(c.raw, chapters, chapters[0]!.id)).toBeNull();
+      // The sibling still maps.
+      expect(getChapterRawMap(c.raw, chapters, chapters[1]!.id)).not.toBeNull();
+    });
+
+    it(`${c.name}: parser content = detector content → map works`, () => {
+      const chapters = stateFrom(c.raw);
+      const map = getChapterRawMap(c.raw, chapters, chapters[0]!.id);
+      expect(map).not.toBeNull();
+      expect(map!.content).toBe(chapters[0]!.content);
+      const rawBody = c.raw.indexOf(c.bodyStart);
+      expect(contentToRawOffset(map!, 0)).toBe(rawBody);
+      expect(rawToContentOffset(map!, rawBody + 4)).toBe(4);
+    });
+  }
+
+  it('pre-heading prefix (inserted \\n\\n gap) still maps when content agrees', () => {
+    // Two-piece map: prefix piece + body piece with the detector-inserted
+    // '\\n\\n' between them (no raw position for the gap).
+    const raw = 'For my family.\n\n# Chapter One\n\nBody text.\n';
+    const chapters = stateFrom(raw);
+    const map = getChapterRawMap(raw, chapters, chapters[0]!.id);
+    expect(map).not.toBeNull();
+    expect(map!.pieces).toHaveLength(2);
+    expect(contentToRawOffset(map!, map!.content.indexOf('Body text.'))).toBe(
+      raw.indexOf('Body text.'),
+    );
+  });
+});
+
+describe('pointRawOffset', () => {
+  const raw = '# One\nBody text here.';
+  const chapters = detectChapters(raw);
+  const map = getChapterRawMap(raw, chapters, chapters[0]!.id);
+
+  it('maps an in-chapter point', () => {
+    expect(pointRawOffset(map, { offset: 5, blocked: null })).toBe(raw.indexOf('Body') + 5);
+  });
+  it('returns null for an outside tap instead of the chapter start', () => {
+    expect(pointRawOffset(map, { offset: 0, blocked: 'outside' })).toBeNull();
+  });
+  it('returns null with no point or no map', () => {
+    expect(pointRawOffset(map, null)).toBeNull();
+    expect(pointRawOffset(null, { offset: 0, blocked: null })).toBeNull();
   });
 });

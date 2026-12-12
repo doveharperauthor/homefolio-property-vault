@@ -78,6 +78,18 @@ vi.mock('../dovepress/store', () => {
   }
 })
 
+// SettingsDrawer and App's SaveIndicator call useSaveStatus, which throws
+// without the real provider (the store mock above renders children bare).
+// Stub the hook with a saved status; this file tests header markup only.
+vi.mock('../dovepress/saveStatus', () => ({
+  useSaveStatus: () => ({
+    status: { kind: 'saved', savedAt: 0 },
+    hasUnsavedChanges: false,
+    sizeWarning: null,
+    lastSavedAt: 0,
+  }),
+}))
+
 vi.mock('../dovepress/historyStore', () => ({
   useHistory: () => ({ past: [], future: [], undo: vi.fn(), redo: vi.fn() }),
   formatRelativeTime: () => 'just now',

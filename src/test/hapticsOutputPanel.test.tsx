@@ -1,14 +1,13 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// F-9(e)(b): one error haptic per storage-quota dialog APPEARANCE. Only
-// external boundaries are mocked: @capacitor/* (spies) and
-// Storage.prototype.setItem (a quota failure — which is exactly what puts the
-// dialog on screen through the real saveToStorage path). The error is also set
-// with the REAL `{ type: 'SET_STORAGE_ERROR', payload: ERR_STORAGE_QUOTA_EXCEEDED() }`
-// action from ../dovepress/errors through a captured dispatch.
+// F-9(e)(b): one error haptic per storage-error dialog APPEARANCE. Save
+// failures now surface in the SaveStatus banner, so the dialog is the
+// migration-error surface. Each test puts it on screen with the REAL
+// `{ type: 'SET_STORAGE_ERROR', payload: ERR_IMAGE_MIGRATION_FAILED(...) }`
+// action through a captured dispatch. Saves stay healthy. Only external
+// boundaries (@capacitor/*) are mocked.
 const boundary = vi.hoisted(() => ({
-  quotaFails: true,
   calls: [] as Array<{ name: string; arg: unknown }>,
   disk: new Map<string, string>(),
 }));
@@ -63,7 +62,7 @@ type Graph = {
   useAppDispatch: typeof import('../dovepress/store').useAppDispatch;
   // WORKER FIX: OutputPanel is a DEFAULT export, not a named one.
   OutputPanel: typeof import('../dovepress/panels/OutputPanel').default;
-  ERR_STORAGE_QUOTA_EXCEEDED: typeof import('../dovepress/errors').ERR_STORAGE_QUOTA_EXCEEDED;
+  ERR_IMAGE_MIGRATION_FAILED: typeof import('../dovepress/errors').ERR_IMAGE_MIGRATION_FAILED;
 };
 
 async function freshGraph(): Promise<Graph> {
@@ -74,42 +73,23 @@ async function freshGraph(): Promise<Graph> {
     AppProvider: store.AppProvider,
     useAppDispatch: store.useAppDispatch,
     OutputPanel: panels.default,
-    ERR_STORAGE_QUOTA_EXCEEDED: errors.ERR_STORAGE_QUOTA_EXCEEDED,
+    ERR_IMAGE_MIGRATION_FAILED: errors.ERR_IMAGE_MIGRATION_FAILED,
   };
 }
 
-// The storage-quota path is the only `Haptics.notification` (hapticError)
-// source in these tests, so counting notification calls counts hapticError.
+// The seeded storage error is the only `Haptics.notification` (hapticError)
+// source in these tests (saves are healthy and the banner is not mounted),
+// so counting notification calls counts the dialog's appearance buzz.
 function errorHapticCount(): number {
   return boundary.calls.filter((c) => c.name === 'notification').length;
 }
 
-describe('storage-quota dialog appearance haptics', () => {
-  let realSetItem: typeof Storage.prototype.setItem;
-
+describe('storage-error dialog appearance haptics', () => {
   beforeEach(() => {
     vi.resetModules();
-    boundary.quotaFails = true;
     boundary.calls.length = 0;
     boundary.disk.clear();
     localStorage.clear();
-    realSetItem = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
-      this: Storage,
-      key: string,
-      value: string,
-    ) {
-      if (boundary.quotaFails) {
-        // WORKER FIX: saveToStorage() only reports quota when the error is a
-        // genuine QuotaExceededError (name) or carries code 22/1014. A plain
-        // Error is swallowed as a non-quota failure (returns null), so the
-        // storage-error dialog never appears and no haptic fires.
-        const err = new Error('quota exceeded');
-        err.name = 'QuotaExceededError';
-        throw err;
-      }
-      realSetItem.call(this, key, value);
-    });
   });
 
   afterEach(() => {
@@ -141,7 +121,14 @@ describe('storage-quota dialog appearance haptics', () => {
     }
     const view = render(<Shell show />);
     await act(async () => {
-      /* let the quota failure and its dialog commit */
+      /* let the startup load and first healthy save settle */
+    });
+    // Nothing has buzzed yet, so the buzz below comes from the seeded error.
+    expect(errorHapticCount()).toBe(0);
+    const dispatch = holder.dispatch;
+    if (!dispatch) throw new Error('probe did not capture a dispatch');
+    await act(async () => {
+      dispatch({ type: 'SET_STORAGE_ERROR', payload: graph.ERR_IMAGE_MIGRATION_FAILED('test.png', 'test') });
     });
     return { graph, holder, Shell, view };
   }
@@ -152,7 +139,7 @@ describe('storage-quota dialog appearance haptics', () => {
     const dispatch = holder.dispatch;
     if (!dispatch) throw new Error('probe did not capture a dispatch');
     await act(async () => {
-      dispatch({ type: 'SET_STORAGE_ERROR', payload: graph.ERR_STORAGE_QUOTA_EXCEEDED() });
+      dispatch({ type: 'SET_STORAGE_ERROR', payload: graph.ERR_IMAGE_MIGRATION_FAILED('test.png', 'test') });
     });
     expect(errorHapticCount()).toBe(1);
   });
@@ -175,17 +162,14 @@ describe('storage-quota dialog appearance haptics', () => {
     const dispatch = holder.dispatch;
     if (!dispatch) throw new Error('probe did not capture a dispatch');
 
-    // Close and STAY closed: with the quota failure off, saveToStorage
-    // succeeds and the persistence guard no longer re-sets the error.
-    boundary.quotaFails = false;
+    // Close and STAY closed: saves are healthy, so nothing re-sets the error.
     await act(async () => {
       dispatch({ type: 'SET_STORAGE_ERROR', payload: null });
     });
     expect(errorHapticCount()).toBe(1);
 
-    boundary.quotaFails = true;
     await act(async () => {
-      dispatch({ type: 'SET_STORAGE_ERROR', payload: graph.ERR_STORAGE_QUOTA_EXCEEDED() });
+      dispatch({ type: 'SET_STORAGE_ERROR', payload: graph.ERR_IMAGE_MIGRATION_FAILED('test.png', 'test') });
     });
     expect(errorHapticCount()).toBe(2);
   });

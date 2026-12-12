@@ -505,19 +505,20 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     fireEvent.click(screen.getByRole('button', { name: /open fullscreen proofing/i }));
     const status = () => document.body.textContent ?? '';
     expect(status()).not.toContain('NaN');
-    expect(status()).toMatch(/Page 1 of \d+ · .* · 0% PROOFED/);
+    // Readout is "Proof page N · <title> · P% PROOFED" (no total); n bounds the walk.
+    expect(status()).toMatch(/Proof page 1 · .* · 0% PROOFED/);
     for (let i = 0; i < n; i++) {
-      const m = /Page (\d+) of (\d+)/.exec(status());
+      const m = /Proof page (\d+) · /.exec(status());
       if (!m) throw new Error(`proof status line not found: ${status()}`);
       if (Number(m[1]) >= n) break;
       fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
       expect(status()).not.toContain('NaN');
     }
-    expect(status()).toMatch(new RegExp(`Page ${n} of ${n} · .* · 100% PROOFED`));
+    expect(status()).toMatch(new RegExp(`Proof page ${n} · .* · 100% PROOFED`));
     expect(status()).not.toContain('NaN');
   });
 
-  it('preview shows Page 1 of 1 · 100% PROOFED for a single-item book', async () => {
+  it('preview shows Proof page 1 · … · 100% PROOFED for a single-item book', async () => {
     const state: ReturnType<typeof makeState> = {
       ...makeState(),
       frontMatter: {
@@ -536,7 +537,7 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     expect(readingSequence(state).length).toBe(1);
     const { screen, fireEvent } = await mountPreviewPanel(state);
     fireEvent.click(screen.getByRole('button', { name: /open fullscreen proofing/i }));
-    expect(document.body.textContent ?? '').toMatch(/Page 1 of 1 · .* · 100% PROOFED/);
+    expect(document.body.textContent ?? '').toMatch(/Proof page 1 · .* · 100% PROOFED/);
   });
 
   it('proofed percentage stays within 0-100 and never decreases across items', async () => {
@@ -558,7 +559,7 @@ describe('Multi-part hierarchy — Phase 4 edge cases', () => {
     let lastItem = 0;
     for (let i = 0; i < n; i++) {
       const text = document.body.textContent ?? '';
-      const itemMatch = /Page (\d+) of (\d+)/.exec(text);
+      const itemMatch = /Proof page (\d+) · /.exec(text);
       const pctMatch = /· (\d+)% PROOFED/.exec(text);
       if (!itemMatch || !pctMatch) throw new Error(`proof status line not found: ${text}`);
       const itemNo = Number(itemMatch[1]);
@@ -1149,6 +1150,19 @@ describe('load-repair backup, storage-save failure, subtitle no-op (S3/S4/S11)',
   const backupKeys = () =>
     Object.keys(localStorage).filter((k) => /^DOVEPRESS_CORRUPTED_BACKUP_\d+_[a-z0-9]+$/.test(k));
 
+  // Mounts AppProvider + AppContent (the real app chrome, so the
+  // SaveFailureBanner is in the tree) over a pre-seeded 'dovepress-state'.
+  const mountAppContent = async (rawState: string, beforeRender?: () => void) => {
+    const React = await import('react');
+    const rtl = await import('@testing-library/react');
+    const { AppProvider } = await import('../dovepress/store');
+    const { AppContent } = await import('../dovepress/App');
+    localStorage.setItem('dovepress-state', rawState);
+    beforeRender?.();
+    rtl.render(React.createElement(AppProvider, null, React.createElement(AppContent)));
+    return rtl;
+  };
+
   it('S3: a damaged-but-parseable save keeps the exact raw blob and repairs in place', async () => {
     const damaged = makeState();
     (damaged as unknown as { parts: unknown[] }).parts = [
@@ -1183,16 +1197,34 @@ describe('load-repair backup, storage-save failure, subtitle no-op (S3/S4/S11)',
     expect(backupKeys()).toHaveLength(0);
   });
 
-  it('S4: a non-quota save failure surfaces the emergency-backup dialog', async () => {
+  it('S4: a non-quota save failure shows the save-failure banner, not the dialog', async () => {
     const good = makeState();
     good.parts = [makePart('good', 'Good Part', 1, 0)];
     good.chapters = [makeChapter('c1', 'Chapter One', 0, 'Some text.', 'good')];
-    const rtl = await mountWithPanel(JSON.stringify(good), 'output', () => {
-      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-        throw new Error('boom');
+    const realSetItem = Storage.prototype.setItem;
+    const rtl = await mountAppContent(JSON.stringify(good), () => {
+      // Fail only the manuscript save, so other chrome writes to localStorage
+      // (theme, prefs) cannot throw out of unrelated effects.
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+        this: Storage,
+        key: string,
+        value: string,
+      ) {
+        if (key === 'dovepress-state') throw new Error('boom');
+        realSetItem.call(this, key, value);
       });
     });
-    expect(await rtl.screen.findByText('Download Emergency Backup (.dovepress)')).toBeTruthy();
+
+    // Open the Export tab so the dialog would render if a save failure still
+    // set storageError. The Export button proves the panel is mounted, so the
+    // absence check below is not vacuous.
+    rtl.fireEvent.click(rtl.screen.getByRole('button', { name: 'Export' }));
+    expect(await rtl.screen.findByRole('button', { name: 'Export .dovepress File' })).toBeTruthy();
+
+    const banner = await rtl.screen.findByTestId('save-failure-banner');
+    expect(rtl.within(banner).getByRole('button', { name: 'Download backup' })).toBeTruthy();
+    expect(rtl.within(banner).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    expect(rtl.screen.queryByText('Download Emergency Backup (.dovepress)')).toBeNull();
   });
 
   it('S4 control: a successful save shows no error dialog', async () => {

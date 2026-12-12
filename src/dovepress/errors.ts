@@ -45,8 +45,8 @@ export function ERR_STORAGE_QUOTA_EXCEEDED(): AppError {
   return new AppError(
     'ERR_STORAGE_QUOTA_EXCEEDED',
     'Browser storage is full',
-    "DovePress could not save your manuscript because the browser's local storage quota is exceeded.",
-    'Download a .dovepress backup immediately, then clear browser data for this site or free space.',
+    'Storage full: your latest changes are not saved in this browser. Export a backup now to keep them.',
+    'Select Download backup in the warning at the top of DovePress to keep a copy now, then free up storage in this browser. Your work stays in memory until you close this tab.',
     'STORAGE',
     'fatal',
   );
@@ -57,9 +57,26 @@ export function ERR_STORAGE_SAVE_FAILED(technicalDetails?: string): AppError {
     'ERR_STORAGE_SAVE_FAILED',
     'Could not save your manuscript',
     'DovePress could not save your manuscript because the save failed for an unexpected reason.',
-    'Download the emergency.dovepress backup from the Output tab now, then reload the page — your work is still in memory until you close the tab.',
+    'Select Download backup in the warning at the top of DovePress to keep a copy now. Your work stays in memory until you close this tab.',
     'STORAGE',
     'fatal',
+    technicalDetails,
+  );
+}
+
+/**
+ * The native (iOS/Android) state file write failed. Separate from
+ * ERR_STORAGE_SAVE_FAILED (localStorage): the next save retries the native
+ * write, so this is recoverable.
+ */
+export function ERR_NATIVE_SAVE_FAILED(technicalDetails: string): AppError {
+  return new AppError(
+    'ERR_NATIVE_SAVE_FAILED',
+    'Could not save to this device',
+    'Your latest changes could not be saved to this device.',
+    'Keep DovePress open and select Download backup in the warning at the top of DovePress to keep a copy now. If this device is low on storage, free some space; DovePress saves again on your next change.',
+    'STORAGE',
+    'recoverable',
     technicalDetails,
   );
 }

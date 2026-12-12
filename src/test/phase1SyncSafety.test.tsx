@@ -347,8 +347,9 @@ it('shows readable word counts and reading minutes', () => {
   );
   renderApp(<ChaptersPanel />);
 
-  expect(screen.getByText('500 words · 3 min read')).toBeTruthy();
-  expect(screen.getByText('1,234 words · 7 min read')).toBeTruthy();
+  // Canonical counts include the title: "Short" = 500 + 1, "Long" = 1234 + 1.
+  expect(screen.getByText('501 words · 3 min read')).toBeTruthy();
+  expect(screen.getByText('1,235 words · 7 min read')).toBeTruthy();
 });
 
 // ─── 5. polish confirmation ──────────────────────────────────────────────────

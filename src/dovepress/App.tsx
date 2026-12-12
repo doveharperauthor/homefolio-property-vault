@@ -1,7 +1,10 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { hapticTap } from './haptics'
-import { Toaster } from 'sonner'
+import { hapticError, hapticTap } from './haptics'
+import { Toaster, toast } from 'sonner'
 import { AppProvider, useAppState, useAppDispatch } from './store'
+import { exportProjectBackup } from './backup'
+import { toAppError } from './errors'
+import { useSaveStatus } from './saveStatus'
 import { formatRelativeTime, useHistory } from './historyStore'
 import type { ActivePanel } from './types'
 import type { SplitMode } from './splitMode'
@@ -39,26 +42,147 @@ function PanelFallback(): React.ReactElement {
   )
 }
 
-function SaveIndicator(): React.ReactElement {
-  const state = useAppState()
+function formatSaveTime(stamp: number): string {
+  return new Date(stamp).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
 
-  if (state.isSaving) {
-    return <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Saving...</span>
+function SaveIndicator(): React.ReactElement {
+  const { status } = useSaveStatus()
+
+  if (status.kind === 'saving') {
+    return <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">Saving…</span>
   }
 
-  if (state.lastSaved) {
-    const time = new Date(state.lastSaved).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
+  if (status.kind === 'saved') {
     return (
       <span className="shrink-0 text-xs text-[rgba(0,0,0,0.6)] dark:text-[rgba(255,255,255,0.6)]">
-        Saved ✓ {time}
+        Saved ✓ {formatSaveTime(status.savedAt)}
       </span>
     )
   }
 
-  return <></>
+  // Failed. This short inverted label keeps the header row's layout. The
+  // reason, the last-saved time, and the screen-reader alert are in
+  // SaveFailureBanner directly below the row, so the alert is announced once.
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="save-indicator-failed"
+      className="shrink-0 border border-black bg-black px-1.5 py-0.5 text-xs font-bold text-white dark:border-white dark:bg-white dark:text-black"
+    >
+      Not saved
+    </span>
+  )
+}
+
+// Shown while the latest save has failed. Until dismissed it is the backup
+// banner (heading + download + dismiss). After dismissal it shrinks to the
+// reason line, so the header keeps showing the failure. It sits in normal
+// flow inside the header, so it never blocks editing.
+function SaveFailureBanner(): React.ReactElement | null {
+  const state = useAppState()
+  const { status, lastSavedAt } = useSaveStatus()
+  const [dismissed, setDismissed] = useState(false)
+  const [backupBusy, setBackupBusy] = useState(false)
+  const [backupError, setBackupError] = useState<string | null>(null)
+
+  // One error haptic per failure appearance. The ref starts armed and
+  // re-arms after a confirmed save or when the failure's error code changes,
+  // so repeated retries failing the same way and dismiss/re-show never buzz
+  // again. Keyed on status.kind and the error code, so ordinary re-renders
+  // do not reach it.
+  const failureBuzzArmed = useRef(true)
+  const failureCode = status.kind === 'failed' ? status.error.code : null
+  const lastFailureCode = useRef<typeof failureCode>(null)
+
+  // A confirmed save ends the failure. Re-arm the banner and the haptic so
+  // the next failure shows and buzzes again. A different error code (e.g. a
+  // local quota failure followed by a native failure) is a new failure, so it
+  // un-dismisses the banner and buzzes even though no save confirmed between.
+  useEffect(() => {
+    if (status.kind === 'saved') {
+      failureBuzzArmed.current = true
+      lastFailureCode.current = null
+      setDismissed(false)
+      setBackupError(null)
+    } else if (status.kind === 'failed') {
+      if (failureCode !== lastFailureCode.current) {
+        lastFailureCode.current = failureCode
+        failureBuzzArmed.current = true
+        setDismissed(false)
+      }
+      if (failureBuzzArmed.current) {
+        failureBuzzArmed.current = false
+        void hapticError()
+      }
+    }
+  }, [status.kind, failureCode])
+
+  if (status.kind !== 'failed') return null
+
+  const handleDownloadBackup = async (): Promise<void> => {
+    setBackupBusy(true)
+    setBackupError(null)
+    try {
+      void hapticTap()
+      const result = await exportProjectBackup(state)
+      if (result.warnings.length > 0) {
+        toast.warning('Backup downloaded, but some images were left out', {
+          description: result.warnings.join(' '),
+        })
+      }
+    } catch (err) {
+      const appErr = toAppError(err instanceof Error ? err : new Error(String(err)), 'APP')
+      setBackupError(appErr.message)
+    } finally {
+      setBackupBusy(false)
+    }
+  }
+
+  return (
+    <div
+      data-testid="save-failure-banner"
+      className="mx-4 mb-3 border-2 border-black bg-black p-3 text-white dark:border-white dark:bg-white dark:text-black"
+    >
+      {!dismissed && (
+        <p className="text-[15px] font-bold">Your latest changes are not saved.</p>
+      )}
+      <p role="alert" data-testid="save-failure-reason" className="text-[13px]">
+        <span className="sr-only">Not saved. </span>
+        {status.error.message}
+        {lastSavedAt !== null && ` Last saved ${formatSaveTime(lastSavedAt)}.`}
+      </p>
+      {!dismissed && (
+        <>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => { void handleDownloadBackup() }}
+              data-testid="save-failure-download-backup"
+              className="min-h-[44px] flex-1 rounded-none border border-white bg-white px-3 py-2 text-[13px] font-bold text-black disabled:opacity-30 active:opacity-60 dark:border-black dark:bg-black dark:text-white"
+            >
+              {backupBusy ? 'Preparing backup…' : 'Download backup'}
+            </button>
+            <button
+              type="button"
+              onClick={() => { void hapticTap(); setDismissed(true) }}
+              data-testid="save-failure-dismiss"
+              className="min-h-[44px] rounded-none border border-white px-3 py-2 text-[13px] font-bold text-white active:opacity-60 dark:border-black dark:text-black"
+            >
+              Dismiss
+            </button>
+          </div>
+          {backupError && (
+            <p className="mt-2 text-[13px] font-bold">{backupError}</p>
+          )}
+        </>
+      )}
+    </div>
+  )
 }
 
 export function AppContent(): React.ReactElement {
@@ -275,6 +399,9 @@ export function AppContent(): React.ReactElement {
               anchorRef={titleButtonRef}
             />
           </div>
+
+          {/* Save failure: reason + backup banner (renders nothing unless failed) */}
+          <SaveFailureBanner />
 
           {/* Global undo / redo — every tab */}
           <div className="flex gap-2 px-4 pb-3">

@@ -10,6 +10,12 @@
  * test cross-checks the assembled content against detectChapters output,
  * so any detector drift fails loudly instead of silently mis-splitting.
  *
+ * getChapterRawMap also refuses (returns null) unless the raw slices,
+ * reassembled, equal the state chapter's content exactly. Chapters from an
+ * import parser can keep lines the detector lifts (a leading "> …" quote,
+ * a short "*…*" subtitle, leading blank lines). Offsets in that content
+ * would not line up with raw positions, so we refuse rather than mis-split.
+ *
  * Content model per chapter: content is the concatenation of 1–2 raw
  * pieces — an optional pre-heading prefix (text before the first heading,
  * folded into chapter 1) and the body (rest lines joined with "\n",
@@ -208,6 +214,37 @@ function stateOccurrence(chapters: Chapter[], id: string): number {
 }
 
 /**
+ * Rebuild a map's content from rawText slices. The only content with no
+ * raw position is the '\n\n' the detector inserts after a pre-heading
+ * prefix, so a gap of exactly 2 after a piece is allowed and nothing else.
+ */
+function assembleFromRaw(rawText: string, map: ChapterRawMap): string | null {
+  let out = '';
+  const fillGap = (to: number): boolean => {
+    const gap = to - out.length;
+    if (gap === 0) return true;
+    if (gap !== 2 || out.length === 0) return false;
+    out += '\n\n';
+    return true;
+  };
+  for (const p of map.pieces) {
+    if (!fillGap(p.contentStart)) return null;
+    out += rawText.slice(p.rawStart, p.rawEnd);
+  }
+  if (!fillGap(map.contentLength)) return null;
+  return out;
+}
+
+function verifiedMap(
+  rawText: string,
+  map: ChapterRawMap | null | undefined,
+  chapter: Chapter,
+): ChapterRawMap | null {
+  if (!map) return null;
+  return assembleFromRaw(rawText, map) === chapter.content ? map : null;
+}
+
+/**
  * Raw map for one state chapter, matched to its live segment by title +
  * occurrence (chapter ids regenerate on every parse, so title + occurrence
  * is the stable key — same rule as ManuscriptPanel's findByTitleOccurrence).
@@ -225,8 +262,10 @@ export function getChapterRawMap(
   if (!stateChapter) return null;
   const occ = stateOccurrence(chapters, chapterId);
   const byTitle = maps.find((m) => m.title === stateChapter.title.trim() && m.occurrence === occ);
-  if (byTitle) return byTitle;
-  if (chapters.length === 1 && maps.length === 1) return maps[0] as ChapterRawMap;
+  if (byTitle) return verifiedMap(rawText, byTitle, stateChapter);
+  if (chapters.length === 1 && maps.length === 1) {
+    return verifiedMap(rawText, maps[0], stateChapter);
+  }
   // Last resort: the live chapter list from the detector itself.
   const live = detectChapters(rawText);
   const liveIdx = live.findIndex(
@@ -234,7 +273,7 @@ export function getChapterRawMap(
       c.title.trim() === stateChapter.title.trim() &&
       live.slice(0, i).filter((d) => d.title.trim() === stateChapter.title.trim()).length === occ,
   );
-  if (liveIdx >= 0) return maps[liveIdx] ?? null;
+  if (liveIdx >= 0) return verifiedMap(rawText, maps[liveIdx], stateChapter);
   return null;
 }
 
@@ -258,4 +297,17 @@ export function contentToRawOffset(map: ChapterRawMap, contentOffset: number): n
   }
   const last = map.pieces[map.pieces.length - 1];
   return last ? last.rawEnd : 0;
+}
+
+/**
+ * Raw offset for a split point's marker or caret, or null when the point
+ * has no position in this chapter: no map, no point, or an 'outside' tap
+ * (its offset is a placeholder, not a location).
+ */
+export function pointRawOffset(
+  map: ChapterRawMap | null,
+  point: { offset: number; blocked?: unknown } | null,
+): number | null {
+  if (!map || !point || point.blocked === 'outside') return null;
+  return contentToRawOffset(map, point.offset);
 }

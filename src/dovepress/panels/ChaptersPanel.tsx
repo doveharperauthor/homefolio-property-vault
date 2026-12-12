@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { readingSequence } from '../frontMatter';
 import { cleanTypographicText } from '../typographyCleaner';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
+import { countBookWords, countChapterWords } from '../bookWords';
 import { extractInlineImageTokens, appendImageTokenToChapter, parseInlineImageToken } from '../markdownInline';
 import { getImageUrl } from '../imageStorage';
 import { logger } from '../logger';
@@ -123,12 +124,31 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
   // return null` early return — a useState below it breaks hook order when
   // the chapter is deleted from outside the sheet.
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Fix 3: the Title input edits a local draft and commits on blur/Enter.
+  // Driving it from chapter.title made every keystroke round-trip through
+  // serialize → detect, which trims a trailing space before the next key
+  // lands ("Introduction " → "Introduction" → "IntroductionTEST").
+  const liveTitle = chapter?.title ?? '';
+  const [titleDraft, setTitleDraft] = useState(liveTitle);
+  const titleSeedRef = useRef({ id: chapterId, title: liveTitle });
+  if (titleSeedRef.current.id !== chapterId || titleSeedRef.current.title !== liveTitle) {
+    titleSeedRef.current = { id: chapterId, title: liveTitle };
+    setTitleDraft(liveTitle);
+  }
+  // Set when Enter or Escape has already handled the edit, so the blur that
+  // follows does not commit a second time (one rename, one history entry).
+  const skipTitleBlurCommitRef = useRef(false);
   const lastAttributionRef = useRef(attribution);
   if (lastAttributionRef.current !== attribution) {
     lastAttributionRef.current = attribution;
-    const s = splitAttribution(attribution);
-    setAuthor(s.author);
-    setSource(s.source);
+    // Our own edit comes back as joinAttribution(author, source). Reseeding
+    // from that would drop a trailing space ("Jane " → "Jane") and move a
+    // source-only value into the author field. Reseed only on external change.
+    if (attribution !== joinAttribution(author, source)) {
+      const s = splitAttribution(attribution);
+      setAuthor(s.author);
+      setSource(s.source);
+    }
   }
 
   const commitAttribution = (nextAuthor: string, nextSource: string) => {
@@ -172,14 +192,52 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
   if (!chapter) return null;
 
   const handleDone = () => {
+    // Commit the title draft even if this activation skipped the input's
+    // blur (some touch/AT paths do). No-op after a blur commit.
+    commitTitle();
+    // The input can blur as the sheet unmounts. Skip that blur's commit.
+    skipTitleBlurCommitRef.current = true;
     flushPendingEpigraph();
     onClose();
   };
 
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target === e.currentTarget) {
+      commitTitle();
+      skipTitleBlurCommitRef.current = true;
       flushPendingEpigraph();
       onClose();
+    }
+  };
+
+  const commitTitle = () => {
+    const nextTitle = titleDraft.trim();
+    if (nextTitle.length === 0 || nextTitle === chapter.title) {
+      setTitleDraft(chapter.title);
+      return;
+    }
+    onRename(chapterId, nextTitle);
+  };
+
+  const handleTitleBlur = () => {
+    if (skipTitleBlurCommitRef.current) {
+      skipTitleBlurCommitRef.current = false;
+      return;
+    }
+    commitTitle();
+  };
+
+  const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitTitle();
+      skipTitleBlurCommitRef.current = true;
+      e.currentTarget.blur();
+    } else if (e.key === 'Escape') {
+      // Cancel only. The window listener above still closes the dialog.
+      setTitleDraft(chapter.title);
+      skipTitleBlurCommitRef.current = true;
     }
   };
 
@@ -266,8 +324,13 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
               Title
               <input
                 type="text"
-                value={chapter.title}
-                onChange={(e) => onRename(chapterId, e.target.value)}
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onFocus={() => {
+                  skipTitleBlurCommitRef.current = false;
+                }}
+                onBlur={handleTitleBlur}
+                onKeyDown={handleTitleKeyDown}
                 className="min-h-[44px] px-2 border border-black dark:border-white bg-white dark:bg-black text-black dark:text-white text-[16px]"
               />
             </label>
@@ -442,11 +505,6 @@ export const ChapterSheet: React.FC<ChapterSheetProps> = ({
   );
 };
 
-function wordCount(text: string): number {
-  if (!text.trim()) return 0;
-  return text.trim().split(/\s+/).length;
-}
-
 function cloneChapters(chapters: Chapter[]): Chapter[] {
   return chapters.map((c) => ({ ...c }));
 }
@@ -616,7 +674,7 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
     }
   };
 
-  const wc = wordCount(chapter.content);
+  const wc = countChapterWords(chapter);
   const readingMinutes = Math.ceil(wc / 200);
   const chapterNumber = String(index + 1).padStart(2, '0');
 
@@ -1138,11 +1196,18 @@ const ChaptersPanel: React.FC<{ onEnterSplitMode?: (chapterId: string) => void }
 
   const handleRename = useCallback(
     (id: string, title: string) => {
-      const updated = chapters.map((c) => (c.id === id ? { ...c, title } : c));
+      // No-op when unchanged. Reads and serializes the live list because a
+      // blur on removal calls the old fiber's onRename, whose closure holds
+      // pre-rename chapters. Compared trimmed: headings cannot keep edge
+      // whitespace through serialize → detect.
+      const live = chaptersRef.current;
+      const current = live.find((c) => c.id === id);
+      if (!current || current.title.trim() === title.trim()) return;
+      const updated = live.map((c) => (c.id === id ? { ...c, title } : c));
       dispatch({ type: 'UPDATE_CHAPTER', payload: { id, title } });
       dispatch({ type: 'SET_RAW_TEXT', payload: serializeChaptersToMarkdown(updated) });
     },
-    [chapters, dispatch]
+    [dispatch]
   );
 
   const handleInsertImage = useCallback(
@@ -1311,7 +1376,7 @@ const ChaptersPanel: React.FC<{ onEnterSplitMode?: (chapterId: string) => void }
     setSheetChapterId(chapter.id);
   }, []);
 
-  const totalWords = chapters.reduce((sum, c) => sum + wordCount(c.content), 0);
+  const totalWords = countBookWords(chapters);
 
   const handleNewChapterAtBottom = useCallback(() => {
     if (chapters.length === 0) {

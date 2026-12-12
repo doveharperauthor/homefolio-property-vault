@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo } from 'react';
-import { useAppState, useAppDispatch } from '../store';
+import { useAppState, useAppDispatch, normalizeTrimSize } from '../store';
+import { usePdfPageCount } from '../usePdfPageCount';
 import type { ThemeSettings, ViewMode, DeviceMode, AppState, InlineImageToken, Chapter, HeadingImagePlacement } from '../types';
 import { paginateSequence } from '../paginator';
 import type { ProofPage } from '../paginator';
@@ -631,6 +632,23 @@ export default function PreviewPanel({
   const displayPageNumber = safeProofIndex + 1;
   const currentPageTitle = currentPage?.chapterTitle ?? 'No items';
 
+  // The book's length comes from the real PDF layout. The frames above are
+  // estimator pages at device size and drive navigation and progress only.
+  const pdfPages = usePdfPageCount(state);
+  const pdfTrim = normalizeTrimSize(state.trimSize);
+  let bookLengthText: string;
+  if (pdfPages.count === null) {
+    bookLengthText =
+      pdfPages.error && !pdfPages.stale ? 'PDF page count unavailable' : 'Counting PDF pages\u2026';
+  } else {
+    const length = `PDF: ${pdfPages.count} ${pdfPages.count === 1 ? 'page' : 'pages'} at ${pdfTrim}`;
+    bookLengthText = pdfPages.stale
+      ? `${length} \u00B7 updating\u2026`
+      : pdfPages.error
+        ? `${length} \u00B7 last count, couldn't recount`
+        : length;
+  }
+
   React.useEffect(() => {
     onPositionChange?.(currentPageTitle, progressPercent);
   }, [onPositionChange, currentPageTitle, progressPercent]);
@@ -1053,7 +1071,10 @@ export default function PreviewPanel({
             </button>
             <div className="flex min-w-[160px] flex-1 flex-col gap-1 px-2">
               <p className="text-[12px] font-mono text-white">
-                Page {displayPageNumber} of {pages.length} · {currentPageTitle} · {progressPercent}% PROOFED
+                Proof page {displayPageNumber} · {currentPageTitle} · {progressPercent}% PROOFED
+              </p>
+              <p className="text-[12px] font-mono text-white/70" title={pdfPages.error ?? undefined}>
+                {bookLengthText}
               </p>
               <div className="h-[2px] w-full bg-white/20">
                 <div className="h-[2px] bg-white" style={{ width: `${progressPercent}%` }} />

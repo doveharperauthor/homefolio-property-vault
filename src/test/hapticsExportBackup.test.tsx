@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react';
-import { AppProvider } from '../dovepress/store';
+import { AppProvider, useAppDispatch } from '../dovepress/store';
+import { ERR_IMAGE_MIGRATION_FAILED } from '../dovepress/errors';
 import OutputPanel from '../dovepress/panels/OutputPanel';
 
 // F-8: a rejection from exportProjectBackup must be caught at both call
@@ -12,7 +13,7 @@ import OutputPanel from '../dovepress/panels/OutputPanel';
 // code is mocked. Vitest fails the file on an unhandled rejection, so a
 // missing .catch would fail these tests outright.
 const boundary = vi.hoisted(() => ({
-  quotaFails: true,
+  quotaFails: false,
   calls: [] as Array<{ name: string; arg: unknown }>,
   disk: new Map<string, string>(),
 }));
@@ -72,7 +73,7 @@ describe('exportProjectBackup rejection handling (F-8)', () => {
 
   beforeEach(() => {
     vi.resetModules();
-    boundary.quotaFails = true;
+    boundary.quotaFails = false;
     boundary.calls.length = 0;
     boundary.disk.clear();
     localStorage.clear();
@@ -97,22 +98,35 @@ describe('exportProjectBackup rejection handling (F-8)', () => {
     vi.resetModules();
   });
 
-  async function renderPanel() {
+  async function renderPanel(seedMigrationError = false) {
     await import('@capacitor/core');
     await import('@capacitor/filesystem');
     await import('@capacitor/share');
     await import('@capacitor/haptics');
+    const holder: { dispatch: ReturnType<typeof useAppDispatch> | null } = { dispatch: null };
+    function Probe() {
+      holder.dispatch = useAppDispatch();
+      return null;
+    }
     render(
       <AppProvider>
+        <Probe />
         <OutputPanel />
       </AppProvider>,
     );
     await act(async () => {});
+    if (seedMigrationError) {
+      const dispatch = holder.dispatch;
+      if (!dispatch) throw new Error('probe did not capture a dispatch');
+      await act(async () => {
+        dispatch({ type: 'SET_STORAGE_ERROR', payload: ERR_IMAGE_MIGRATION_FAILED('test.png', 'test') });
+      });
+    }
   }
 
   it('storage-error dialog primary action: rejection shows the error and buzzes (no unhandled rejection)', async () => {
-    await renderPanel();
-    // The quota failure opens the dialog (F-7 appearance buzz = 1 error haptic).
+    await renderPanel(true);
+    // The seeded migration error opens the dialog (F-7 appearance buzz = 1 error haptic).
     await waitFor(
       () => expect(screen.getByRole('button', { name: 'Download Emergency Backup (.dovepress)' })).toBeTruthy(),
       { timeout: 5000 },

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, type ChangeEvent } from 'react';
 import { toast } from 'sonner';
 import { hapticError, hapticSuccess, hapticTap, hapticWarning } from '../haptics';
 import JSZip from 'jszip';
-import { useAppState, useAppDispatch } from '../store';
+import { useAppState, useAppDispatch, normalizeTrimSize } from '../store';
 import {
   buildBatchSeriesZip,
   buildEpub,
@@ -27,7 +27,8 @@ import { logger, type LogSubsystem } from '../logger';
 export default function OutputPanel() {
   const state = useAppState();
   const dispatch = useAppDispatch();
-  const [trim, setTrim] = useState<TrimSize>('6x9');
+  const trim = normalizeTrimSize(state.trimSize);
+  const setTrim = (size: TrimSize) => dispatch({ type: 'SET_TRIM_SIZE', payload: { size } });
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);

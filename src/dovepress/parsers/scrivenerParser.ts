@@ -1,6 +1,7 @@
 import type JSZip from 'jszip';
 import { detectChapters, dropEmptyChapters, emptyChaptersWarning, fencedLineFlags, fenceOpenRun, findFenceClose, isSceneBreakLine } from '../chapterDetector';
 import { serializeChaptersToMarkdown } from '../chapterFormat';
+import { countChapterWords } from '../bookWords';
 import {
   ERR_SCRIVENER_EMPTY_BINDER,
   ERR_SCRIVENER_MISSING_PROJECT,
@@ -1537,7 +1538,7 @@ function outlineEntry(chapter: Chapter, sceneCount: number, partTitle: string | 
     title: chapter.title,
     partTitle,
     sceneCount,
-    wordCount: countWords(chapter.content),
+    wordCount: countChapterWords(chapter),
     excerpt,
   };
 }
@@ -1749,11 +1750,23 @@ export async function commitScrivenerProjection(
     const token = imageTokenPattern(image.placeholderId);
     const imageId = await tryUploadImage(image);
     if (imageId === null) {
+      // Remove only the failed image's markdown; keep any text on its line
+      // (dropping the whole line also changed the book's word count).
+      const failedImage = new RegExp(
+        `!\\[[^\\]]*${token.source}(?:\\s+"(?:[^"\\\\]|\\\\.)*")?\\)(?:\\{[^}]*\\})?`,
+        'g',
+      );
       chapters = chapters.map((chapter) => ({
         ...chapter,
         content: chapter.content
           .split(/\r?\n/)
-          .filter((line) => !token.test(line))
+          .flatMap((line) => {
+            if (!token.test(line)) return [line];
+            const rest = line.replace(failedImage, '');
+            // Unrecognized token shape: fall back to dropping the line.
+            if (token.test(rest) || rest.trim() === '') return [];
+            return [rest];
+          })
           .join('\n'),
       }));
       warnings.push(`An image (${image.fileName}) could not be imported and was skipped.`);

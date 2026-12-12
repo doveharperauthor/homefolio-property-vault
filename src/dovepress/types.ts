@@ -184,6 +184,7 @@ export interface BookSettings {
 }
 
 import type { AppError } from './errors';
+import type { TrimSize } from './export';
 
 export interface AppState {
   frontMatter: FrontMatter;
@@ -206,4 +207,5 @@ export interface AppState {
   customFontsVersion?: number; // bumped to re-render readers of the custom-font registry (absent in older saved states)
   titleTooltipSeen?: boolean; // true once the title popover hint has been shown (absent in older saved states)
   darkMode?: boolean; // app-interface only; never affects the book interior or exports (absent in older saved states)
+  trimSize?: TrimSize; // PDF trim; drives export and the proofing page count. Optional like darkMode (absent in older saved states); normalizeTrimSize guards every read.
 }
