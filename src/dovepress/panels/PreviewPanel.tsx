@@ -599,7 +599,12 @@ export default function PreviewPanel({
     pageNumberPosition: 'outside',
   };
 
-  const sequence = useMemo(() => readingSequence(state), [state]);
+  const sequence = useMemo(
+    () => readingSequence(state),
+    // readingSequence reads only these six fields.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.frontMatter, state.series, state.books, state.activeBookId, state.parts, state.chapters],
+  );
   const [proofIndex, setProofIndex] = useState(0);
   // True pagination: the flat proof-page list (paginator.ts). Content box is
   // the device page minus theme margins, minus a 24px reserve when a running

@@ -31,8 +31,11 @@ export type WriterResult =
 export interface SaveTracking {
   /** Increments on every persistence pass, including held passes. */
   revision: number;
-  /** Latest localStorage write. Null before the first write. */
-  local: WriterResult | null;
+  /**
+   * Latest localStorage write. Null before the first write. 'not-applicable'
+   * on native (the localStorage mirror is not written there).
+   */
+  local: WriterResult | 'not-applicable' | null;
   /**
    * Latest settled native write. 'not-applicable' once the native layer
    * reports the write was skipped (web). Null before the first one settles.
@@ -87,16 +90,23 @@ export function createSaveTracking(otherKeysChars: number, lastSavedAt: number |
 function deriveStatus(tracking: SaveTracking): SaveStatus {
   const { local, native, revision } = tracking;
 
-  // (1) Failed: the latest result of either writer failed. Local wins if both did.
-  if (local && !local.ok) return { kind: 'failed', error: local.error };
+  // (1) Failed: the latest result of any APPLICABLE writer failed. Local wins if both did.
+  if (local && local !== 'not-applicable' && !local.ok) {
+    return { kind: 'failed', error: local.error };
+  }
   if (native && native !== 'not-applicable' && !native.ok) {
     return { kind: 'failed', error: native.error };
   }
 
-  // (2) Saved: the current revision was written by every writer that applies.
-  if (!tracking.held && local && local.revision === revision) {
-    if (native === 'not-applicable' || (native !== null && native.revision === revision)) {
-      return { kind: 'saved', savedAt: local.stamp };
+  // (2) Saved: every applicable writer confirmed the current revision, and at
+  // least one writer is applicable (both not-applicable never derives saved).
+  if (!tracking.held) {
+    const applicable: Array<WriterResult | null> = [];
+    if (local !== 'not-applicable') applicable.push(local);
+    if (native !== 'not-applicable') applicable.push(native);
+    if (applicable.length > 0 && applicable.every((w) => w !== null && w.revision === revision)) {
+      const stamps = applicable.map((w) => (w as WriterResult).stamp);
+      return { kind: 'saved', savedAt: Math.max(...stamps) };
     }
   }
 
@@ -107,7 +117,9 @@ function deriveStatus(tracking: SaveTracking): SaveStatus {
 export function deriveSaveStatus(tracking: SaveTracking): SaveStatusValue {
   const status = deriveStatus(tracking);
   const usedChars = tracking.payloadChars + tracking.otherKeysChars;
+  // The warning measures the localStorage budget: meaningless when no mirror is written.
   const sizeWarning =
+    tracking.local !== 'not-applicable' &&
     usedChars >= LOCAL_STORAGE_BUDGET_CHARS * SIZE_WARNING_RATIO
       ? { usedChars, budgetChars: LOCAL_STORAGE_BUDGET_CHARS }
       : null;

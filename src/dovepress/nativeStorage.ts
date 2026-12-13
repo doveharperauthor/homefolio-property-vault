@@ -232,9 +232,22 @@ export async function isNativeStorageAvailable(): Promise<boolean> {
   return (await probeNativePlatform()).native === true;
 }
 
+/**
+ * Tri-state platform probe: 'native' / 'web' / 'unknown' (the @capacitor/core
+ * import failed). Reuses the memoized core import. Never throws.
+ */
+export type NativePlatformState = 'native' | 'web' | 'unknown';
+export async function probeNativePlatformState(): Promise<NativePlatformState> {
+  const probe = await probeNativePlatform();
+  if (probe.native === null) return 'unknown';
+  return probe.native ? 'native' : 'web';
+}
+
 function serializeForPersist(state: AppState): string {
   // Mirrors `saveToStorage` in store.tsx: `storageError` is runtime-only.
-  const { storageError: _omit, ...persisted } = state;
+  const { storageError: _omit, isSaving: _omitSaving, ...persisted } = state;
+  void _omit;
+  void _omitSaving;
   return JSON.stringify(persisted);
 }
 

@@ -47,9 +47,46 @@ export function createHistoryEntry(label: string, state: AppState, originPanel?:
 }
 
 /** Pure: append an entry, dropping the OLDEST entries while length exceeds max. */
-export function pushEntry(past: HistoryEntry[], entry: HistoryEntry, max = HISTORY_MAX): HistoryEntry[] {
+export function pushEntry(past: HistoryEntry[], entry: HistoryEntry, max?: number): HistoryEntry[] {
+  const cap = max ?? maxEntries(entry.state.rawText.length);
   const next = [...past, entry];
-  return next.length > max ? next.slice(next.length - max) : next;
+  if (next.length <= cap) return next;
+  // Never drop the most recent import entry; drop the next-oldest instead.
+  let protectIdx = -1;
+  for (let i = next.length - 1; i >= 0; i--) {
+    const candidate = next[i];
+    if (candidate && isImportEntry(candidate)) {
+      protectIdx = i;
+      break;
+    }
+  }
+  if (protectIdx < 0) return next.slice(next.length - cap);
+  const drop = next.length - cap;
+  const out: HistoryEntry[] = [];
+  let dropped = 0;
+  for (let i = 0; i < next.length; i++) {
+    if (dropped < drop && i !== protectIdx) {
+      dropped++;
+      continue;
+    }
+    const kept = next[i];
+    if (kept) out.push(kept);
+  }
+  return out;
+}
+
+/** Retained rawText budget across one stack, in characters. */
+export const HISTORY_RAWTEXT_BUDGET = 12_000_000;
+
+/** Size-aware cap: clamp(floor(budget / rawTextChars), 5, 50). */
+export function maxEntries(rawTextChars: number): number {
+  const n = Math.floor(HISTORY_RAWTEXT_BUDGET / Math.max(rawTextChars, 1));
+  return Math.min(HISTORY_MAX, Math.max(5, n));
+}
+
+/** Import entries are recognised by label (starts with "Imported " or contains "import"). */
+export function isImportEntry(entry: HistoryEntry): boolean {
+  return entry.label.startsWith('Imported ') || /import/i.test(entry.label);
 }
 
 /** Pure: coarse relative time for the undo/redo button captions. */
