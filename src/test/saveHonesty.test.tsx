@@ -634,6 +634,9 @@ describe('save honesty: cover migration hold release', () => {
     seedWithCover('data:image/png;base64,AAA');
     const writes = captureWrites();
     renderProbe();
+    // Round 30: the platform probe resolves async; let it land (web) so the
+    // local writer is armed before the migration settles.
+    await act(async () => {});
 
     // Mount: the cover effect takes the hold; the persistence pass is held.
     expect(writes).toHaveLength(0);

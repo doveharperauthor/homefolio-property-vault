@@ -93,10 +93,10 @@ describe('deriveSaveStatus', () => {
     expect(failed.status.kind).toBe('failed');
     expect(failed.lastSavedAt).toBe(50);
 
-    // savedAt comes from the local write's stamp, even though native settled later.
+    // Round 30: savedAt is the latest confirming stamp (native completion time).
     const recovered = deriveSaveStatus(track({ revision: 2, local: ok(2, 200), native: ok(2, 210), lastSavedAt: 50 }));
-    expect(recovered.status).toEqual({ kind: 'saved', savedAt: 200 });
-    expect(recovered.lastSavedAt).toBe(200);
+    expect(recovered.status).toEqual({ kind: 'saved', savedAt: 210 });
+    expect(recovered.lastSavedAt).toBe(210);
     expect(recovered.hasUnsavedChanges).toBe(false);
   });
 
@@ -163,11 +163,11 @@ describe('deriveSaveStatus', () => {
 
       t = { ...t, local: ok(revision, stamp), native: ok(revision, stamp + 5) };
       const done = deriveSaveStatus(t);
-      expect(done.status).toEqual({ kind: 'saved', savedAt: stamp });
+      expect(done.status).toEqual({ kind: 'saved', savedAt: stamp + 5 });
       t = { ...t, lastSavedAt: done.lastSavedAt }; // what the provider persists
       seen.push(done.lastSavedAt);
     }
 
-    expect(seen).toEqual([100, 200, 300]);
+    expect(seen).toEqual([105, 205, 305]);
   });
 });
