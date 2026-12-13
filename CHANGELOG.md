@@ -2,6 +2,22 @@
 
 Release notes for every DovePress build, in App Store style. Newest first.
 
+## Round 30 — Storage Rescue — 2026-12-13
+
+Build: run #44 (GitHub Actions), commit `3709e277`. First build since Round 28; also carries Round 29 and the December 12 app fixes.
+
+Fixed:
+- The iPhone app no longer throws "Browser storage is full" on very large books — it was writing a redundant mirror copy into a small storage box the book outgrew; the real save file on the phone is now the only store
+- The save indicator tells the truth: "Not saved" with a backup-download banner when a save fails, and the Saved time is when the write actually finished
+- Typography polish no longer touches code — imported code keeps its straight quotes instead of curly ones
+- The Scrivener "documents had notes but no readable text file" warning no longer fires for empty structural documents (part headers and the like) — only when real notes exist but the text file is genuinely missing
+- Split chapter taps move the split point; renaming a chapter keeps its spaces; one word count everywhere, and proofing shows the exact PDF page count
+
+Changed:
+- Replacing your manuscript on import now asks "Replace your current book?" and names the file taking its place; the details popover button reads "Keep old details"
+- Undo history depth now scales with book size, so very large books stay lighter in memory; the import undo is always protected
+- The front page, logo and free-only pricing are merged into the main build
+
 ## Round 28 — Import Fixes From Device Testing — 2026-12-08
 
 Build: run #43 (GitHub Actions), commit `8d11a61d`.
