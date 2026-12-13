@@ -200,7 +200,8 @@ export interface AppState {
   deviceMode: DeviceMode;
   activePanel: ActivePanel;
   rawText: string;
-  isSaving: boolean;
+  /** @deprecated Never read or set. Kept optional only so old payloads/backups type-check. */
+  isSaving?: boolean;
   lastSaved: number; // timestamp
   storageError?: AppError | null;
   setupDone?: boolean; // false = show the Standalone/Series setup screen

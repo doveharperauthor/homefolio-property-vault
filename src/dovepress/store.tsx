@@ -25,7 +25,7 @@ import {
 import { DEFAULT_THEMES, migrateThemeState, normalizeChapterHeadingFields } from './themes';
 import { logger } from './logger';
 import { TRIM_SIZES, type TrimSize } from './export';
-import { loadNativeState, saveNativeState } from './nativeStorage';
+import { loadNativeState, probeNativePlatformState, saveNativeState } from './nativeStorage';
 import {
   AppError,
   ERR_IMAGE_MIGRATION_FAILED,
@@ -35,7 +35,6 @@ import {
 } from './errors';
 import { hasLegacyCoverDataUrl, migrateLegacyCover } from './coverMigration';
 import {
-  HISTORY_MAX,
   HistoryContext,
   createHistoryEntry,
   pushEntry,
@@ -178,7 +177,6 @@ const DEFAULT_STATE: AppState = {
   deviceMode: 'print',
   activePanel: 'manuscript',
   rawText: '',
-  isSaving: false,
   lastSaved: 0,
   storageError: null,
   darkMode: false,
@@ -306,7 +304,8 @@ interface LocalSaveResult {
 }
 
 function saveToStorage(state: AppState): LocalSaveResult {
-  const { storageError: _omit, ...persisted } = state;
+  const { storageError: _omit, isSaving: _omitSaving, ...persisted } = state;
+  void _omitSaving;
   void _omit;
   let payloadChars = 0;
   try {
@@ -1130,7 +1129,10 @@ export function AppProvider({ children }: AppProviderProps) {
 
   const restoreHistory = useCallback(
     (entries: HistoryEntry[]) => {
-      commitHistory(() => ({ past: entries.slice(-HISTORY_MAX), future: [] }));
+      commitHistory(() => ({
+        past: entries.reduce<HistoryEntry[]>((acc, e) => pushEntry(acc, e), []),
+        future: [],
+      }));
     },
     [commitHistory],
   );
@@ -1212,6 +1214,20 @@ export function AppProvider({ children }: AppProviderProps) {
     // teardown (the same `cancelled` flag is handed to loadNativeState).
     let cancelled = false;
     const seeded = bootRef.current?.seeded === true;
+    // Native file is the only store on native: drop the leftover mirror key.
+    // ONLY 'dovepress-state' (never corrupted-backup keys); never throws.
+    const removeLocalMirror = (): void => {
+      try {
+        localStorage.removeItem('dovepress-state');
+      } catch (err) {
+        logger.warn('STORAGE', 'Could not delete leftover localStorage mirror', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    };
+    const removeMirrorAfterConfirmedWrite = (result: { ok: boolean; skipped?: true }): void => {
+      if (result.ok && !result.skipped) removeLocalMirror();
+    };
     // An "edit" is any real document change since mount (storageError and
     // lastSaved excluded — plumbing is never recorded).
     const docKey = (s: typeof state): string => {
@@ -1245,12 +1261,23 @@ export function AppProvider({ children }: AppProviderProps) {
             logger.warn('STORAGE', 'Late native restore skipped (post-timeout edits kept)', {
               nativeSavedAt: typeof nativeState.lastSaved === 'number' ? nativeState.lastSaved : 0,
             });
-            void saveNativeState(stateRef.current);
+            void saveNativeState(stateRef.current, removeMirrorAfterConfirmedWrite);
             return;
           }
           const edited = docKey(state) !== liveKey;
           const localSavedAt = bootRef.current?.localSavedAt ?? 0;
           const nativeSavedAt = typeof nativeState.lastSaved === 'number' ? nativeState.lastSaved : 0;
+          if (seeded && nativeSavedAt > 0 && nativeSavedAt < localSavedAt) {
+            // Local STRICTLY newer than native (dropped-native-write signature):
+            // local wins. Keep live state, seed native from it, and delete the
+            // local key only after the seed write confirms.
+            logger.warn('STORAGE', 'Local copy newer than native file; seeding native from local', {
+              nativeSavedAt,
+              localSavedAt,
+            });
+            void saveNativeState(stateRef.current, removeMirrorAfterConfirmedWrite);
+            return;
+          }
           if (seeded && edited) {
             if (nativeSavedAt > localSavedAt) {
               // F-2: strictly newer native (the dropped-local-write signature)
@@ -1280,14 +1307,28 @@ export function AppProvider({ children }: AppProviderProps) {
           // superseded snapshot over the backup it came from.
           void saveNativeState(nativeState);
           dispatch({ type: 'RESTORE_BACKUP', payload: nativeState });
+          // Native file won. Delete the leftover mirror only when a real
+          // native stamp proves it is at least as new as the local copy;
+          // legacy zero-stamp ambiguity keeps the local copy (mirror writes
+          // are stopped on native, so keeping it cannot throw quota).
+          if (nativeSavedAt > 0 && nativeSavedAt >= localSavedAt) {
+            removeLocalMirror();
+          }
         } else {
           // First native launch: seed native storage from localStorage if present.
           // `loadFromStorage()` returns DEFAULT_STATE when nothing is stored, so
           // gate on the raw key (captured at mount — see the merge policy above)
           // to avoid pointlessly seeding the default.
           if (seeded) {
-            const currentLocal = loadFromStorage();
-            void saveNativeState(currentLocal);
+            // Seed from LIVE state, not loadFromStorage(): with the mirror
+            // gone, the local copy no longer contains pre-load edits, and
+            // seeding from it would overwrite the edit queued behind the
+            // load hold. Live state is the local document plus any edits.
+            void saveNativeState(stateRef.current, removeMirrorAfterConfirmedWrite);
+          } else {
+            // Fresh install: a pre-probe mirror attempt may have written the
+            // key. Delete it once a native write confirms.
+            void saveNativeState(stateRef.current, removeMirrorAfterConfirmedWrite);
           }
         }
       })
@@ -1321,6 +1362,53 @@ export function AppProvider({ children }: AppProviderProps) {
   // Bumped when the cover-migration hold releases while a revision is held,
   // so the persistence effect runs again even if settling dispatched nothing.
   const [saveNudge, setSaveNudge] = useState(0);
+
+  // Platform probe (native/web/unknown), run at mount and cached. A tick
+  // re-runs the persistence effect once the answer lands.
+  const platformRef = useRef<'native' | 'web' | 'unknown'>('unknown');
+  const probeFailedRef = useRef(false);
+  // A local write failure held unpublished while the probe was pending.
+  const heldLocalFailureRef = useRef(false);
+  const probeInFlightRef = useRef(false);
+  const [platformTick, setPlatformTick] = useState(0);
+  const startPlatformProbe = useCallback(() => {
+    if (probeInFlightRef.current || platformRef.current !== 'unknown') return;
+    probeInFlightRef.current = true;
+    // Backstop: a probe that never resolves must not stall web saves forever.
+    // After the timeout we fall back to web behaviour; a late resolution
+    // still applies (and stops mirror writes if it turns out native).
+    const timeoutId = setTimeout(() => {
+      if (platformRef.current === 'unknown' && !probeFailedRef.current) {
+        probeFailedRef.current = true;
+        setPlatformTick((n) => n + 1);
+      }
+    }, 2000);
+    void probeNativePlatformState()
+      .catch(() => 'unknown' as const)
+      .then((result) => {
+        clearTimeout(timeoutId);
+        probeInFlightRef.current = false;
+        if (result === 'unknown') {
+          // Fall back to web behaviour; nudge once so the pending revision is written.
+          if (!probeFailedRef.current) {
+            probeFailedRef.current = true;
+            setPlatformTick((n) => n + 1);
+          }
+          return;
+        }
+        platformRef.current = result;
+        // Re-run persistence only when it changes the outcome: native (mark
+        // local not-applicable) or a held failure to publish on web. A plain
+        // web resolution needs no extra revision/write.
+        if (result === 'native' || heldLocalFailureRef.current) {
+          heldLocalFailureRef.current = false;
+          setPlatformTick((n) => n + 1);
+        }
+      });
+  }, []);
+  useEffect(() => {
+    startPlatformProbe();
+  }, [startPlatformProbe]);
 
   const recordAndDerive = useCallback((update: (current: SaveTracking) => SaveTracking) => {
     const updated = update(trackingRef.current);
@@ -1465,19 +1553,51 @@ export function AppProvider({ children }: AppProviderProps) {
     }
     const stamp = Date.now();
     const stamped = { ...state, lastSaved: stamp };
-    const { error, payloadChars, quotaExceeded } = saveToStorage(stamped);
-    recordAndDerive((t) => ({
-      ...t,
-      revision,
-      held: false,
-      local: error
-        ? { revision, ok: false, error, stamp }
-        : { revision, ok: true, error: null, stamp },
-      payloadChars,
-      // A full quota means the cached size of the other keys is likely stale.
-      otherKeysChars: quotaExceeded ? measureOtherLocalKeys() : t.otherKeysChars,
-    }));
+    const platform = platformRef.current;
+    if (platform === 'unknown' && probeFailedRef.current) startPlatformProbe();
+    if (platform === 'native') {
+      // Native file is the only store: never write the localStorage mirror.
+      recordAndDerive((t) => ({
+        ...t,
+        revision,
+        held: false,
+        local: 'not-applicable',
+        payloadChars: 0,
+      }));
+    } else {
+      // Web, or platform not yet known: write localStorage synchronously as
+      // always (web persistence must not wait on the probe). While the probe
+      // is still pending, a local failure is HELD unpublished: if this turns
+      // out to be native, the mirror failure is discarded (local becomes
+      // not-applicable); if web, the probe-resolution tick re-runs this
+      // effect and the failure is recorded then. saveToStorage catches the
+      // quota throw internally, so no FATAL can escape on native.
+      const { error, payloadChars, quotaExceeded } = saveToStorage(stamped);
+      const holdFailure = error !== null && platform === 'unknown' && !probeFailedRef.current;
+      heldLocalFailureRef.current = holdFailure;
+      recordAndDerive((t) => ({
+        ...t,
+        revision,
+        held: false,
+        local: holdFailure
+          ? null
+          : error
+            ? { revision, ok: false, error, stamp }
+            : { revision, ok: true, error: null, stamp },
+        payloadChars,
+        // A full quota means the cached size of the other keys is likely stale.
+        otherKeysChars: quotaExceeded ? measureOtherLocalKeys() : t.otherKeysChars,
+      }));
+    }
     void saveNativeState(stamped, (result) => {
+      // A confirmed (non-skipped) native write proves we are on native even
+      // when the probe failed or timed out: stop mirror writes and retract
+      // any published/held local failure (prevents a false FATAL on native).
+      if (result.ok && !result.skipped && platformRef.current !== 'native') {
+        platformRef.current = 'native';
+        heldLocalFailureRef.current = false;
+        setPlatformTick((n) => n + 1);
+      }
       recordAndDerive((t) => {
         if (result.ok && result.skipped) return { ...t, native: 'not-applicable' };
         // Coalesced writes can settle out of order: never let an older
@@ -1488,12 +1608,12 @@ export function AppProvider({ children }: AppProviderProps) {
         return {
           ...t,
           native: result.ok
-            ? { revision, ok: true, error: null, stamp }
-            : { revision, ok: false, error: ERR_NATIVE_SAVE_FAILED(result.message), stamp },
+            ? { revision, ok: true, error: null, stamp: Date.now() }
+            : { revision, ok: false, error: ERR_NATIVE_SAVE_FAILED(result.message), stamp: Date.now() },
         };
       });
     });
-  }, [state, saveNudge, recordAndDerive]);
+  }, [state, saveNudge, platformTick, startPlatformProbe, recordAndDerive]);
 
   // While the latest change has failed to save, ask the browser to confirm
   // leaving. Registered only while failed, so a normal close never prompts.

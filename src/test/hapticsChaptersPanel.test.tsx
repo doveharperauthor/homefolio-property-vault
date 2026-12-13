@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react';
 import { AppProvider } from '../dovepress/store';
 import ChaptersPanel from '../dovepress/panels/ChaptersPanel';
 import { DEFAULT_THEMES } from '../dovepress/themes';
@@ -144,8 +144,14 @@ describe('ChaptersPanel Polish haptics', () => {
     expect(screen.queryByRole('button', { name: 'Confirm Format' })).toBeNull();
 
     // The polish itself ran through the real reducer: straight quotes are
-    // curly now and the double hyphen is an em-dash.
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) as string) as AppState;
+    // curly now and the double hyphen is an em-dash. Round 30: on native the
+    // book lives in the native file, not the localStorage mirror.
+    await waitFor(() => {
+      const raw = boundary.disk.get('dovepress_state.json');
+      expect(raw).toBeTruthy();
+      expect(JSON.parse(raw as string).chapters.find((c: Chapter) => c.id === 'c1')?.content).toContain('\u201c');
+    }, { timeout: 5000 });
+    const saved = JSON.parse(boundary.disk.get('dovepress_state.json') as string) as AppState;
     const polished = saved.chapters.find((c) => c.id === 'c1');
     expect(polished?.content).toContain('\u201c');
     expect(polished?.content).toContain('\u2014');

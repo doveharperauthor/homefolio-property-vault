@@ -239,9 +239,11 @@ describe('native startup merge policy', () => {
       await graph.flushNativeSave();
     });
 
-    expect(loggedText(graph.logger).some((t) => t.includes('Pre-load edit kept; native snapshot discarded'))).toBe(
-      true,
-    );
+    // Round 30: a strictly-newer local copy now seeds native from the live
+    // state (edit included) instead of discarding the native snapshot.
+    expect(
+      loggedText(graph.logger).some((t) => t.includes('Local copy newer than native file')),
+    ).toBe(true);
     expect(writtenRawTexts()).not.toContain('NATIVE-BACKUP');
     expect(writtenRawTexts()).toContain('PRE-LOAD-EDIT');
   });
