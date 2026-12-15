@@ -33,8 +33,9 @@ bun run dev
 
 ## Documentation
 
-User and developer documentation lives with the project and is written in
-ASD-STE100 Simplified Technical English.
+User and developer documentation is in the [docs](docs/) folder, written
+in ASD-STE100 Simplified Technical English. Start with
+[Documentation — start here](docs/01-start-here.md).
 
 ## Contributing
 
