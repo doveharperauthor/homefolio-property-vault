@@ -1,24 +1,50 @@
-# DovePress 
+# DovePress
 
-/skill:migrate-external-project Source: code archive. Migrate the attached project into Lovable.
+DovePress makes a finished book from your manuscript. You give it your
+text; it gives you an EPUB file for e-readers and a print-ready PDF file.
+No design skills needed. No account. Free.
 
-This project was built with [Lovable](https://lovable.dev).
+Your book stays on your device. DovePress does not send your manuscript
+to a server.
 
-## Build with Lovable
+## What it does
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/a259d644-7fa5-4a7e-bbde-fc603943700c).
+- Imports Scrivener projects, Kindle Create files, Word documents, RTF,
+  Markdown, HTML, and plain text.
+- Finds your chapters and puts them in order, with parts, front matter,
+  and back matter.
+- Applies a theme: built-in designs grouped by genre, plus your own
+  fonts and cover.
+- Shows proof pages exactly as they will print, with a preflight check
+  before export.
+- Exports EPUB for e-book stores and print-ready PDF at standard trim
+  sizes (5×8, 5.5×8.5, 6×9 inches).
+- Saves automatically and tells the truth about it: the header shows
+  Saving, Saved with the time, or Not saved with a backup download.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+## Use DovePress
 
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Run it yourself from this repository:
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install
+bun run dev
 ```
+
+## Documentation
+
+User and developer documentation lives with the project and is written in
+ASD-STE100 Simplified Technical English.
+
+## Contributing
+
+Bug reports and ideas are welcome from everyone. Code contributions need
+a signed contributor agreement — read CONTRIBUTING.md for the deal in
+plain words before you start.
+
+## License
+
+DovePress is free software under the GNU Affero General Public License
+version 3 (AGPL-3.0). See LICENSE for the full text. Anyone may run,
+study, share, and modify DovePress under that license, including running
+it on their own computer for free.
